@@ -6,12 +6,12 @@
     @drop.prevent="handleDropFile"
   >
     <div v-if="isDragActive && conversation" class="drop-overlay">
-      松开以客户端 AES-256-GCM 加密发送图片或文件（≤ 50 MB）
+      {{ t('chat.dropHint') }}
     </div>
     <div v-if="!conversation" class="pane-empty">
       <div class="empty-card">
-        <h2>CipherChat</h2>
-        <p>从左侧选择一个会话，或点击「+ 添加」通过精确用户名发起 1v1 加密聊天。</p>
+        <h2>{{ t('common.appName') }}</h2>
+        <p>{{ t('chat.emptyHint') }}</p>
       </div>
     </div>
 
@@ -21,7 +21,7 @@
           <button
             type="button"
             class="mobile-back-btn"
-            aria-label="返回会话列表"
+            aria-label="Back"
             @click="$emit('back')"
           >
             ←
@@ -42,7 +42,7 @@
               :type="conversation.burnTtlSeconds > 0 ? 'warning' : 'default'"
               plain
             >
-              🔥 {{ conversation.burnTtlSeconds > 0 ? formatBurnDuration(conversation.burnTtlSeconds) : '阅后即焚' }}
+              🔥 {{ conversation.burnTtlSeconds > 0 ? burnShortLabel(conversation.burnTtlSeconds) : t('chat.burnBtn') }}
             </el-button>
             <template #dropdown>
               <el-dropdown-menu>
@@ -52,19 +52,19 @@
                   :command="opt.seconds"
                   :class="{ 'is-active-burn': conversation.burnTtlSeconds === opt.seconds }"
                 >
-                  {{ opt.label }}
+                  {{ burnOptionLabel(opt.seconds) }}
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
           <el-button size="small" plain @click="safetyDrawerVisible = true">
-            安全码
+            {{ t('chat.safetyNumberBtn') }}
           </el-button>
           <el-button size="small" plain @click="handleTogglePin">
-            {{ conversation.pinned ? '取消置顶' : '置顶' }}
+            {{ conversation.pinned ? t('chat.unpinShort') : t('chat.pinShort') }}
           </el-button>
           <el-button size="small" plain @click="handleToggleMute">
-            {{ conversation.muted ? '取消静音' : '静音' }}
+            {{ conversation.muted ? t('chat.unmuteShort') : t('chat.muteShort') }}
           </el-button>
           <el-button
             size="small"
@@ -72,18 +72,18 @@
             plain
             @click="handleToggleBlock"
           >
-            {{ blocked ? '解除拉黑' : '拉黑' }}
+            {{ blocked ? t('chat.unblockShort') : t('chat.blockShort') }}
           </el-button>
         </div>
       </header>
 
       <div v-if="wsState !== 'connected'" class="ws-banner">
-        {{ wsState === 'connecting' ? '正在连接实时消息通道...' : '连接已断开，正在自动重连...' }}
+        {{ wsState === 'connecting' ? t('chat.wsConnecting') : t('chat.wsDisconnected') }}
       </div>
 
       <el-alert
         v-if="blocked"
-        title="你已拉黑该用户，对方发送的消息将被服务端直接丢弃。"
+        :title="t('chat.blockedBanner')"
         type="error"
         :closable="false"
         show-icon
@@ -93,7 +93,7 @@
       <!-- 消息滚动区 -->
       <div ref="messageListRef" class="message-list" @click="closeMsgContextMenu">
         <div v-if="messages.length === 0" class="empty-messages">
-          开始和 {{ conversation.peerNickname || conversation.peerUsername }} 的 1v1 对话
+          {{ t('chat.startConversation', { name: conversation.peerNickname || conversation.peerUsername }) }}
         </div>
 
         <div
@@ -111,7 +111,7 @@
           </div>
 
           <div v-else-if="msg.status === 'revoked'" class="revoked-pill">
-            {{ msg.direction === 'out' ? '你撤回了一条消息' : '对方撤回了一条消息' }}
+            {{ msg.direction === 'out' ? t('chat.revokedSelf') : t('chat.revokedPeer') }}
           </div>
 
           <div
@@ -142,7 +142,7 @@
                   v-if="msg.burnTtlSeconds > 0"
                   class="burn-pill"
                   :class="{ armed: msg.burnAt !== null }"
-                  :title="msg.burnAt !== null ? '已读倒计时销毁中' : '对方已读后开始倒计时销毁'"
+                  :title="msg.burnAt !== null ? t('burn.armedTip') : t('burn.waitingReadTip')"
                 >
                   🔥 {{ formatBurnRemaining(msg.burnAt, msg.burnTtlSeconds, burnNowTick) }}
                 </span>
@@ -154,7 +154,7 @@
                     class="retry-btn"
                     @click.stop="handleRetry(msg)"
                   >
-                    发送失败 · 点击重发
+                    {{ t('chat.statusFailedRetry') }}
                   </button>
                   <template v-else>{{ statusText(msg.status) }}</template>
                 </span>
@@ -162,31 +162,29 @@
             </div>
 
             <div class="hover-actions">
-              <button type="button" class="action-chip" title="引用回复" @click="startReply(msg)">
-                回复
+              <button type="button" class="action-chip" @click="startReply(msg)">
+                {{ t('chat.reply') }}
               </button>
-              <button type="button" class="action-chip" title="复制文本" @click="copyMessage(msg)">
-                复制
+              <button type="button" class="action-chip" @click="copyMessage(msg)">
+                {{ t('chat.copy') }}
               </button>
-              <button type="button" class="action-chip" title="转发" @click="openForward(msg)">
-                转发
+              <button type="button" class="action-chip" @click="openForward(msg)">
+                {{ t('chat.forward') }}
               </button>
               <button
                 v-if="msg.direction === 'out'"
                 type="button"
                 class="action-chip danger"
-                title="双向撤回（无时间限制）"
                 @click="handleRevoke(msg)"
               >
-                撤回
+                {{ t('chat.revoke') }}
               </button>
               <button
                 type="button"
                 class="action-chip"
-                title="仅删除本机记录"
                 @click="handleLocalDelete(msg)"
               >
-                删除
+                {{ t('chat.deleteLocal') }}
               </button>
             </div>
           </div>
@@ -197,7 +195,11 @@
       <div v-if="replyTarget" class="reply-bar">
         <div class="reply-bar-info">
           <span class="reply-bar-label">
-            回复 {{ replyTarget.direction === 'out' ? '自己' : conversation.peerNickname }}：
+            {{
+              t('chat.replyingTo', {
+                name: replyTarget.direction === 'out' ? t('chat.selfLabel') : conversation.peerNickname
+              })
+            }}
           </span>
           <span class="reply-bar-text">{{ replyTarget.plaintextPayload.text }}</span>
         </div>
@@ -211,15 +213,17 @@
             {{ isPendingImage ? '🖼️' : '📄' }} {{ pendingFile.name }}（{{ formatFileSize(pendingFile.size) }}）
           </span>
           <div v-if="isPendingImage" class="attachment-options">
-            <el-checkbox v-model="pendingViewOnce" size="small">单次查看（阅后即焚）</el-checkbox>
-            <el-checkbox v-model="pendingCompress" size="small">压缩图片</el-checkbox>
+            <el-checkbox v-model="pendingViewOnce" size="small">{{ t('chat.viewOnceCheckbox') }}</el-checkbox>
+            <el-checkbox v-model="pendingCompress" size="small">{{ t('chat.compressCheckbox') }}</el-checkbox>
           </div>
           <el-progress v-if="uploadingMedia" :percentage="uploadProgress" :stroke-width="5" />
         </div>
         <div class="attachment-actions">
-          <el-button size="small" :disabled="uploadingMedia" @click="clearPendingFile">取消</el-button>
+          <el-button size="small" :disabled="uploadingMedia" @click="clearPendingFile">
+            {{ t('common.cancel') }}
+          </el-button>
           <el-button size="small" type="primary" :loading="uploadingMedia" @click="handleSendMedia">
-            加密发送
+            {{ t('chat.encryptAndSend') }}
           </el-button>
         </div>
       </div>
@@ -235,8 +239,7 @@
         <button
           type="button"
           class="emoji-trigger"
-          title="发送加密图片或文件（≤ 50 MB）"
-          aria-label="发送加密图片或文件"
+          aria-label="Attach"
           @click="triggerFilePicker"
         >
           📎
@@ -244,7 +247,7 @@
 
         <el-popover placement="top-start" :width="280" trigger="click">
           <template #reference>
-            <button type="button" class="emoji-trigger" title="插入表情" aria-label="插入表情">
+            <button type="button" class="emoji-trigger" aria-label="Emoji">
               😊
             </button>
           </template>
@@ -268,7 +271,7 @@
             class="composer-textarea"
             rows="2"
             :maxlength="MAX_TEXT_LEN"
-            placeholder="输入消息（Enter 发送，Shift+Enter 换行，支持粘贴/拖拽图片与文件）"
+            :placeholder="t('chat.composerPlaceholder')"
             @input="handleDraftInput"
             @keydown="handleKeydown"
             @paste="handlePaste"
@@ -283,7 +286,7 @@
           :disabled="!canSend"
           @click="handleSend"
         >
-          发送
+          {{ t('chat.sendBtn') }}
         </el-button>
       </footer>
 
@@ -294,18 +297,18 @@
         :style="{ left: `${msgMenu.x}px`, top: `${msgMenu.y}px` }"
         @click.stop
       >
-        <button type="button" class="ctx-item" @click="runMsgMenu('reply')">引用回复</button>
-        <button type="button" class="ctx-item" @click="runMsgMenu('copy')">复制文本</button>
-        <button type="button" class="ctx-item" @click="runMsgMenu('forward')">转发给联系人</button>
+        <button type="button" class="ctx-item" @click="runMsgMenu('reply')">{{ t('chat.replyFull') }}</button>
+        <button type="button" class="ctx-item" @click="runMsgMenu('copy')">{{ t('chat.copyFull') }}</button>
+        <button type="button" class="ctx-item" @click="runMsgMenu('forward')">{{ t('chat.forwardFull') }}</button>
         <button
           v-if="msgMenu.msg.direction === 'out'"
           type="button"
           class="ctx-item danger"
           @click="runMsgMenu('revoke')"
         >
-          双向撤回
+          {{ t('chat.revokeFull') }}
         </button>
-        <button type="button" class="ctx-item" @click="runMsgMenu('delete')">删除本地消息</button>
+        <button type="button" class="ctx-item" @click="runMsgMenu('delete')">{{ t('chat.deleteLocalFull') }}</button>
       </div>
 
       <ForwardDialog v-model="forwardDialogVisible" @select="handleForwardToContact" />
@@ -327,6 +330,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useStore } from 'vuex';
+import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import ForwardDialog from '@/components/ForwardDialog.vue';
 import SessionDetailsDrawer from '@/components/SessionDetailsDrawer.vue';
@@ -364,8 +368,43 @@ defineEmits<{
   (e: 'back'): void;
 }>();
 
+const { t } = useI18n();
 const store = useStore();
 const burnNowTick = useBurnNowTick();
+
+function burnOptionLabel(seconds: number): string {
+  switch (seconds) {
+    case 0:
+      return t('burn.off');
+    case 5:
+      return t('burn.s5');
+    case 60:
+      return t('burn.m1');
+    case 3600:
+      return t('burn.h1');
+    case 86400:
+      return t('burn.h24');
+    default:
+      return formatBurnDuration(seconds);
+  }
+}
+
+function burnShortLabel(seconds: number): string {
+  switch (seconds) {
+    case 0:
+      return t('burn.offShort');
+    case 5:
+      return t('burn.s5Short');
+    case 60:
+      return t('burn.m1Short');
+    case 3600:
+      return t('burn.h1Short');
+    case 86400:
+      return t('burn.h24Short');
+    default:
+      return formatBurnDuration(seconds);
+  }
+}
 
 const draftText = ref('');
 const replyTarget = ref<LocalMessage | null>(null);
@@ -448,14 +487,14 @@ const peerPresence = computed((): PeerPresence | undefined => {
 
 const statusSubtitle = computed(() => {
   if (!props.conversation) return '';
-  if (isPeerTyping.value) return '对方正在输入...';
+  if (isPeerTyping.value) return t('chat.typing');
   const presence = peerPresence.value;
   if (!presence || presence.hidden) {
     return `@${props.conversation.peerUsername}`;
   }
-  if (presence.online) return '在线';
+  if (presence.online) return t('chat.online');
   if (presence.last_seen > 0) {
-    return `最后上线 ${formatMsgTime(presence.last_seen)}`;
+    return t('chat.lastSeen', { time: formatMsgTime(presence.last_seen) });
   }
   return `@${props.conversation.peerUsername}`;
 });
@@ -481,13 +520,13 @@ function formatMsgTime(ms: number): string {
 function statusText(status: MessageStatus): string {
   switch (status) {
     case 'sending':
-      return '发送中';
+      return t('chat.statusSending');
     case 'sent':
       return '✓';
     case 'delivered':
       return '✓✓';
     case 'read':
-      return '已读';
+      return t('chat.statusRead');
     default:
       return '';
   }
@@ -499,22 +538,22 @@ function findMessageById(id: string): LocalMessage | undefined {
 
 function getQuotedAuthor(replyId: string): string {
   const target = findMessageById(replyId);
-  if (!target) return '原消息';
-  if (target.direction === 'out') return '我';
-  return props.conversation?.peerNickname || props.conversation?.peerUsername || '对方';
+  if (!target) return t('chat.origMsgFallback');
+  if (target.direction === 'out') return t('chat.meLabel');
+  return props.conversation?.peerNickname || props.conversation?.peerUsername || t('chat.peerLabel');
 }
 
 function getQuotedSnippet(replyId: string): string {
   const target = findMessageById(replyId);
-  if (!target) return '原消息已删除或不可用';
-  if (target.status === 'revoked') return '消息已撤回';
+  if (!target) return t('chat.origMsgDeleted');
+  if (target.status === 'revoked') return t('chat.origMsgRevoked');
   return target.plaintextPayload.text.slice(0, 60);
 }
 
 function jumpToMessage(targetId: string): void {
   const el = messageEls.get(targetId);
   if (!el) {
-    ElMessage.info('原消息不在当前列表中');
+    ElMessage.info(t('chat.origMsgNotFound'));
     return;
   }
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1032,7 +1071,7 @@ onBeforeUnmount(() => {
   align-self: center;
   font-size: 12px;
   color: @text-muted;
-  background-color: #e5e7eb;
+  background-color: @bg-subtle;
   padding: 3px 10px;
   border-radius: 999px;
 }
@@ -1056,15 +1095,15 @@ onBeforeUnmount(() => {
 .msg-bubble {
   padding: 9px 12px;
   border-radius: 12px;
-  background-color: @bg-surface;
+  background-color: @bubble-in-bg;
   border: 1px solid @border-color;
   color: @text-primary;
   word-break: break-word;
 }
 
 .is-out .msg-bubble {
-  background-color: #dbeafe;
-  border-color: #bfdbfe;
+  background-color: @bubble-out-bg;
+  border-color: @bubble-out-border;
 }
 
 .reply-quote {

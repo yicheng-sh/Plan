@@ -1,0 +1,15 @@
+SPDX-License-Identifier: AGPL-3.0-or-later
+
+CipherChat — Self-Hosted End-to-End Encrypted Messenger
+Copyright (C) 2026 CipherChat Contributors
+
+This project is licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later).
+
+You may obtain a copy of the full GNU Affero General Public License v3.0 text at:
+https://www.gnu.org/licenses/agpl-3.0.txt
+
+Summary of key obligations:
+- Anyone may use, inspect, modify, and redistribute this software under the same license.
+- If you run a modified version on a server and allow users to interact with it over a network,
+  you must make the complete corresponding source code of your modified version available to those users.
+- Provided "AS IS" without warranty of any kind.

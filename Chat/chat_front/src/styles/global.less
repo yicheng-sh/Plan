@@ -1,5 +1,46 @@
 @import './variables.less';
 
+:root,
+html[data-theme='light'] {
+  --chat-bg-page: #f4f6f9;
+  --chat-bg-surface: #ffffff;
+  --chat-bg-subtle: #eff2f6;
+  --chat-bg-hover: #f1f5f9;
+  --chat-bg-active: #e8f0fe;
+  --chat-bg-pinned: #fafbfd;
+  --chat-bubble-in-bg: #ffffff;
+  --chat-bubble-out-bg: #dbeafe;
+  --chat-bubble-out-border: #bfdbfe;
+  --chat-text-primary: #111827;
+  --chat-text-secondary: #4b5563;
+  --chat-text-muted: #6b7280;
+  --chat-border-color: #e5e7eb;
+  --chat-border-subtle: #f1f5f9;
+  --chat-accent-color: #2563eb;
+  --chat-accent-hover: #1d4ed8;
+  color-scheme: light;
+}
+
+html[data-theme='dark'] {
+  --chat-bg-page: #0f1419;
+  --chat-bg-surface: #171e26;
+  --chat-bg-subtle: #1f2933;
+  --chat-bg-hover: #222e3a;
+  --chat-bg-active: #1e324a;
+  --chat-bg-pinned: #1a232d;
+  --chat-bubble-in-bg: #1e2732;
+  --chat-bubble-out-bg: #1d3a5f;
+  --chat-bubble-out-border: #274c77;
+  --chat-text-primary: #f3f4f6;
+  --chat-text-secondary: #cbd5e1;
+  --chat-text-muted: #94a3b8;
+  --chat-border-color: #293544;
+  --chat-border-subtle: #1f2937;
+  --chat-accent-color: #3b82f6;
+  --chat-accent-hover: #60a5fa;
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
 }

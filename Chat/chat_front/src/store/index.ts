@@ -182,6 +182,9 @@ export const store = createStore<RootState>({
         [payload.peerId]: payload.messages
       };
     },
+    CLEAR_ALL_MESSAGES(state) {
+      state.messagesByPeer = {};
+    },
     SET_PEER_TYPING(state, payload: { peerId: number; isTyping: boolean }) {
       state.typingByPeer = {
         ...state.typingByPeer,

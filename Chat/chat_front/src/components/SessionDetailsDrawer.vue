@@ -1,7 +1,7 @@
 <template>
   <el-drawer
     :model-value="modelValue"
-    title="会话加密与安全码核验"
+    :title="t('safety.title')"
     size="360px"
     @update:model-value="$emit('update:modelValue', $event)"
   >
@@ -15,19 +15,19 @@
       </div>
 
       <div class="e2ee-badge">
-        <strong>端对端加密已启用</strong>
-        <p>消息经 Signal Protocol（X3DH + Double Ratchet）本地加密，服务端仅转发不可读密文。</p>
+        <strong>{{ t('safety.e2eeEnabled') }}</strong>
+        <p>{{ t('safety.e2eeDesc') }}</p>
       </div>
 
       <section class="safety-section">
         <div class="section-header">
-          <span>安全码（Safety Number）</span>
+          <span>{{ t('safety.safetyNumberLabel') }}</span>
           <el-button v-if="safetyInfo" link type="primary" size="small" @click="copyDigits">
-            复制 60 位数字
+            {{ t('safety.copyDigits') }}
           </el-button>
         </div>
 
-        <div v-if="loading" class="loading-box">正在计算双方安全码...</div>
+        <div v-if="loading" class="loading-box">{{ t('safety.computing') }}</div>
 
         <el-alert
           v-else-if="errorMsg"
@@ -39,18 +39,16 @@
 
         <template v-else-if="safetyInfo">
           <div class="qr-wrap">
-            <img :src="safetyInfo.qrDataUrl" alt="安全码二维码" class="qr-img">
+            <img :src="safetyInfo.qrDataUrl" :alt="t('safety.safetyNumberLabel')" class="qr-img">
           </div>
 
-          <div class="digits-grid" aria-label="60 位安全码">
+          <div class="digits-grid" :aria-label="t('safety.safetyNumberLabel')">
             <span v-for="(grp, idx) in safetyInfo.groups" :key="idx" class="digit-group">
               {{ grp }}
             </span>
           </div>
 
-          <p class="verify-tip">
-            请通过当面或可信渠道核对以上 60 位数字（或扫描二维码）。若双方完全一致，说明当前加密通道不存在中间人攻击。
-          </p>
+          <p class="verify-tip">{{ t('safety.verifyTip') }}</p>
         </template>
       </section>
     </div>
@@ -59,6 +57,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { getActiveSignalProvider } from '@/crypto/index';
 import { extractApiErrorMessage } from '@/api/http';
@@ -75,6 +74,7 @@ defineEmits<{
   (e: 'update:modelValue', value: boolean): void;
 }>();
 
+const { t } = useI18n();
 const loading = ref(false);
 const errorMsg = ref('');
 const safetyInfo = ref<SafetyNumberInfo | null>(null);

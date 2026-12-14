@@ -3,7 +3,7 @@
     <!-- 单次查看图片 -->
     <template v-if="message.isViewOnce">
       <div v-if="message.viewOnceConsumed || !media" class="view-once-consumed">
-        🔥 单次查看图片 · 已查看并销毁
+        {{ t('media.viewOnceConsumed') }}
       </div>
       <div v-else class="view-once-ready">
         <button
@@ -12,7 +12,7 @@
           :disabled="loading"
           @click="handleOpenViewOnce"
         >
-          👁️ {{ loading ? `正在解密 (${progress}%)...` : '单次查看图片（点击查看一次）' }}
+          👁️ {{ loading ? t('media.decrypting', { pct: progress }) : t('media.viewOnceReady') }}
         </button>
         <p v-if="errorMsg" class="media-error">{{ errorMsg }}</p>
       </div>
@@ -26,7 +26,7 @@
       </div>
       <div v-else class="media-placeholder">
         <button type="button" class="decrypt-btn" :disabled="loading" @click="handleLoadImage">
-          🖼️ {{ loading ? `下载并解密中 ${progress}%` : `查看加密图片 (${formatFileSize(media.size)})` }}
+          🖼️ {{ loading ? t('media.downloading', { pct: progress }) : t('media.viewImage', { size: formatFileSize(media.size) }) }}
         </button>
         <el-progress v-if="loading" :percentage="progress" :stroke-width="4" :show-text="false" />
         <p v-if="errorMsg" class="media-error">{{ errorMsg }}</p>
@@ -39,12 +39,12 @@
         <div class="file-icon" aria-hidden="true">📄</div>
         <div class="file-meta">
           <div class="file-name">{{ media.name }}</div>
-          <div class="file-size">{{ formatFileSize(media.size) }} · AES-256-GCM 加密</div>
+          <div class="file-size">{{ t('media.encryptedFile', { size: formatFileSize(media.size) }) }}</div>
           <el-progress v-if="loading" :percentage="progress" :stroke-width="4" />
           <p v-if="errorMsg" class="media-error">{{ errorMsg }}</p>
         </div>
         <el-button size="small" type="primary" plain :loading="loading" @click="handleDownloadFile">
-          解密下载
+          {{ t('media.decryptDownload') }}
         </el-button>
       </div>
     </template>
@@ -53,6 +53,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import {
   downloadEncryptedBlob,
   requestPresignDownload
@@ -77,6 +78,7 @@ const emit = defineEmits<{
   (e: 'open-lightbox', payload: { url: string; fileName: string; viewOnce: boolean; message: LocalMessage }): void;
 }>();
 
+const { t } = useI18n();
 const media = computed(() => props.message.plaintextPayload.media);
 const previewUrl = ref<string>(
   props.message.isViewOnce ? '' : (getMediaObjectUrl(props.message.id) ?? '')

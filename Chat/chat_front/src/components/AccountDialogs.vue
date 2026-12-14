@@ -1,64 +1,68 @@
 <template>
   <!-- 编辑个人资料 -->
-  <el-dialog v-model="profileVisible" title="编辑个人资料" width="440px">
+  <el-dialog v-model="profileVisible" :title="t('account.profileTitle')" width="440px">
     <el-form ref="profileFormRef" :model="profileForm" :rules="profileRules" label-position="top">
-      <el-form-item label="昵称" prop="nickname">
+      <el-form-item :label="t('account.nickname')" prop="nickname">
         <el-input v-model="profileForm.nickname" maxlength="64" show-word-limit />
       </el-form-item>
-      <el-form-item label="个人简介（最多 120 字）" prop="bio">
+      <el-form-item :label="t('account.bio')" prop="bio">
         <el-input
           v-model="profileForm.bio"
           type="textarea"
           :rows="3"
           maxlength="120"
           show-word-limit
-          placeholder="介绍一下自己"
+          :placeholder="t('account.bioPlaceholder')"
         />
       </el-form-item>
-      <el-form-item label="头像 URL（可选）" prop="avatar_url">
+      <el-form-item :label="t('account.avatarUrl')" prop="avatar_url">
         <el-input v-model="profileForm.avatar_url" maxlength="255" placeholder="https://..." />
       </el-form-item>
-      <el-form-item label="隐私设置">
+      <el-form-item :label="t('account.privacySwitches')">
         <div class="privacy-switches">
-          <el-switch v-model="profileForm.hide_online" active-text="隐藏在线状态与最后上线时间" />
-          <el-switch v-model="profileForm.hide_read_receipt" active-text="关闭发送已读回执" />
+          <el-switch v-model="profileForm.hide_online" :active-text="t('account.hideOnline')" />
+          <el-switch v-model="profileForm.hide_read_receipt" :active-text="t('account.hideReadReceipt')" />
         </div>
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button @click="profileVisible = false">取消</el-button>
-      <el-button type="primary" :loading="savingProfile" @click="handleSaveProfile">保存</el-button>
+      <el-button @click="profileVisible = false">{{ t('common.cancel') }}</el-button>
+      <el-button type="primary" :loading="savingProfile" @click="handleSaveProfile">{{ t('common.save') }}</el-button>
     </template>
   </el-dialog>
 
   <!-- 修改密码 -->
-  <el-dialog v-model="passwordVisible" title="修改密码" width="420px">
+  <el-dialog v-model="passwordVisible" :title="t('account.changePwdTitle')" width="420px">
     <el-form ref="passwordFormRef" :model="passwordForm" :rules="passwordRules" label-position="top">
-      <el-form-item label="原密码" prop="old_password">
+      <el-form-item :label="t('account.oldPwd')" prop="old_password">
         <el-input v-model="passwordForm.old_password" type="password" show-password />
       </el-form-item>
-      <el-form-item label="新密码（至少 8 位）" prop="new_password">
+      <el-form-item :label="t('account.newPwd')" prop="new_password">
         <el-input v-model="passwordForm.new_password" type="password" show-password />
       </el-form-item>
-      <el-form-item label="确认新密码" prop="confirm_password">
+      <el-form-item :label="t('account.confirmNewPwd')" prop="confirm_password">
         <el-input v-model="passwordForm.confirm_password" type="password" show-password />
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button @click="passwordVisible = false">取消</el-button>
-      <el-button type="primary" :loading="savingPassword" @click="handleChangePassword">确认修改</el-button>
+      <el-button @click="passwordVisible = false">{{ t('common.cancel') }}</el-button>
+      <el-button type="primary" :loading="savingPassword" @click="handleChangePassword">
+        {{ t('account.confirmChangePwd') }}
+      </el-button>
     </template>
   </el-dialog>
 
   <!-- 安全退出 -->
-  <el-dialog v-model="logoutVisible" title="安全退出登录" width="400px">
-    <p class="logout-desc">退出后将清除本机登录令牌。请选择是否同时清空本地加密聊天记录：</p>
+  <el-dialog v-model="logoutVisible" :title="t('account.logoutTitle')" width="400px">
+    <p class="logout-desc">{{ t('account.logoutDesc') }}</p>
     <el-checkbox v-model="clearLocalRecords">
-      同时清除本地存储的加密聊天记录与会话数据
+      {{ t('account.clearLocalCheckbox') }}
     </el-checkbox>
     <template #footer>
-      <el-button @click="logoutVisible = false">取消</el-button>
-      <el-button type="danger" :loading="loggingOut" @click="handleLogout">确认退出</el-button>
+      <el-button @click="logoutVisible = false">{{ t('common.cancel') }}</el-button>
+      <el-button type="danger" :loading="loggingOut" @click="handleLogout">
+        {{ t('account.confirmLogout') }}
+      </el-button>
     </template>
   </el-dialog>
 </template>
@@ -67,6 +71,7 @@
 import { computed, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useStore } from 'vuex';
+import { useI18n } from 'vue-i18n';
 import type { FormInstance, FormRules } from 'element-plus';
 import { ElMessage } from 'element-plus';
 import { changePassword } from '@/api/auth';
@@ -74,6 +79,7 @@ import { extractApiErrorMessage } from '@/api/http';
 import type { UserProfile } from '@/types/auth';
 import { logger } from '@/utils/logger';
 
+const { t } = useI18n();
 const store = useStore();
 const router = useRouter();
 

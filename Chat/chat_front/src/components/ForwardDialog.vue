@@ -1,12 +1,12 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="转发消息给联系人"
+    :title="t('chat.forwardTitle')"
     width="380px"
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div v-if="forwardableContacts.length === 0" class="empty-tip">
-      暂无可转发的联系人，请先添加联系人。
+      {{ t('chat.forwardEmpty') }}
     </div>
 
     <div v-else class="contact-list">
@@ -30,6 +30,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useStore } from 'vuex';
+import { useI18n } from 'vue-i18n';
 import { CONTACT_STATUS_NORMAL, type ContactItem } from '@/types/contact';
 
 defineProps<{
@@ -41,6 +42,7 @@ defineEmits<{
   (e: 'select', contact: ContactItem): void;
 }>();
 
+const { t } = useI18n();
 const store = useStore();
 
 const forwardableContacts = computed(() => {

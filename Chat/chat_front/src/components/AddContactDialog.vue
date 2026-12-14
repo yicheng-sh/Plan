@@ -1,21 +1,23 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="添加联系人"
+    :title="t('addContact.title')"
     width="420px"
     @update:model-value="$emit('update:modelValue', $event)"
     @closed="resetState"
   >
-    <p class="search-tip">出于隐私保护，仅支持通过完整精确用户名搜索，不提供模糊列表遍历。</p>
+    <p class="search-tip">{{ t('addContact.tip') }}</p>
 
     <div class="search-row">
       <el-input
         v-model="usernameInput"
-        placeholder="输入对方精确用户名（如 bob_e2ee）"
+        :placeholder="t('addContact.placeholder')"
         clearable
         @keyup.enter="handleSearch"
       />
-      <el-button type="primary" :loading="searching" @click="handleSearch">搜索</el-button>
+      <el-button type="primary" :loading="searching" @click="handleSearch">
+        {{ t('common.search') }}
+      </el-button>
     </div>
 
     <el-alert
@@ -41,9 +43,9 @@
         :loading="adding"
         @click="handleAddContact"
       >
-        {{ alreadyContact ? '发消息' : '添加并会话' }}
+        {{ alreadyContact ? t('addContact.sendMessage') : t('addContact.addAndChat') }}
       </el-button>
-      <span v-else class="self-tag">当前账号</span>
+      <span v-else class="self-tag">{{ t('addContact.selfTag') }}</span>
     </div>
   </el-dialog>
 </template>
@@ -51,6 +53,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useStore } from 'vuex';
+import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { searchUserByExactUsername } from '@/api/contact';
 import { extractApiErrorMessage } from '@/api/http';
@@ -67,6 +70,7 @@ const emit = defineEmits<{
   (e: 'added', contact: ContactItem): void;
 }>();
 
+const { t } = useI18n();
 const store = useStore();
 const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,32}$/;
 
@@ -99,7 +103,7 @@ async function handleSearch(): Promise<void> {
   foundUser.value = null;
   const exact = usernameInput.value.trim();
   if (!USERNAME_PATTERN.test(exact)) {
-    errorMsg.value = '请输入 3–32 位字母、数字或下划线组成的完整用户名';
+    errorMsg.value = t('addContact.invalidUsername');
     return;
   }
 
@@ -108,7 +112,7 @@ async function handleSearch(): Promise<void> {
     foundUser.value = await searchUserByExactUsername(exact);
     logger.info('contact', 'search_user', '精确搜索用户成功', { peer_id: foundUser.value.id });
   } catch (err) {
-    errorMsg.value = extractApiErrorMessage(err, '未找到该用户名对应的账号');
+    errorMsg.value = extractApiErrorMessage(err, t('addContact.notFound'));
     logger.warn('contact', 'search_user', '精确搜索用户未命中或失败', { username: exact }, err);
   } finally {
     searching.value = false;
@@ -122,11 +126,11 @@ async function handleAddContact(): Promise<void> {
     const contact = (await store.dispatch('addContactAndOpen', {
       peer_id: foundUser.value.id
     })) as ContactItem;
-    ElMessage.success(`已添加 ${contact.nickname}`);
+    ElMessage.success(t('addContact.addedSuccess', { name: contact.nickname }));
     emit('added', contact);
     emit('update:modelValue', false);
   } catch (err) {
-    ElMessage.error(extractApiErrorMessage(err, '添加联系人失败'));
+    ElMessage.error(extractApiErrorMessage(err, t('addContact.addFailed')));
     logger.warn('contact', 'add_contact', '添加联系人失败', { peer_id: foundUser.value.id }, err);
   } finally {
     adding.value = false;

@@ -1,10 +1,10 @@
 <template>
   <!-- 全屏应用密码锁 -->
-  <div v-if="isLocked" class="lock-overlay" role="dialog" aria-modal="true" aria-label="应用已锁定">
+  <div v-if="isLocked" class="lock-overlay" role="dialog" aria-modal="true" :aria-label="t('privacy.lockedTitle')">
     <div class="lock-card">
       <div class="lock-icon" aria-hidden="true">🔒</div>
-      <h2>CipherChat 已锁定</h2>
-      <p>请输入本地 4–8 位应用解锁密码继续使用</p>
+      <h2>{{ t('privacy.lockedTitle') }}</h2>
+      <p>{{ t('privacy.lockedSubtitle') }}</p>
 
       <div class="unlock-form">
         <el-input
@@ -12,11 +12,11 @@
           type="password"
           show-password
           maxlength="8"
-          placeholder="输入解锁密码"
+          :placeholder="t('privacy.unlockPlaceholder')"
           @keyup.enter="handleUnlock"
         />
         <el-button type="primary" class="unlock-btn" :loading="verifying" @click="handleUnlock">
-          解锁
+          {{ t('privacy.unlockBtn') }}
         </el-button>
       </div>
 
@@ -26,14 +26,16 @@
 
   <!-- 切出窗口自动高斯模糊防窥遮罩 -->
   <div v-else-if="isBackgroundBlurred" class="blur-overlay" aria-hidden="true">
-    <div class="blur-badge">隐私防窥保护中</div>
+    <div class="blur-badge">{{ t('privacy.blurBadge') }}</div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 
+const { t } = useI18n();
 const { isLocked, isBackgroundBlurred, unlockWithPasscode } = usePrivacyGuard(false);
 
 const passcodeInput = ref('');
@@ -42,7 +44,7 @@ const verifying = ref(false);
 
 async function handleUnlock(): Promise<void> {
   if (!passcodeInput.value) {
-    errorMsg.value = '请输入解锁密码';
+    errorMsg.value = t('privacy.unlockPlaceholder');
     return;
   }
   errorMsg.value = '';
@@ -52,7 +54,7 @@ async function handleUnlock(): Promise<void> {
     if (ok) {
       passcodeInput.value = '';
     } else {
-      errorMsg.value = '密码错误，请重试';
+      errorMsg.value = t('privacy.wrongPasscode');
     }
   } finally {
     verifying.value = false;

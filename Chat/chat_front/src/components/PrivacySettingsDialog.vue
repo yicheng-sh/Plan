@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="隐私与防窥保护"
+    :title="t('privacy.title')"
     width="460px"
     @update:model-value="$emit('update:modelValue', $event)"
     @closed="resetInputs"
@@ -11,15 +11,15 @@
       :closable="false"
       show-icon
       class="security-note"
-      title="安全边界说明：应用密码锁与后台模糊可有效防止旁观偷窥，但技术上无法阻止操作系统级截屏或外部设备拍照。"
+      :title="t('privacy.securityNote')"
     />
 
     <!-- 切出窗口自动模糊 -->
     <section class="setting-block">
       <div class="block-row">
         <div>
-          <div class="block-title">切出窗口自动高斯模糊</div>
-          <div class="block-desc">切换标签页或窗口失去焦点时立即施加模糊遮罩</div>
+          <div class="block-title">{{ t('privacy.blurTitle') }}</div>
+          <div class="block-desc">{{ t('privacy.blurDesc') }}</div>
         </div>
         <el-switch
           :model-value="settings.blurOnBackground"
@@ -32,19 +32,19 @@
     <section class="setting-block">
       <div class="block-row">
         <div>
-          <div class="block-title">本地应用密码锁</div>
+          <div class="block-title">{{ t('privacy.lockTitle') }}</div>
           <div class="block-desc">
-            {{ settings.lockEnabled ? '已启用（加盐哈希存储于本机）' : '设置 4–8 位解锁密码，支持无操作自动锁定' }}
+            {{ settings.lockEnabled ? t('privacy.lockEnabledDesc') : t('privacy.lockDisabledDesc') }}
           </div>
         </div>
         <el-tag :type="settings.lockEnabled ? 'success' : 'info'" size="small">
-          {{ settings.lockEnabled ? '已开启' : '未开启' }}
+          {{ settings.lockEnabled ? t('privacy.enabledTag') : t('privacy.disabledTag') }}
         </el-tag>
       </div>
 
       <template v-if="settings.lockEnabled">
         <div class="timeout-row">
-          <span class="field-label">自动锁定时间</span>
+          <span class="field-label">{{ t('privacy.autoLockLabel') }}</span>
           <el-select
             :model-value="settings.autoLockSeconds"
             size="small"
@@ -62,10 +62,10 @@
 
         <div class="lock-actions">
           <el-button size="small" type="primary" plain @click="handleLockNow">
-            立即一键锁屏
+            {{ t('privacy.lockNowBtn') }}
           </el-button>
           <el-button size="small" type="danger" plain @click="showDisableForm = !showDisableForm">
-            关闭密码锁
+            {{ t('privacy.disableLockBtn') }}
           </el-button>
         </div>
 
@@ -75,11 +75,11 @@
             type="password"
             show-password
             maxlength="8"
-            placeholder="输入当前解锁密码以关闭"
+            :placeholder="t('privacy.currentPasscodePlaceholder')"
             size="small"
           />
           <el-button size="small" type="danger" :loading="working" @click="handleDisableLock">
-            确认关闭
+            {{ t('privacy.confirmDisableBtn') }}
           </el-button>
         </div>
       </template>
@@ -91,14 +91,14 @@
             type="password"
             show-password
             maxlength="8"
-            placeholder="输入 4–8 位应用解锁密码"
+            :placeholder="t('privacy.passcodePlaceholder')"
           />
           <el-input
             v-model="confirmPasscode"
             type="password"
             show-password
             maxlength="8"
-            placeholder="再次确认解锁密码"
+            :placeholder="t('privacy.confirmPasscodePlaceholder')"
           />
           <el-select v-model="selectedTimeout" style="width: 100%">
             <el-option
@@ -109,7 +109,7 @@
             />
           </el-select>
           <el-button type="primary" :loading="working" @click="handleEnableLock">
-            启用应用密码锁
+            {{ t('privacy.enableLockBtn') }}
           </el-button>
         </div>
       </template>
@@ -119,6 +119,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import {
@@ -134,6 +135,8 @@ defineProps<{
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void;
 }>();
+
+const { t } = useI18n();
 
 const {
   settings,

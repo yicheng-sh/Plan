@@ -15,6 +15,7 @@
     <AddContactDialog v-model="addDialogVisible" />
     <KeyBackupDialog v-model="backupDialogVisible" />
     <PrivacySettingsDialog v-model="privacyDialogVisible" />
+    <SettingsDialog v-model="settingsDialogVisible" />
     <AccountDialogs ref="accountDialogsRef" />
     <PrivacyOverlay />
   </div>
@@ -29,6 +30,7 @@ import ChatWindow from '@/components/ChatWindow.vue';
 import AddContactDialog from '@/components/AddContactDialog.vue';
 import KeyBackupDialog from '@/components/KeyBackupDialog.vue';
 import PrivacySettingsDialog from '@/components/PrivacySettingsDialog.vue';
+import SettingsDialog from '@/components/SettingsDialog.vue';
 import PrivacyOverlay from '@/components/PrivacyOverlay.vue';
 import AccountDialogs from '@/components/AccountDialogs.vue';
 import { useBurnTimer } from '@/composables/useBurnTimer';
@@ -43,6 +45,7 @@ const store = useStore();
 const addDialogVisible = ref(false);
 const backupDialogVisible = ref(false);
 const privacyDialogVisible = ref(false);
+const settingsDialogVisible = ref(false);
 const accountDialogsRef = ref<InstanceType<typeof AccountDialogs>>();
 
 const { lockNow, resetOnLogout } = usePrivacyGuard(true);
@@ -67,6 +70,8 @@ function handleAccountCommand(command: string): void {
     backupDialogVisible.value = true;
   } else if (command === 'privacy') {
     privacyDialogVisible.value = true;
+  } else if (command === 'settings') {
+    settingsDialogVisible.value = true;
   } else if (command === 'lock_now') {
     lockNow();
   } else if (command === 'logout') {
@@ -98,13 +103,15 @@ onBeforeUnmount(() => {
 <style scoped lang="less">
 .chat-shell {
   width: 100%;
-  height: 100vh;
+  height: 100dvh;
   display: flex;
   overflow: hidden;
 }
 
 @media (max-width: 767px) {
   .chat-shell {
+    position: relative;
+
     .shell-main {
       display: none;
     }

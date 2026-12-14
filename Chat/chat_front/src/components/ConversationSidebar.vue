@@ -11,20 +11,21 @@
         </button>
         <template #dropdown>
           <el-dropdown-menu>
-            <el-dropdown-item command="profile">编辑个人资料</el-dropdown-item>
-            <el-dropdown-item command="password">修改密码</el-dropdown-item>
-            <el-dropdown-item command="backup">密钥备份与恢复</el-dropdown-item>
-            <el-dropdown-item command="privacy">隐私与防窥设置</el-dropdown-item>
+            <el-dropdown-item command="profile">{{ t('menu.profile') }}</el-dropdown-item>
+            <el-dropdown-item command="password">{{ t('menu.password') }}</el-dropdown-item>
+            <el-dropdown-item command="backup">{{ t('menu.backup') }}</el-dropdown-item>
+            <el-dropdown-item command="privacy">{{ t('menu.privacy') }}</el-dropdown-item>
+            <el-dropdown-item command="settings">{{ t('menu.settings') }}</el-dropdown-item>
             <el-dropdown-item v-if="privacySettings.lockEnabled" command="lock_now">
-              立即一键锁屏
+              {{ t('menu.lockNow') }}
             </el-dropdown-item>
-            <el-dropdown-item divided command="logout">安全退出登录</el-dropdown-item>
+            <el-dropdown-item divided command="logout">{{ t('menu.logout') }}</el-dropdown-item>
           </el-dropdown-menu>
         </template>
       </el-dropdown>
 
       <el-button size="small" type="primary" plain @click="$emit('open-add-contact')">
-        + 添加
+        {{ t('sidebar.addBtn') }}
       </el-button>
     </header>
 
@@ -35,7 +36,7 @@
         :class="{ active: activeTab === 'chats' }"
         @click="activeTab = 'chats'"
       >
-        会话 ({{ conversations.length }})
+        {{ t('sidebar.chatsTab', { count: conversations.length }) }}
       </button>
       <button
         type="button"
@@ -43,16 +44,16 @@
         :class="{ active: activeTab === 'contacts' }"
         @click="activeTab = 'contacts'"
       >
-        联系人 ({{ contacts.length }})
+        {{ t('sidebar.contactsTab', { count: contacts.length }) }}
       </button>
     </nav>
 
     <!-- 会话列表 -->
     <div v-if="activeTab === 'chats'" class="list-scroll" @click="closeContextMenu">
       <div v-if="conversations.length === 0" class="empty-state">
-        <p>暂无会话</p>
+        <p>{{ t('sidebar.emptyChats') }}</p>
         <el-button size="small" type="primary" plain @click="$emit('open-add-contact')">
-          搜索用户名添加联系人
+          {{ t('sidebar.emptyChatsBtn') }}
         </el-button>
       </div>
 
@@ -79,10 +80,10 @@
 
           <div class="item-bottom-row">
             <span class="item-preview">
-              <span v-if="conv.pinned" class="tag-inline">置顶</span>
-              <span v-if="conv.muted" class="tag-inline">静音</span>
-              <span v-if="isBlocked(conv.peerId)" class="tag-inline tag-blocked">已拉黑</span>
-              {{ conv.lastMsgPreview || '暂无消息' }}
+              <span v-if="conv.pinned" class="tag-inline">{{ t('sidebar.pinnedTag') }}</span>
+              <span v-if="conv.muted" class="tag-inline">{{ t('sidebar.mutedTag') }}</span>
+              <span v-if="isBlocked(conv.peerId)" class="tag-inline tag-blocked">{{ t('sidebar.blockedTag') }}</span>
+              {{ conv.lastMsgPreview || t('sidebar.noMessages') }}
             </span>
             <span
               v-if="conv.unreadCount > 0"
@@ -109,15 +110,15 @@
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="pin">
-                {{ conv.pinned ? '取消置顶' : '置顶会话' }}
+                {{ conv.pinned ? t('sidebar.unpin') : t('sidebar.pin') }}
               </el-dropdown-item>
               <el-dropdown-item command="mute">
-                {{ conv.muted ? '取消静音' : '静音免打扰' }}
+                {{ conv.muted ? t('sidebar.unmute') : t('sidebar.mute') }}
               </el-dropdown-item>
               <el-dropdown-item command="block">
-                {{ isBlocked(conv.peerId) ? '解除拉黑' : '拉黑对方' }}
+                {{ isBlocked(conv.peerId) ? t('sidebar.unblock') : t('sidebar.block') }}
               </el-dropdown-item>
-              <el-dropdown-item divided command="delete">删除本地会话</el-dropdown-item>
+              <el-dropdown-item divided command="delete">{{ t('sidebar.deleteLocal') }}</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -127,9 +128,9 @@
     <!-- 联系人列表 -->
     <div v-else class="list-scroll">
       <div v-if="contacts.length === 0" class="empty-state">
-        <p>还没有联系人</p>
+        <p>{{ t('sidebar.emptyContacts') }}</p>
         <el-button size="small" type="primary" plain @click="$emit('open-add-contact')">
-          添加第一位联系人
+          {{ t('sidebar.emptyContactsBtn') }}
         </el-button>
       </div>
 
@@ -145,7 +146,7 @@
         <div class="item-body">
           <div class="item-top-row">
             <span class="item-name">{{ contact.nickname }}</span>
-            <span v-if="contact.status === 2" class="tag-inline tag-blocked">已拉黑</span>
+            <span v-if="contact.status === 2" class="tag-inline tag-blocked">{{ t('sidebar.blockedTag') }}</span>
           </div>
           <div class="item-bottom-row">
             <span class="item-preview">@{{ contact.username }}</span>
@@ -159,11 +160,11 @@
           <button type="button" class="more-btn" aria-label="联系人操作" @click.stop>···</button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="chat">打开会话</el-dropdown-item>
+              <el-dropdown-item command="chat">{{ t('sidebar.openChat') }}</el-dropdown-item>
               <el-dropdown-item command="block">
-                {{ contact.status === 2 ? '解除拉黑' : '拉黑对方' }}
+                {{ contact.status === 2 ? t('sidebar.unblock') : t('sidebar.block') }}
               </el-dropdown-item>
-              <el-dropdown-item divided command="remove">移除联系人</el-dropdown-item>
+              <el-dropdown-item divided command="remove">{{ t('sidebar.removeContact') }}</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -178,16 +179,16 @@
       @click.stop
     >
       <button type="button" class="ctx-item" @click="runContextAction('pin')">
-        {{ contextMenu.conv.pinned ? '取消置顶' : '置顶会话' }}
+        {{ contextMenu.conv.pinned ? t('sidebar.unpin') : t('sidebar.pin') }}
       </button>
       <button type="button" class="ctx-item" @click="runContextAction('mute')">
-        {{ contextMenu.conv.muted ? '取消静音' : '静音免打扰' }}
+        {{ contextMenu.conv.muted ? t('sidebar.unmute') : t('sidebar.mute') }}
       </button>
       <button type="button" class="ctx-item" @click="runContextAction('block')">
-        {{ isBlocked(contextMenu.conv.peerId) ? '解除拉黑' : '拉黑对方' }}
+        {{ isBlocked(contextMenu.conv.peerId) ? t('sidebar.unblock') : t('sidebar.block') }}
       </button>
       <button type="button" class="ctx-item danger" @click="runContextAction('delete')">
-        删除本地会话
+        {{ t('sidebar.deleteLocal') }}
       </button>
     </div>
   </aside>
@@ -196,6 +197,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useStore } from 'vuex';
+import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { extractApiErrorMessage } from '@/api/http';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
@@ -208,6 +210,7 @@ defineEmits<{
   (e: 'account-command', command: string): void;
 }>();
 
+const { t } = useI18n();
 const store = useStore();
 const { settings: privacySettings } = usePrivacyGuard(false);
 const activeTab = ref<'chats' | 'contacts'>('chats');
@@ -298,19 +301,19 @@ async function handleConvAction(cmd: string, conv: LocalConversation): Promise<v
         peerId: conv.peerId,
         blocked: nextBlocked
       });
-      ElMessage.success(nextBlocked ? '已拉黑该用户' : '已解除拉黑');
+      ElMessage.success(nextBlocked ? t('sidebar.blockedSuccess') : t('sidebar.unblockedSuccess'));
     } else if (cmd === 'delete') {
       await ElMessageBox.confirm(
-        `确定删除与「${conv.peerNickname}」的本地会话吗？仅清除本机记录，不影响对方。`,
-        '删除本地会话',
-        { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' }
+        t('sidebar.deleteConvConfirm', { name: conv.peerNickname }),
+        t('sidebar.deleteConvTitle'),
+        { confirmButtonText: t('common.delete'), cancelButtonText: t('common.cancel'), type: 'warning' }
       );
       await store.dispatch('deleteLocalConversation', conv.peerId);
-      ElMessage.success('已删除本地会话');
+      ElMessage.success(t('sidebar.deleteConvSuccess'));
     }
   } catch (err) {
     if (err === 'cancel' || err === 'close') return;
-    ElMessage.error(extractApiErrorMessage(err, '操作失败'));
+    ElMessage.error(extractApiErrorMessage(err, t('common.operationFailed')));
     logger.warn('sidebar', 'conv_action', '会话操作失败', { cmd, peer_id: conv.peerId }, err);
   }
 }
@@ -325,19 +328,23 @@ async function handleContactAction(cmd: string, contact: ContactItem): Promise<v
         peerId: contact.peer_id,
         blocked: nextBlocked
       });
-      ElMessage.success(nextBlocked ? '已拉黑该用户' : '已解除拉黑');
+      ElMessage.success(nextBlocked ? t('sidebar.blockedSuccess') : t('sidebar.unblockedSuccess'));
     } else if (cmd === 'remove') {
-      await ElMessageBox.confirm(`确定移除联系人「${contact.nickname}」吗？`, '移除联系人', {
-        confirmButtonText: '移除',
-        cancelButtonText: '取消',
-        type: 'warning'
-      });
+      await ElMessageBox.confirm(
+        t('sidebar.removeContactConfirm', { name: contact.nickname }),
+        t('sidebar.removeContactTitle'),
+        {
+          confirmButtonText: t('common.confirm'),
+          cancelButtonText: t('common.cancel'),
+          type: 'warning'
+        }
+      );
       await store.dispatch('removeContact', contact.peer_id);
-      ElMessage.success('已移除联系人');
+      ElMessage.success(t('sidebar.removeContactSuccess'));
     }
   } catch (err) {
     if (err === 'cancel' || err === 'close') return;
-    ElMessage.error(extractApiErrorMessage(err, '联系人操作失败'));
+    ElMessage.error(extractApiErrorMessage(err, t('common.operationFailed')));
     logger.warn('sidebar', 'contact_action', '联系人操作失败', { cmd, peer_id: contact.peer_id }, err);
   }
 }
@@ -473,15 +480,15 @@ onBeforeUnmount(() => {
   gap: 10px;
   padding: 10px 12px;
   cursor: pointer;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid @border-subtle;
   transition: background-color 0.12s ease;
 
   &.pinned {
-    background-color: #fafbfc;
+    background-color: @bg-pinned;
   }
 
   &:hover {
-    background-color: @bg-subtle;
+    background-color: @bg-hover;
 
     .more-btn {
       opacity: 1;
@@ -489,7 +496,7 @@ onBeforeUnmount(() => {
   }
 
   &.active {
-    background-color: #eff6ff;
+    background-color: @bg-active;
   }
 }
 
@@ -555,12 +562,12 @@ onBeforeUnmount(() => {
   font-size: 10px;
   padding: 1px 4px;
   border-radius: 4px;
-  background-color: #e5e7eb;
+  background-color: @bg-subtle;
   color: @text-secondary;
   margin-right: 4px;
 
   &.tag-blocked {
-    background-color: #fee2e2;
+    background-color: rgba(220, 38, 38, 0.16);
     color: @danger-color;
   }
 }

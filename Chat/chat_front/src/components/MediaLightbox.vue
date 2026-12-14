@@ -9,7 +9,7 @@
   >
     <header class="lightbox-toolbar">
       <div class="toolbar-left">
-        <span v-if="viewOnce" class="view-once-badge">🔥 单次查看 · 关闭后将立即销毁</span>
+        <span v-if="viewOnce" class="view-once-badge">{{ t('media.viewOnceBanner') }}</span>
         <span v-else class="file-title">{{ fileName }}</span>
       </div>
 
@@ -17,11 +17,11 @@
         <button type="button" class="tool-btn" @click="zoomOut">－</button>
         <span class="zoom-label">{{ Math.round(scale * 100) }}%</span>
         <button type="button" class="tool-btn" @click="zoomIn">＋</button>
-        <button type="button" class="tool-btn" @click="scale = 1">重置</button>
+        <button type="button" class="tool-btn" @click="scale = 1">{{ t('media.resetZoom') }}</button>
         <button v-if="!viewOnce" type="button" class="tool-btn primary" @click="handleSave">
-          保存到本地
+          {{ t('media.saveLocal') }}
         </button>
-        <button type="button" class="tool-btn close" @click="handleClose">关闭 ✕</button>
+        <button type="button" class="tool-btn close" @click="handleClose">{{ t('common.close') }} ✕</button>
       </div>
     </header>
 
@@ -40,6 +40,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 
 const props = defineProps<{
   visible: boolean;
@@ -52,6 +53,7 @@ const emit = defineEmits<{
   (e: 'close'): void;
 }>();
 
+const { t } = useI18n();
 const scale = ref(1);
 
 function zoomIn(): void {

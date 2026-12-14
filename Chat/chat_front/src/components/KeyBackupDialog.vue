@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="端对端密钥备份与恢复"
+    :title="t('backup.title')"
     width="460px"
     @update:model-value="$emit('update:modelValue', $event)"
     @closed="resetForms"
@@ -11,37 +11,37 @@
       :closable="false"
       show-icon
       class="backup-warning"
-      title="重要提醒：Web 端清理浏览器缓存会丢失本地私钥与加密会话，服务端不保存私钥。建议定期使用强口令导出加密备份。"
+      :title="t('backup.warning')"
     />
 
     <el-tabs v-model="activeTab" stretch>
-      <el-tab-pane label="导出加密备份" name="export">
+      <el-tab-pane :label="t('backup.exportTab')" name="export">
         <el-form label-position="top" @submit.prevent="handleExport">
-          <el-form-item label="设置备份加密口令（至少 8 位）">
+          <el-form-item :label="t('backup.passphraseLabel')">
             <el-input
               v-model="exportPassphrase"
               type="password"
               show-password
-              placeholder="仅用于本地 PBKDF2 + AES-256-GCM 加密"
+              :placeholder="t('backup.passphrasePlaceholder')"
             />
           </el-form-item>
-          <el-form-item label="确认加密口令">
+          <el-form-item :label="t('backup.confirmLabel')">
             <el-input
               v-model="exportConfirm"
               type="password"
               show-password
-              placeholder="再次输入备份口令"
+              :placeholder="t('backup.confirmPlaceholder')"
             />
           </el-form-item>
           <el-button type="primary" class="full-btn" :loading="working" @click="handleExport">
-            加密并下载 .json 备份文件
+            {{ t('backup.exportBtn') }}
           </el-button>
         </el-form>
       </el-tab-pane>
 
-      <el-tab-pane label="导入恢复密钥" name="import">
+      <el-tab-pane :label="t('backup.importTab')" name="import">
         <el-form label-position="top" @submit.prevent="handleImport">
-          <el-form-item label="选择加密备份文件（.json）">
+          <el-form-item :label="t('backup.selectFileLabel')">
             <input
               ref="fileInputRef"
               type="file"
@@ -49,18 +49,20 @@
               class="file-input"
               @change="handleFileChange"
             >
-            <div v-if="selectedFileName" class="file-selected">已选择：{{ selectedFileName }}</div>
+            <div v-if="selectedFileName" class="file-selected">
+              {{ t('backup.selectedFile', { name: selectedFileName }) }}
+            </div>
           </el-form-item>
-          <el-form-item label="输入备份解密口令">
+          <el-form-item :label="t('backup.decryptPassphraseLabel')">
             <el-input
               v-model="importPassphrase"
               type="password"
               show-password
-              placeholder="输入导出时设置的口令"
+              :placeholder="t('backup.decryptPassphrasePlaceholder')"
             />
           </el-form-item>
           <el-button type="primary" class="full-btn" :loading="working" @click="handleImport">
-            解密并恢复本地密钥与会话
+            {{ t('backup.importBtn') }}
           </el-button>
         </el-form>
       </el-tab-pane>
@@ -71,6 +73,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useStore } from 'vuex';
+import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { getChatLocalDB } from '@/db/index';
 import {
@@ -89,6 +92,7 @@ const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void;
 }>();
 
+const { t } = useI18n();
 const store = useStore();
 const currentUser = computed(() => store.getters.currentUser as UserProfile | null);
 

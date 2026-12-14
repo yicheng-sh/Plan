@@ -1,28 +1,37 @@
 <template>
   <div class="auth-page">
     <div class="auth-card">
+      <div class="top-utility-bar">
+        <button type="button" class="util-btn" @click="toggleLocale">
+          {{ currentLocale === 'zh-CN' ? 'EN' : '中文' }}
+        </button>
+        <button type="button" class="util-btn" @click="cycleTheme">
+          {{ themeLabel }}
+        </button>
+      </div>
+
       <header class="brand-header">
         <div class="brand-logo" aria-hidden="true">E2E</div>
         <div>
-          <h1 class="brand-title">CipherChat</h1>
-          <p class="brand-subtitle">极简自托管 · 端对端加密聊天</p>
+          <h1 class="brand-title">{{ t('common.appName') }}</h1>
+          <p class="brand-subtitle">{{ t('common.tagline') }}</p>
         </div>
       </header>
 
       <section class="server-box">
         <div class="server-box-header">
-          <span class="server-label">Server URL</span>
+          <span class="server-label">{{ t('auth.serverUrl') }}</span>
           <span class="status-pill" :class="`status-${healthState}`">{{ healthLabel }}</span>
         </div>
         <div class="server-input-row">
           <el-input
             v-model="serverUrlInput"
-            placeholder="例如 https://chat.example.com 或 http://127.0.0.1:8090"
+            :placeholder="t('auth.serverUrlPlaceholder')"
             size="default"
             @keyup.enter="handleProbeServer"
           />
           <el-button :loading="healthState === 'checking'" @click="handleProbeServer">
-            检测连通性
+            {{ t('auth.probeBtn') }}
           </el-button>
         </div>
         <p v-if="healthMessage" class="server-hint" :class="{ 'is-error': healthState === 'error' }">
@@ -31,7 +40,7 @@
       </section>
 
       <el-tabs v-model="activeTab" class="auth-tabs" stretch>
-        <el-tab-pane label="登录" name="login">
+        <el-tab-pane :label="t('auth.loginTab')" name="login">
           <el-form
             ref="loginFormRef"
             :model="loginForm"
@@ -39,19 +48,19 @@
             label-position="top"
             @submit.prevent="handleLogin"
           >
-            <el-form-item label="用户名" prop="username">
+            <el-form-item :label="t('auth.username')" prop="username">
               <el-input
                 v-model="loginForm.username"
-                placeholder="3–32 位字母、数字或下划线"
+                :placeholder="t('auth.usernamePlaceholder')"
                 autocomplete="username"
               />
             </el-form-item>
-            <el-form-item label="密码" prop="password">
+            <el-form-item :label="t('auth.password')" prop="password">
               <el-input
                 v-model="loginForm.password"
                 type="password"
                 show-password
-                placeholder="请输入密码"
+                :placeholder="t('auth.passwordPlaceholder')"
                 autocomplete="current-password"
                 @keyup.enter="handleLogin"
               />
@@ -62,12 +71,12 @@
               :loading="submitting"
               native-type="submit"
             >
-              登录
+              {{ t('auth.loginBtn') }}
             </el-button>
           </el-form>
         </el-tab-pane>
 
-        <el-tab-pane label="注册" name="register">
+        <el-tab-pane :label="t('auth.registerTab')" name="register">
           <el-form
             ref="registerFormRef"
             :model="registerForm"
@@ -75,35 +84,35 @@
             label-position="top"
             @submit.prevent="handleRegister"
           >
-            <el-form-item label="用户名" prop="username">
+            <el-form-item :label="t('auth.username')" prop="username">
               <el-input
                 v-model="registerForm.username"
-                placeholder="3–32 位字母、数字或下划线（全局唯一）"
+                :placeholder="t('auth.usernameRegisterPlaceholder')"
                 autocomplete="username"
               />
             </el-form-item>
-            <el-form-item label="昵称（可选）" prop="nickname">
+            <el-form-item :label="t('auth.nicknameOptional')" prop="nickname">
               <el-input
                 v-model="registerForm.nickname"
-                placeholder="默认与用户名一致"
+                :placeholder="t('auth.nicknamePlaceholder')"
                 maxlength="64"
               />
             </el-form-item>
-            <el-form-item label="密码" prop="password">
+            <el-form-item :label="t('auth.password')" prop="password">
               <el-input
                 v-model="registerForm.password"
                 type="password"
                 show-password
-                placeholder="至少 8 位字符"
+                :placeholder="t('auth.passwordRegisterPlaceholder')"
                 autocomplete="new-password"
               />
             </el-form-item>
-            <el-form-item label="确认密码" prop="confirmPassword">
+            <el-form-item :label="t('auth.confirmPassword')" prop="confirmPassword">
               <el-input
                 v-model="registerForm.confirmPassword"
                 type="password"
                 show-password
-                placeholder="请再次输入密码"
+                :placeholder="t('auth.confirmPasswordPlaceholder')"
                 autocomplete="new-password"
                 @keyup.enter="handleRegister"
               />
@@ -114,7 +123,7 @@
               :loading="submitting"
               native-type="submit"
             >
-              创建账号
+              {{ t('auth.registerBtn') }}
             </el-button>
           </el-form>
         </el-tab-pane>
@@ -136,19 +145,25 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useStore } from 'vuex';
+import { useI18n } from 'vue-i18n';
 import type { FormInstance, FormRules } from 'element-plus';
 import { ElMessage } from 'element-plus';
 import { probeServerHealth } from '@/api/auth';
 import { extractApiErrorMessage } from '@/api/http';
+import { setAppLocale, type AppLocale } from '@/i18n/index';
+import { useTheme, type ThemeMode } from '@/composables/useTheme';
 import { logger } from '@/utils/logger';
 
 type HealthState = 'idle' | 'checking' | 'ok' | 'error';
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,32}$/;
 
+const { t, locale } = useI18n();
+const { themeMode, setThemeMode } = useTheme();
 const store = useStore();
 const router = useRouter();
 
+const currentLocale = computed(() => locale.value as AppLocale);
 const activeTab = ref<'login' | 'register'>('login');
 const serverUrlInput = ref<string>(store.state.serverUrl as string);
 const healthState = ref<HealthState>('idle');
@@ -171,42 +186,48 @@ const registerForm = reactive({
   confirmPassword: ''
 });
 
+const themeLabel = computed(() => {
+  if (themeMode.value === 'dark') return t('settings.themeDark');
+  if (themeMode.value === 'light') return t('settings.themeLight');
+  return t('settings.themeSystem');
+});
+
 const healthLabel = computed(() => {
   switch (healthState.value) {
     case 'checking':
-      return '检测中';
+      return t('auth.statusChecking');
     case 'ok':
-      return '已连通';
+      return t('auth.statusOk');
     case 'error':
-      return '不可达';
+      return t('auth.statusError');
     default:
-      return '未检测';
+      return t('auth.statusIdle');
   }
 });
 
-const loginRules: FormRules = {
+const loginRules = computed<FormRules>(() => ({
   username: [
-    { required: true, message: '请输入用户名', trigger: 'blur' },
-    { pattern: USERNAME_PATTERN, message: '用户名需为 3–32 位字母、数字或下划线', trigger: 'blur' }
+    { required: true, message: t('auth.ruleUsernameRequired'), trigger: 'blur' },
+    { pattern: USERNAME_PATTERN, message: t('auth.ruleUsernamePattern'), trigger: 'blur' }
   ],
-  password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
-};
+  password: [{ required: true, message: t('auth.rulePasswordRequired'), trigger: 'blur' }]
+}));
 
-const registerRules: FormRules = {
+const registerRules = computed<FormRules>(() => ({
   username: [
-    { required: true, message: '请输入用户名', trigger: 'blur' },
-    { pattern: USERNAME_PATTERN, message: '用户名需为 3–32 位字母、数字或下划线', trigger: 'blur' }
+    { required: true, message: t('auth.ruleUsernameRequired'), trigger: 'blur' },
+    { pattern: USERNAME_PATTERN, message: t('auth.ruleUsernamePattern'), trigger: 'blur' }
   ],
   password: [
-    { required: true, message: '请设置密码', trigger: 'blur' },
-    { min: 8, message: '密码长度至少为 8 位', trigger: 'blur' }
+    { required: true, message: t('auth.rulePasswordRequired'), trigger: 'blur' },
+    { min: 8, message: t('auth.rulePasswordMin'), trigger: 'blur' }
   ],
   confirmPassword: [
-    { required: true, message: '请再次输入密码', trigger: 'blur' },
+    { required: true, message: t('auth.ruleConfirmRequired'), trigger: 'blur' },
     {
       validator: (_rule, value: string, callback) => {
         if (value !== registerForm.password) {
-          callback(new Error('两次输入的密码不一致'));
+          callback(new Error(t('auth.rulePasswordMismatch')));
         } else {
           callback();
         }
@@ -214,7 +235,17 @@ const registerRules: FormRules = {
       trigger: 'blur'
     }
   ]
-};
+}));
+
+function toggleLocale(): void {
+  setAppLocale(currentLocale.value === 'zh-CN' ? 'en-US' : 'zh-CN');
+}
+
+function cycleTheme(): void {
+  const order: ThemeMode[] = ['light', 'dark', 'system'];
+  const next = order[(order.indexOf(themeMode.value) + 1) % order.length];
+  setThemeMode(next);
+}
 
 async function applyServerUrlIfValid(): Promise<boolean> {
   try {
@@ -223,7 +254,7 @@ async function applyServerUrlIfValid(): Promise<boolean> {
     return true;
   } catch (err) {
     healthState.value = 'error';
-    healthMessage.value = extractApiErrorMessage(err, '服务器地址格式无效');
+    healthMessage.value = extractApiErrorMessage(err, t('auth.probeFailed'));
     return false;
   }
 }
@@ -238,11 +269,11 @@ async function handleProbeServer(): Promise<void> {
   try {
     const info = await probeServerHealth(serverUrlInput.value);
     healthState.value = 'ok';
-    healthMessage.value = `服务正常（${info.service} v${info.version}）`;
+    healthMessage.value = t('auth.probeOk', { service: info.service, version: info.version });
     logger.info('auth_view', 'probe_health', '服务器连通性探测成功', { server_url: serverUrlInput.value });
   } catch (err) {
     healthState.value = 'error';
-    healthMessage.value = extractApiErrorMessage(err, '无法连接到该服务器地址，请检查网络或地址');
+    healthMessage.value = extractApiErrorMessage(err, t('auth.probeFailed'));
     logger.warn('auth_view', 'probe_health', '服务器连通性探测失败', { server_url: serverUrlInput.value }, err);
   }
 }
@@ -261,10 +292,10 @@ async function handleLogin(): Promise<void> {
       username: loginForm.username.trim(),
       password: loginForm.password
     });
-    ElMessage.success('登录成功');
+    ElMessage.success(t('auth.loginSuccess'));
     await router.push({ name: 'home' });
   } catch (err) {
-    authError.value = extractApiErrorMessage(err, '登录失败，请检查用户名或密码');
+    authError.value = extractApiErrorMessage(err, t('auth.loginFailed'));
     logger.warn('auth_view', 'login', '用户登录失败', { username: loginForm.username }, err);
   } finally {
     submitting.value = false;
@@ -286,10 +317,10 @@ async function handleRegister(): Promise<void> {
       nickname: registerForm.nickname.trim() || undefined,
       password: registerForm.password
     });
-    ElMessage.success('注册成功');
+    ElMessage.success(t('auth.registerSuccess'));
     await router.push({ name: 'home' });
   } catch (err) {
-    authError.value = extractApiErrorMessage(err, '注册失败，请稍后重试');
+    authError.value = extractApiErrorMessage(err, t('auth.registerFailed'));
     logger.warn('auth_view', 'register', '用户注册失败', { username: registerForm.username }, err);
   } finally {
     submitting.value = false;
@@ -319,7 +350,29 @@ onMounted(() => {
   background-color: @bg-surface;
   border: 1px solid @border-color;
   border-radius: @radius-md;
-  padding: 28px 24px;
+  padding: 20px 24px 26px;
+}
+
+.top-utility-bar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.util-btn {
+  border: 1px solid @border-color;
+  background-color: @bg-subtle;
+  color: @text-secondary;
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: @radius-sm;
+  cursor: pointer;
+
+  &:hover {
+    color: @text-primary;
+    background-color: @bg-hover;
+  }
 }
 
 .brand-header {
@@ -381,21 +434,21 @@ onMounted(() => {
   font-size: 12px;
   padding: 2px 8px;
   border-radius: 999px;
-  background-color: #e5e7eb;
+  background-color: @bg-hover;
   color: @text-secondary;
 
   &.status-ok {
-    background-color: #dcfce7;
+    background-color: rgba(22, 163, 74, 0.16);
     color: @success-color;
   }
 
   &.status-error {
-    background-color: #fee2e2;
+    background-color: rgba(220, 38, 38, 0.16);
     color: @danger-color;
   }
 
   &.status-checking {
-    background-color: #dbeafe;
+    background-color: rgba(37, 99, 235, 0.16);
     color: @accent-color;
   }
 }

@@ -19,10 +19,12 @@
     "element-plus": "^2.8.6",
     "qrcode": "^1.5.4",
     "vue": "^3.5.12",
+    "vue-i18n": "^11.5.0",
     "vue-router": "^4.4.5",
     "vuex": "^4.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/node": "^22.7.5",
     "@types/qrcode": "^1.5.6",
     "@typescript-eslint/eslint-plugin": "^8.10.0",
