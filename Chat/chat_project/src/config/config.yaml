@@ -1,0 +1,52 @@
+server:
+  host: "0.0.0.0"
+  port: 8090
+  mode: "debug"
+  read_timeout_sec: 15
+  write_timeout_sec: 15
+  shutdown_timeout_sec: 10
+
+mysql:
+  host: "127.0.0.1"
+  port: 3306
+  user: "chat_user"
+  password: "chat_password"
+  database: "chat_db"
+  charset: "utf8mb4"
+  max_idle_conns: 10
+  max_open_conns: 100
+  conn_max_lifetime_min: 60
+
+redis:
+  addr: "127.0.0.1:6379"
+  password: ""
+  db: 0
+
+minio:
+  endpoint: "127.0.0.1:9000"
+  access_key: "minioadmin"
+  secret_key: "minioadmin"
+  bucket: "chat-media"
+  use_ssl: false
+  public_endpoint: ""
+
+jwt:
+  secret: "change-me-in-production-min-32-chars-secret"
+  access_ttl_minutes: 30
+  refresh_ttl_hours: 168
+  whitelist:
+    - "/api/v1/health"
+    - "/api/v1/auth/register"
+    - "/api/v1/auth/login"
+    - "/api/v1/auth/refresh"
+    - "/metrics"
+
+rate_limit:
+  login_max_attempts: 10
+  login_window_seconds: 300
+  api_max_requests: 120
+  api_window_seconds: 60
+
+cors:
+  allow_origins:
+    - "*"

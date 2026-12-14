@@ -1,0 +1,20 @@
+# OS & IDE
+.DS_Store
+.idea/
+.vscode/
+
+# Env secrets
+deploy/.env
+*.local
+
+# Go build outputs
+chat_project/chat-server
+chat_project/*.test
+chat_project/coverage.out
+
+# Frontend dependencies & build artifacts
+chat_front/node_modules/
+chat_front/dist/
+chat_front/test-results/
+chat_front/playwright-report/
+*.log

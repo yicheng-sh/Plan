@@ -1,0 +1,109 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: chat_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_change_me}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-chat_db}
+      MYSQL_USER: ${MYSQL_USER:-chat_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-chat_password}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ../chat_project/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u${MYSQL_USER:-chat_user}", "-p${MYSQL_PASSWORD:-chat_password}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: chat_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    container_name: chat_minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin123}
+    command: server /data --console-address ":9001"
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  chat_project:
+    build:
+      context: ../chat_project
+      dockerfile: Dockerfile
+    container_name: chat_backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      CHAT_SERVER_HOST: "0.0.0.0"
+      CHAT_SERVER_PORT: "8090"
+      CHAT_SERVER_MODE: ${CHAT_SERVER_MODE:-release}
+      CHAT_MYSQL_HOST: "mysql"
+      CHAT_MYSQL_PORT: "3306"
+      CHAT_MYSQL_USER: ${MYSQL_USER:-chat_user}
+      CHAT_MYSQL_PASSWORD: ${MYSQL_PASSWORD:-chat_password}
+      CHAT_MYSQL_DATABASE: ${MYSQL_DATABASE:-chat_db}
+      CHAT_REDIS_ADDR: "redis:6379"
+      CHAT_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      CHAT_MINIO_ENDPOINT: "minio:9000"
+      CHAT_MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      CHAT_MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin123}
+      CHAT_MINIO_BUCKET: ${MINIO_BUCKET:-chat-media}
+      CHAT_MINIO_USE_SSL: "false"
+      CHAT_JWT_SECRET: ${CHAT_JWT_SECRET:-please-replace-with-a-random-32-byte-secret-key}
+      CHAT_CORS_ALLOW_ORIGINS: ${CHAT_CORS_ALLOW_ORIGINS:-*}
+    ports:
+      - "${CHAT_BACKEND_PORT:-8090}:8090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  chat_front:
+    build:
+      context: ../chat_front
+      dockerfile: Dockerfile
+    container_name: chat_frontend
+    restart: unless-stopped
+    depends_on:
+      chat_project:
+        condition: service_healthy
+    ports:
+      - "${CHAT_WEB_PORT:-8080}:80"
+
+volumes:
+  mysql_data:
+  redis_data:
+  minio_data:
