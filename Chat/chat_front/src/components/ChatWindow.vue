@@ -28,6 +28,9 @@
         </div>
 
         <div class="header-actions">
+          <el-button size="small" plain @click="safetyDrawerVisible = true">
+            安全码
+          </el-button>
           <el-button size="small" plain @click="handleTogglePin">
             {{ conversation.pinned ? '取消置顶' : '置顶' }}
           </el-button>
@@ -74,7 +77,11 @@
             { 'is-highlighted': highlightedMsgId === msg.id }
           ]"
         >
-          <div v-if="msg.status === 'revoked'" class="revoked-pill">
+          <div v-if="msg.contentType === 'system'" class="system-warning-pill">
+            {{ msg.plaintextPayload.text }}
+          </div>
+
+          <div v-else-if="msg.status === 'revoked'" class="revoked-pill">
             {{ msg.direction === 'out' ? '你撤回了一条消息' : '对方撤回了一条消息' }}
           </div>
 
@@ -223,6 +230,10 @@
       </div>
 
       <ForwardDialog v-model="forwardDialogVisible" @select="handleForwardToContact" />
+      <SessionDetailsDrawer
+        v-model="safetyDrawerVisible"
+        :conversation="conversation"
+      />
     </template>
   </section>
 </template>
@@ -232,6 +243,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useStore } from 'vuex';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import ForwardDialog from '@/components/ForwardDialog.vue';
+import SessionDetailsDrawer from '@/components/SessionDetailsDrawer.vue';
 import { extractApiErrorMessage } from '@/api/http';
 import type { ContactItem, LocalConversation } from '@/types/contact';
 import type { LocalMessage, MessageStatus, PeerPresence, WSConnectionState } from '@/types/message';
@@ -259,6 +271,7 @@ const draftText = ref('');
 const replyTarget = ref<LocalMessage | null>(null);
 const forwardTarget = ref<LocalMessage | null>(null);
 const forwardDialogVisible = ref(false);
+const safetyDrawerVisible = ref(false);
 const highlightedMsgId = ref<string | null>(null);
 
 const messageListRef = ref<HTMLElement | null>(null);
@@ -737,6 +750,19 @@ onBeforeUnmount(() => {
   &.is-highlighted {
     background-color: #fef08a;
   }
+}
+
+.system-warning-pill {
+  align-self: center;
+  max-width: 85%;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #92400e;
+  background-color: #fef3c7;
+  border: 1px solid #fcd34d;
+  padding: 6px 12px;
+  border-radius: @radius-sm;
+  text-align: center;
 }
 
 .revoked-pill {

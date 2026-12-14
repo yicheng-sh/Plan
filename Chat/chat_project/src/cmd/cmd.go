@@ -15,6 +15,7 @@ import (
 	"Chat/src/dao/wsdao"
 	"Chat/src/global"
 	"Chat/src/middleware"
+	"Chat/src/model/crypto_model"
 	"Chat/src/model/http_model"
 	"Chat/src/model/webSocket_model"
 	"Chat/src/router"
@@ -74,7 +75,13 @@ func Start() {
 		)
 		os.Exit(1)
 	}
-	if err := db.AutoMigrate(&http_model.User{}, &http_model.Contact{}, &webSocket_model.OfflineMessage{}); err != nil {
+	if err := db.AutoMigrate(
+		&http_model.User{},
+		&http_model.Contact{},
+		&webSocket_model.OfflineMessage{},
+		&crypto_model.DeviceKey{},
+		&crypto_model.OneTimePreKey{},
+	); err != nil {
 		global.Logger.Errorw("自动迁移数据库表结构失败",
 			"module", "cmd",
 			"op", "auto_migrate",
@@ -124,12 +131,14 @@ func Start() {
 	// 6. Inject DAO / Service / Security managers
 	userDAO := dao.NewGormUserDAO(db)
 	contactDAO := dao.NewGormContactDAO(db)
+	keyDAO := dao.NewGormKeyDAO(db)
 	wsDAO := wsdao.NewGormWSDAO(db)
 	jwtManager := utils.NewJWTManager(cfg.JWT.Secret, cfg.JWT.AccessTTLMinutes, cfg.JWT.RefreshTTLHours)
 	rateLimiter := middleware.NewRateLimiter(rdb)
 	authService := service.NewAuthService(userDAO, jwtManager)
 	userService := service.NewUserService(userDAO)
 	contactService := service.NewContactService(contactDAO, userDAO)
+	keyService := service.NewKeyService(keyDAO)
 	wsHub := theWebsocket.NewHub(rdb)
 	wsService := service.NewWebSocketService(wsDAO, wsHub)
 
@@ -141,6 +150,7 @@ func Start() {
 		AuthService:    authService,
 		UserService:    userService,
 		ContactService: contactService,
+		KeyService:     keyService,
 		WSHub:          wsHub,
 		WSService:      wsService,
 	})

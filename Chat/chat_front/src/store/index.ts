@@ -12,7 +12,11 @@ import {
 import { deleteChatLocalDB } from '@/db/index';
 import { getConversationDAO } from '@/db/conversationDao';
 import { getMessageDAO } from '@/db/messageDao';
-import { getCryptoProvider } from '@/crypto/index';
+import {
+  activateSignalCryptoForUser,
+  getCryptoProvider,
+  resetCryptoProvider
+} from '@/crypto/index';
 import { chatWSClient, createClientMsgId } from '@/ws/wsClient';
 import type {
   AuthResponse,
@@ -222,6 +226,69 @@ export const store = createStore<RootState>({
       commit('SET_USER', updated);
       logger.info('store', 'update_profile', '个人资料更新成功', { user_id: updated.id });
       return updated;
+    },
+    async initCryptoKeys({ dispatch, state }): Promise<void> {
+      const me = state.user;
+      if (!me) return;
+      const provider = activateSignalCryptoForUser(me.id, (peerId) => {
+        void dispatch('insertSystemWarning', {
+          peerId,
+          text: '安全码已变更：对方的设备或加密身份密钥发生变化，请点击右上角「安全码」重新核验。'
+        });
+      });
+      await provider.ensureInitialized();
+    },
+    async reloadCryptoAfterBackupImport({ dispatch, state }): Promise<void> {
+      const me = state.user;
+      if (!me) return;
+      const provider = activateSignalCryptoForUser(me.id, (peerId) => {
+        void dispatch('insertSystemWarning', {
+          peerId,
+          text: '安全码已变更：对方的设备或加密身份密钥发生变化，请点击右上角「安全码」重新核验。'
+        });
+      });
+      provider.resetInitCache();
+      await provider.syncCurrentPublicBundleToServer();
+      await provider.ensureInitialized();
+    },
+    async insertSystemWarning(
+      { commit, state },
+      payload: { peerId: number; text: string }
+    ): Promise<void> {
+      const me = state.user;
+      if (!me) return;
+      const msgDAO = getMessageDAO(me.id);
+      const warningMsg: LocalMessage = {
+        id: `sys_${createClientMsgId()}`,
+        serverMsgId: '',
+        peerId: payload.peerId,
+        senderId: 0,
+        direction: 'in',
+        contentType: 'system',
+        plaintextPayload: {
+          v: 1,
+          type: 'system',
+          text: payload.text,
+          reply_to: null,
+          burn_ttl: 0,
+          view_once: false
+        },
+        status: 'delivered',
+        replyToId: null,
+        burnTtlSeconds: 0,
+        burnAt: null,
+        isViewOnce: false,
+        viewOnceConsumed: false,
+        createdAt: Date.now()
+      };
+      await msgDAO.put(warningMsg);
+      commit('SET_PEER_MESSAGES', {
+        peerId: payload.peerId,
+        messages: await msgDAO.listByPeer(payload.peerId)
+      });
+      logger.warn('crypto', 'identity_changed', '检测到对方身份公钥变更，已插入安全提示', {
+        peer_id: payload.peerId
+      });
     },
     connectWebSocket({ commit, dispatch, state }): void {
       if (!state.user) return;
@@ -739,6 +806,7 @@ export const store = createStore<RootState>({
     async logout({ commit, dispatch, state }, options?: { clearLocalRecords?: boolean }): Promise<void> {
       const userId = state.user?.id;
       dispatch('disconnectWebSocket');
+      resetCryptoProvider();
       commit('CLEAR_SESSION');
       if (options?.clearLocalRecords) {
         try {

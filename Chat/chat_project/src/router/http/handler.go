@@ -13,6 +13,7 @@ type Handlers struct {
 	Auth    *http_controller.AuthController
 	User    *http_controller.UserController
 	Contact *http_controller.ContactController
+	Key     *http_controller.KeyController
 }
 
 // RegisterRoutes binds HTTP API routes under /api/v1.
@@ -41,6 +42,15 @@ func RegisterRoutes(v1 *gin.RouterGroup, h Handlers, limiter *middleware.RateLim
 			contacts.POST("", h.Contact.Add)
 			contacts.PATCH("/:peer_id", h.Contact.UpdateStatus)
 			contacts.DELETE("/:peer_id", h.Contact.Delete)
+		}
+	}
+
+	if h.Key != nil {
+		keys := v1.Group("/keys")
+		{
+			keys.PUT("/bundle", h.Key.UploadBundle)
+			keys.GET("/bundle/:user_id", h.Key.GetPeerBundle)
+			keys.GET("/prekey-count", h.Key.GetPreKeyCount)
 		}
 	}
 }

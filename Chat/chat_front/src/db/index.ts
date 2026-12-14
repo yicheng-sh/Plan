@@ -1,10 +1,13 @@
 import Dexie, { type Table } from 'dexie';
 import type { LocalConversation } from '@/types/contact';
 import type { LocalMessage } from '@/types/message';
+import type { IdentityStoreRecord, SignalSessionRecord } from '@/types/crypto';
 
 export class ChatLocalDatabase extends Dexie {
   conversations!: Table<LocalConversation, number>;
   messages!: Table<LocalMessage, string>;
+  identity!: Table<IdentityStoreRecord, string>;
+  signal_sessions!: Table<SignalSessionRecord, string>;
 
   constructor(dbName: string) {
     super(dbName);
@@ -14,6 +17,12 @@ export class ChatLocalDatabase extends Dexie {
     this.version(2).stores({
       conversations: 'peerId, lastMsgAt, pinned',
       messages: 'id, serverMsgId, peerId, createdAt, burnAt, [peerId+createdAt]'
+    });
+    this.version(3).stores({
+      conversations: 'peerId, lastMsgAt, pinned',
+      messages: 'id, serverMsgId, peerId, createdAt, burnAt, [peerId+createdAt]',
+      identity: 'key',
+      signal_sessions: 'address'
     });
   }
 }

@@ -13,6 +13,7 @@
           <el-dropdown-menu>
             <el-dropdown-item command="profile">编辑个人资料</el-dropdown-item>
             <el-dropdown-item command="password">修改密码</el-dropdown-item>
+            <el-dropdown-item command="backup">密钥备份与恢复</el-dropdown-item>
             <el-dropdown-item divided command="logout">安全退出登录</el-dropdown-item>
           </el-dropdown-menu>
         </template>

@@ -13,6 +13,7 @@
     />
 
     <AddContactDialog v-model="addDialogVisible" />
+    <KeyBackupDialog v-model="backupDialogVisible" />
     <AccountDialogs ref="accountDialogsRef" />
   </div>
 </template>
@@ -24,6 +25,7 @@ import { ElMessage } from 'element-plus';
 import ConversationSidebar from '@/components/ConversationSidebar.vue';
 import ChatWindow from '@/components/ChatWindow.vue';
 import AddContactDialog from '@/components/AddContactDialog.vue';
+import KeyBackupDialog from '@/components/KeyBackupDialog.vue';
 import AccountDialogs from '@/components/AccountDialogs.vue';
 import { extractApiErrorMessage } from '@/api/http';
 import type { LocalConversation } from '@/types/contact';
@@ -31,6 +33,7 @@ import { logger } from '@/utils/logger';
 
 const store = useStore();
 const addDialogVisible = ref(false);
+const backupDialogVisible = ref(false);
 const accountDialogsRef = ref<InstanceType<typeof AccountDialogs>>();
 
 const activeConversation = computed(
@@ -42,6 +45,8 @@ function handleAccountCommand(command: string): void {
     accountDialogsRef.value?.openProfile();
   } else if (command === 'password') {
     accountDialogsRef.value?.openPassword();
+  } else if (command === 'backup') {
+    backupDialogVisible.value = true;
   } else if (command === 'logout') {
     accountDialogsRef.value?.openLogout();
   }
@@ -53,11 +58,12 @@ function handleMobileBack(): void {
 
 onMounted(async () => {
   try {
+    await store.dispatch('initCryptoKeys');
     await store.dispatch('loadWorkspaceData');
     store.dispatch('connectWebSocket');
   } catch (err) {
-    ElMessage.error(extractApiErrorMessage(err, '加载联系人列表失败'));
-    logger.warn('chat_view', 'load_workspace', '初始化加载联系人失败', undefined, err);
+    ElMessage.error(extractApiErrorMessage(err, '初始化端对端密钥或加载联系人失败'));
+    logger.warn('chat_view', 'init_workspace', '初始化工作区失败', undefined, err);
   }
 });
 

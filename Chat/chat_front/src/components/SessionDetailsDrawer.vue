@@ -1,0 +1,254 @@
+<template>
+  <el-drawer
+    :model-value="modelValue"
+    title="会话加密与安全码核验"
+    size="360px"
+    @update:model-value="$emit('update:modelValue', $event)"
+  >
+    <div v-if="conversation" class="drawer-content">
+      <div class="peer-card">
+        <div class="peer-avatar">{{ peerInitial }}</div>
+        <div>
+          <div class="peer-name">{{ conversation.peerNickname || conversation.peerUsername }}</div>
+          <div class="peer-handle">@{{ conversation.peerUsername }}</div>
+        </div>
+      </div>
+
+      <div class="e2ee-badge">
+        <strong>端对端加密已启用</strong>
+        <p>消息经 Signal Protocol（X3DH + Double Ratchet）本地加密，服务端仅转发不可读密文。</p>
+      </div>
+
+      <section class="safety-section">
+        <div class="section-header">
+          <span>安全码（Safety Number）</span>
+          <el-button v-if="safetyInfo" link type="primary" size="small" @click="copyDigits">
+            复制 60 位数字
+          </el-button>
+        </div>
+
+        <div v-if="loading" class="loading-box">正在计算双方安全码...</div>
+
+        <el-alert
+          v-else-if="errorMsg"
+          :title="errorMsg"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
+
+        <template v-else-if="safetyInfo">
+          <div class="qr-wrap">
+            <img :src="safetyInfo.qrDataUrl" alt="安全码二维码" class="qr-img">
+          </div>
+
+          <div class="digits-grid" aria-label="60 位安全码">
+            <span v-for="(grp, idx) in safetyInfo.groups" :key="idx" class="digit-group">
+              {{ grp }}
+            </span>
+          </div>
+
+          <p class="verify-tip">
+            请通过当面或可信渠道核对以上 60 位数字（或扫描二维码）。若双方完全一致，说明当前加密通道不存在中间人攻击。
+          </p>
+        </template>
+      </section>
+    </div>
+  </el-drawer>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { ElMessage } from 'element-plus';
+import { getActiveSignalProvider } from '@/crypto/index';
+import { extractApiErrorMessage } from '@/api/http';
+import type { LocalConversation } from '@/types/contact';
+import type { SafetyNumberInfo } from '@/types/crypto';
+import { logger } from '@/utils/logger';
+
+const props = defineProps<{
+  modelValue: boolean;
+  conversation: LocalConversation | null;
+}>();
+
+defineEmits<{
+  (e: 'update:modelValue', value: boolean): void;
+}>();
+
+const loading = ref(false);
+const errorMsg = ref('');
+const safetyInfo = ref<SafetyNumberInfo | null>(null);
+
+const peerInitial = computed(() => {
+  const src = props.conversation?.peerNickname || props.conversation?.peerUsername || '?';
+  return src.slice(0, 1).toUpperCase();
+});
+
+async function loadSafetyNumber(): Promise<void> {
+  if (!props.modelValue || !props.conversation) return;
+  loading.value = true;
+  errorMsg.value = '';
+  safetyInfo.value = null;
+
+  try {
+    const provider = getActiveSignalProvider();
+    if (!provider) {
+      throw new Error('加密模块尚未初始化');
+    }
+    safetyInfo.value = await provider.getSafetyNumber(props.conversation.peerId);
+  } catch (err) {
+    errorMsg.value = extractApiErrorMessage(err, '暂无法获取对方公钥，请确认对方已登录初始化密钥');
+    logger.warn(
+      'safety_number',
+      'compute',
+      '获取安全码失败',
+      { peer_id: props.conversation.peerId },
+      err
+    );
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function copyDigits(): Promise<void> {
+  if (!safetyInfo.value) return;
+  try {
+    await navigator.clipboard.writeText(safetyInfo.value.groups.join(' '));
+    ElMessage.success('安全码已复制到剪贴板');
+  } catch {
+    ElMessage.warning('浏览器拒绝访问剪贴板');
+  }
+}
+
+watch(
+  () => [props.modelValue, props.conversation?.peerId],
+  () => {
+    void loadSafetyNumber();
+  }
+);
+</script>
+
+<style scoped lang="less">
+@import '@/styles/variables.less';
+
+.drawer-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.peer-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid @border-color;
+}
+
+.peer-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background-color: #334155;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.peer-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: @text-primary;
+}
+
+.peer-handle {
+  font-size: 12px;
+  color: @text-muted;
+}
+
+.e2ee-badge {
+  background-color: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-radius: @radius-sm;
+  padding: 10px 12px;
+  color: #065f46;
+
+  strong {
+    display: block;
+    font-size: 13px;
+    margin-bottom: 4px;
+  }
+
+  p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+}
+
+.safety-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  color: @text-primary;
+}
+
+.loading-box {
+  padding: 24px 0;
+  text-align: center;
+  font-size: 13px;
+  color: @text-muted;
+}
+
+.qr-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  background-color: #ffffff;
+  border: 1px solid @border-color;
+  border-radius: @radius-sm;
+}
+
+.qr-img {
+  width: 200px;
+  height: 200px;
+  display: block;
+}
+
+.digits-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 12px;
+  background-color: @bg-subtle;
+  border: 1px solid @border-color;
+  border-radius: @radius-sm;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 600;
+  color: @text-primary;
+  text-align: center;
+}
+
+.digit-group {
+  letter-spacing: 1px;
+}
+
+.verify-tip {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: @text-secondary;
+}
+</style>

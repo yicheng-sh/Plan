@@ -23,6 +23,7 @@ type Dependencies struct {
 	AuthService    *service.AuthService
 	UserService    *service.UserService
 	ContactService *service.ContactService
+	KeyService     *service.KeyService
 	WSHub          *theWebsocket.Hub
 	WSService      *service.WebSocketService
 }
@@ -60,6 +61,9 @@ func SetupRouter(deps Dependencies) (*gin.Engine, error) {
 	}
 	if deps.ContactService != nil {
 		handlers.Contact = http_controller.NewContactController(deps.ContactService)
+	}
+	if deps.KeyService != nil {
+		handlers.Key = http_controller.NewKeyController(deps.KeyService)
 	}
 	httprouter.RegisterRoutes(v1, handlers, deps.RateLimiter, deps.Config.RateLimit)
 
