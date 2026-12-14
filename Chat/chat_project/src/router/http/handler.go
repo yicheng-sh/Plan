@@ -14,6 +14,7 @@ type Handlers struct {
 	User    *http_controller.UserController
 	Contact *http_controller.ContactController
 	Key     *http_controller.KeyController
+	Media   *http_controller.MediaController
 }
 
 // RegisterRoutes binds HTTP API routes under /api/v1.
@@ -51,6 +52,14 @@ func RegisterRoutes(v1 *gin.RouterGroup, h Handlers, limiter *middleware.RateLim
 			keys.PUT("/bundle", h.Key.UploadBundle)
 			keys.GET("/bundle/:user_id", h.Key.GetPeerBundle)
 			keys.GET("/prekey-count", h.Key.GetPreKeyCount)
+		}
+	}
+
+	if h.Media != nil {
+		media := v1.Group("/media")
+		{
+			media.POST("/presign-upload", h.Media.PresignUpload)
+			media.GET("/presign-download/:object_key", h.Media.PresignDownload)
 		}
 	}
 }

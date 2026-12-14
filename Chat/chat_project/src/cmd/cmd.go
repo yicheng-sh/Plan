@@ -78,6 +78,7 @@ func Start() {
 	if err := db.AutoMigrate(
 		&http_model.User{},
 		&http_model.Contact{},
+		&http_model.MediaObject{},
 		&webSocket_model.OfflineMessage{},
 		&crypto_model.DeviceKey{},
 		&crypto_model.OneTimePreKey{},
@@ -132,6 +133,7 @@ func Start() {
 	userDAO := dao.NewGormUserDAO(db)
 	contactDAO := dao.NewGormContactDAO(db)
 	keyDAO := dao.NewGormKeyDAO(db)
+	mediaDAO := dao.NewGormMediaDAO(db)
 	wsDAO := wsdao.NewGormWSDAO(db)
 	jwtManager := utils.NewJWTManager(cfg.JWT.Secret, cfg.JWT.AccessTTLMinutes, cfg.JWT.RefreshTTLHours)
 	rateLimiter := middleware.NewRateLimiter(rdb)
@@ -139,6 +141,8 @@ func Start() {
 	userService := service.NewUserService(userDAO)
 	contactService := service.NewContactService(contactDAO, userDAO)
 	keyService := service.NewKeyService(keyDAO)
+	mediaStorage := service.NewMinIOObjectStorage(global.MinIO, cfg.MinIO)
+	mediaService := service.NewMediaService(mediaDAO, mediaStorage, cfg.Media)
 	wsHub := theWebsocket.NewHub(rdb)
 	wsService := service.NewWebSocketService(wsDAO, wsHub)
 
@@ -151,6 +155,7 @@ func Start() {
 		UserService:    userService,
 		ContactService: contactService,
 		KeyService:     keyService,
+		MediaService:   mediaService,
 		WSHub:          wsHub,
 		WSService:      wsService,
 	})
@@ -180,6 +185,26 @@ func Start() {
 		_, _ = wsService.CleanupExpiredOfflineMessages(ctx, 30)
 	}); err != nil {
 		global.Logger.Errorw("注册离线密文清理定时任务失败",
+			"module", "cmd",
+			"op", "start_cron",
+			"err", err,
+		)
+	}
+	if _, err := scheduler.AddFunc("0 * * * *", func() {
+		defer func() {
+			if r := recover(); r != nil && global.Logger != nil {
+				global.Logger.Errorw("定时清理过期加密媒体任务异常",
+					"module", "cmd",
+					"op", "cron_cleanup_media",
+					"recover", r,
+				)
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		_, _ = mediaService.CleanupExpiredMedia(ctx)
+	}); err != nil {
+		global.Logger.Errorw("注册加密媒体清理定时任务失败",
 			"module", "cmd",
 			"op", "start_cron",
 			"err", err,

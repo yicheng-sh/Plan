@@ -50,3 +50,8 @@ rate_limit:
 cors:
   allow_origins:
     - "*"
+
+media:
+  max_file_size_mb: 50
+  retention_days: 7
+  presign_ttl_minutes: 15

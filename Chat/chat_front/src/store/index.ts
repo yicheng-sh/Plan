@@ -17,6 +17,19 @@ import {
   getCryptoProvider,
   resetCryptoProvider
 } from '@/crypto/index';
+import {
+  encryptMediaBytes,
+  isImageMime,
+  prepareFileForEncryption
+} from '@/crypto/mediaCrypto';
+import {
+  requestPresignUpload,
+  uploadEncryptedBlob
+} from '@/api/media';
+import {
+  revokeAllMediaObjectUrls,
+  revokeMediaObjectUrl
+} from '@/utils/mediaUrlRegistry';
 import { chatWSClient, createClientMsgId } from '@/ws/wsClient';
 import { formatBurnDuration } from '@/composables/useBurnTimer';
 import type {
@@ -64,7 +77,9 @@ export interface RootState {
 const typingClearTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
 function buildPreview(payload: MessagePlaintext): string {
-  if (payload.type === 'image') return '[图片]';
+  if (payload.type === 'image') {
+    return payload.view_once ? '[单次查看图片]' : '[图片]';
+  }
   if (payload.type === 'file') return `[文件] ${payload.media?.name || ''}`.trim();
   return payload.text.replace(/\s+/g, ' ').trim().slice(0, 60);
 }
@@ -480,6 +495,139 @@ export const store = createStore<RootState>({
 
       return localMsg;
     },
+    async sendMediaMessage(
+      { commit, state },
+      payload: {
+        peerId: number;
+        file: File;
+        viewOnce?: boolean;
+        compressImage?: boolean;
+        replyToId?: string | null;
+        onProgress?: (percent: number) => void;
+      }
+    ): Promise<LocalMessage | null> {
+      const me = state.user;
+      if (!me) return null;
+
+      const prepared = await prepareFileForEncryption(
+        payload.file,
+        Boolean(payload.compressImage)
+      );
+      const encryptedMedia = await encryptMediaBytes(prepared.bytes);
+
+      const presign = await requestPresignUpload(encryptedMedia.ciphertext.byteLength);
+      await uploadEncryptedBlob(presign.upload_url, encryptedMedia.ciphertext, payload.onProgress);
+
+      const isImg = isImageMime(prepared.mime);
+      const isViewOnce = isImg && Boolean(payload.viewOnce);
+      const activeConv = state.conversations.find((c) => c.peerId === payload.peerId);
+      const burnTtl = isViewOnce ? 0 : (activeConv?.burnTtlSeconds ?? 0);
+
+      const clientMsgId = createClientMsgId();
+      const now = Date.now();
+      const plaintext: MessagePlaintext = {
+        v: 1,
+        type: isImg ? 'image' : 'file',
+        text: '',
+        reply_to: payload.replyToId ?? null,
+        burn_ttl: burnTtl,
+        view_once: isViewOnce,
+        media: {
+          object_key: presign.object_key,
+          file_key_b64: encryptedMedia.fileKeyB64,
+          iv_b64: encryptedMedia.ivB64,
+          sha256: encryptedMedia.sha256Hex,
+          mime: prepared.mime,
+          name: prepared.name,
+          size: prepared.size
+        }
+      };
+
+      const localMsg: LocalMessage = {
+        id: clientMsgId,
+        serverMsgId: '',
+        peerId: payload.peerId,
+        senderId: me.id,
+        direction: 'out',
+        contentType: isImg ? 'image' : 'file',
+        plaintextPayload: plaintext,
+        status: 'sending',
+        replyToId: payload.replyToId ?? null,
+        burnTtlSeconds: burnTtl,
+        burnAt: null,
+        isViewOnce,
+        viewOnceConsumed: false,
+        createdAt: now
+      };
+
+      const msgDAO = getMessageDAO(me.id);
+      const convDAO = getConversationDAO(me.id);
+      await msgDAO.put(localMsg);
+
+      const contact = state.contacts.find((c) => c.peer_id === payload.peerId);
+      await convDAO.touchWithMessage({
+        peerId: payload.peerId,
+        peerUsername: contact?.username,
+        peerNickname: contact?.nickname,
+        peerAvatar: contact?.avatar_url,
+        preview: buildPreview(plaintext),
+        timestamp: now,
+        incrementUnread: false
+      });
+
+      commit('SET_PEER_MESSAGES', {
+        peerId: payload.peerId,
+        messages: await msgDAO.listByPeer(payload.peerId)
+      });
+      commit('SET_CONVERSATIONS', await convDAO.listSorted());
+
+      try {
+        const encryptedEnvelope = await getCryptoProvider().encrypt(payload.peerId, plaintext);
+        const sent = chatWSClient.sendMessage({
+          client_msg_id: clientMsgId,
+          to_user_id: payload.peerId,
+          envelope_type: encryptedEnvelope.envelopeType,
+          ciphertext: encryptedEnvelope.ciphertext
+        });
+        if (!sent) {
+          await msgDAO.updateStatus(clientMsgId, 'failed');
+          commit('SET_PEER_MESSAGES', {
+            peerId: payload.peerId,
+            messages: await msgDAO.listByPeer(payload.peerId)
+          });
+        }
+      } catch (err) {
+        logger.error('media', 'send_media', '加密媒体信封发送失败', { peer_id: payload.peerId }, err);
+        await msgDAO.updateStatus(clientMsgId, 'failed');
+        commit('SET_PEER_MESSAGES', {
+          peerId: payload.peerId,
+          messages: await msgDAO.listByPeer(payload.peerId)
+        });
+      }
+
+      logger.info('media', 'send_media', '端侧加密媒体上传并发送完成', {
+        peer_id: payload.peerId,
+        object_key: presign.object_key,
+        view_once: isViewOnce,
+        size_bytes: prepared.size
+      });
+      return localMsg;
+    },
+    async consumeViewOnceMessage({ commit, state }, message: LocalMessage): Promise<void> {
+      const me = state.user;
+      if (!me) return;
+      revokeMediaObjectUrl(message.id);
+      const msgDAO = getMessageDAO(me.id);
+      await msgDAO.consumeViewOnceMedia(message.id);
+      commit('SET_PEER_MESSAGES', {
+        peerId: message.peerId,
+        messages: await msgDAO.listByPeer(message.peerId)
+      });
+      logger.info('media', 'consume_view_once', '单次查看图片已物理销毁密钥与记录', {
+        peer_id: message.peerId,
+        client_msg_id: message.id
+      });
+    },
     async retryFailedMessage({ commit, state }, message: LocalMessage): Promise<void> {
       const me = state.user;
       if (!me || message.direction !== 'out') return;
@@ -750,6 +898,7 @@ export const store = createStore<RootState>({
 
       const affectedPeers = new Set<number>();
       for (const m of expired) {
+        revokeMediaObjectUrl(m.id);
         affectedPeers.add(m.peerId);
       }
 
@@ -788,6 +937,7 @@ export const store = createStore<RootState>({
 
       const msgDAO = getMessageDAO(me.id);
       const convDAO = getConversationDAO(me.id);
+      revokeMediaObjectUrl(message.id);
       await msgDAO.markRevoked(message.id);
       const updatedList = await msgDAO.listByPeer(message.peerId);
       commit('SET_PEER_MESSAGES', { peerId: message.peerId, messages: updatedList });
@@ -931,6 +1081,7 @@ export const store = createStore<RootState>({
     async logout({ commit, dispatch, state }, options?: { clearLocalRecords?: boolean }): Promise<void> {
       const userId = state.user?.id;
       dispatch('disconnectWebSocket');
+      revokeAllMediaObjectUrls();
       resetCryptoProvider();
       commit('CLEAR_SESSION');
       if (options?.clearLocalRecords) {

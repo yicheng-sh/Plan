@@ -17,6 +17,13 @@ type Config struct {
 	JWT       JWTConfig       `mapstructure:"jwt"`
 	RateLimit RateLimitConfig `mapstructure:"rate_limit"`
 	CORS      CORSConfig      `mapstructure:"cors"`
+	Media     MediaConfig     `mapstructure:"media"`
+}
+
+type MediaConfig struct {
+	MaxFileSizeMB     int `mapstructure:"max_file_size_mb"`
+	RetentionDays     int `mapstructure:"retention_days"`
+	PresignTTLMinutes int `mapstructure:"presign_ttl_minutes"`
 }
 
 type ServerConfig struct {
@@ -187,6 +194,21 @@ func applyEnvOverrides(cfg *Config) {
 			cfg.CORS.AllowOrigins = origins
 		}
 	}
+	if v := os.Getenv("CHAT_MEDIA_MAX_FILE_SIZE_MB"); v != "" {
+		if mb, err := strconv.Atoi(v); err == nil && mb > 0 {
+			cfg.Media.MaxFileSizeMB = mb
+		}
+	}
+	if v := os.Getenv("CHAT_MEDIA_RETENTION_DAYS"); v != "" {
+		if days, err := strconv.Atoi(v); err == nil && days > 0 {
+			cfg.Media.RetentionDays = days
+		}
+	}
+	if v := os.Getenv("CHAT_MEDIA_PRESIGN_TTL_MINUTES"); v != "" {
+		if mins, err := strconv.Atoi(v); err == nil && mins > 0 {
+			cfg.Media.PresignTTLMinutes = mins
+		}
+	}
 }
 
 func applyDefaults(cfg *Config) {
@@ -219,5 +241,14 @@ func applyDefaults(cfg *Config) {
 	}
 	if cfg.RateLimit.APIWindowSeconds == 0 {
 		cfg.RateLimit.APIWindowSeconds = 60
+	}
+	if cfg.Media.MaxFileSizeMB == 0 {
+		cfg.Media.MaxFileSizeMB = 50
+	}
+	if cfg.Media.RetentionDays == 0 {
+		cfg.Media.RetentionDays = 7
+	}
+	if cfg.Media.PresignTTLMinutes == 0 {
+		cfg.Media.PresignTTLMinutes = 15
 	}
 }

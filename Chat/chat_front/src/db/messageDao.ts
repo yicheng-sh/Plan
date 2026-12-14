@@ -116,6 +116,26 @@ export class MessageDAO {
     return revoked;
   }
 
+  /**
+   * Permanently destroys a view-once image's decryption key & object metadata in IndexedDB
+   * after the recipient finishes viewing it, marking viewOnceConsumed = true.
+   */
+  async consumeViewOnceMedia(id: string): Promise<LocalMessage | undefined> {
+    const existing = await this.db.messages.get(id);
+    if (!existing) return undefined;
+
+    const consumed: LocalMessage = {
+      ...existing,
+      viewOnceConsumed: true,
+      plaintextPayload: {
+        ...existing.plaintextPayload,
+        media: undefined
+      }
+    };
+    await this.db.messages.put(consumed);
+    return consumed;
+  }
+
   async deleteLocal(id: string): Promise<void> {
     await this.db.messages.delete(id);
   }

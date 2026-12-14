@@ -1,5 +1,13 @@
 <template>
-  <section class="chat-window">
+  <section
+    class="chat-window"
+    @dragover.prevent="handleDragOver"
+    @dragleave.prevent="handleDragLeave"
+    @drop.prevent="handleDropFile"
+  >
+    <div v-if="isDragActive && conversation" class="drop-overlay">
+      松开以客户端 AES-256-GCM 加密发送图片或文件（≤ 50 MB）
+    </div>
     <div v-if="!conversation" class="pane-empty">
       <div class="empty-card">
         <h2>CipherChat</h2>
@@ -122,7 +130,12 @@
                 <span class="quote-text">{{ getQuotedSnippet(msg.replyToId) }}</span>
               </button>
 
-              <div class="msg-text">{{ msg.plaintextPayload.text }}</div>
+              <MediaMessageBubble
+                v-if="msg.contentType === 'image' || msg.contentType === 'file'"
+                :message="msg"
+                @open-lightbox="handleOpenLightbox"
+              />
+              <div v-else class="msg-text">{{ msg.plaintextPayload.text }}</div>
 
               <div class="msg-meta">
                 <span
@@ -191,8 +204,44 @@
         <button type="button" class="reply-cancel" @click="replyTarget = null">✕</button>
       </div>
 
+      <!-- 待发送加密附件预览条 -->
+      <div v-if="pendingFile" class="attachment-bar">
+        <div class="attachment-info">
+          <span class="attachment-name">
+            {{ isPendingImage ? '🖼️' : '📄' }} {{ pendingFile.name }}（{{ formatFileSize(pendingFile.size) }}）
+          </span>
+          <div v-if="isPendingImage" class="attachment-options">
+            <el-checkbox v-model="pendingViewOnce" size="small">单次查看（阅后即焚）</el-checkbox>
+            <el-checkbox v-model="pendingCompress" size="small">压缩图片</el-checkbox>
+          </div>
+          <el-progress v-if="uploadingMedia" :percentage="uploadProgress" :stroke-width="5" />
+        </div>
+        <div class="attachment-actions">
+          <el-button size="small" :disabled="uploadingMedia" @click="clearPendingFile">取消</el-button>
+          <el-button size="small" type="primary" :loading="uploadingMedia" @click="handleSendMedia">
+            加密发送
+          </el-button>
+        </div>
+      </div>
+
       <!-- 输入区 -->
       <footer class="composer">
+        <input
+          ref="fileInputRef"
+          type="file"
+          class="hidden-file-input"
+          @change="handleFileInputChange"
+        >
+        <button
+          type="button"
+          class="emoji-trigger"
+          title="发送加密图片或文件（≤ 50 MB）"
+          aria-label="发送加密图片或文件"
+          @click="triggerFilePicker"
+        >
+          📎
+        </button>
+
         <el-popover placement="top-start" :width="280" trigger="click">
           <template #reference>
             <button type="button" class="emoji-trigger" title="插入表情" aria-label="插入表情">
@@ -219,9 +268,10 @@
             class="composer-textarea"
             rows="2"
             :maxlength="MAX_TEXT_LEN"
-            placeholder="输入消息（Enter 发送，Shift+Enter 换行）"
+            placeholder="输入消息（Enter 发送，Shift+Enter 换行，支持粘贴/拖拽图片与文件）"
             @input="handleDraftInput"
             @keydown="handleKeydown"
+            @paste="handlePaste"
           />
           <span v-if="draftText.length > 3500" class="char-counter">
             {{ draftText.length }} / {{ MAX_TEXT_LEN }}
@@ -263,6 +313,13 @@
         v-model="safetyDrawerVisible"
         :conversation="conversation"
       />
+      <MediaLightbox
+        :visible="lightbox.visible"
+        :image-url="lightbox.url"
+        :file-name="lightbox.fileName"
+        :view-once="lightbox.viewOnce"
+        @close="handleCloseLightbox"
+      />
     </template>
   </section>
 </template>
@@ -273,6 +330,13 @@ import { useStore } from 'vuex';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import ForwardDialog from '@/components/ForwardDialog.vue';
 import SessionDetailsDrawer from '@/components/SessionDetailsDrawer.vue';
+import MediaMessageBubble from '@/components/MediaMessageBubble.vue';
+import MediaLightbox from '@/components/MediaLightbox.vue';
+import {
+  formatFileSize,
+  isImageMime,
+  MAX_MEDIA_FILE_BYTES
+} from '@/crypto/mediaCrypto';
 import {
   BURN_DURATION_OPTIONS,
   formatBurnDuration,
@@ -312,7 +376,33 @@ const highlightedMsgId = ref<string | null>(null);
 
 const messageListRef = ref<HTMLElement | null>(null);
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
+const fileInputRef = ref<HTMLInputElement | null>(null);
 const messageEls = new Map<string, HTMLElement>();
+
+const pendingFile = ref<File | null>(null);
+const pendingViewOnce = ref(false);
+const pendingCompress = ref(true);
+const uploadingMedia = ref(false);
+const uploadProgress = ref(0);
+const isDragActive = ref(false);
+
+const lightbox = reactive<{
+  visible: boolean;
+  url: string;
+  fileName: string;
+  viewOnce: boolean;
+  message: LocalMessage | null;
+}>({
+  visible: false,
+  url: '',
+  fileName: '',
+  viewOnce: false,
+  message: null
+});
+
+const isPendingImage = computed(() =>
+  Boolean(pendingFile.value && isImageMime(pendingFile.value.type))
+);
 
 let lastTypingSentAt = 0;
 let typingStopTimer: ReturnType<typeof setTimeout> | null = null;
@@ -471,6 +561,135 @@ function handleKeydown(event: KeyboardEvent): void {
 function appendEmoji(emoji: string): void {
   draftText.value += emoji;
   textareaRef.value?.focus();
+}
+
+function stageAttachmentFile(file: File): void {
+  if (file.size <= 0) {
+    ElMessage.warning('不能发送空文件');
+    return;
+  }
+  if (file.size > MAX_MEDIA_FILE_BYTES - 64) {
+    ElMessage.warning('单个文件大小不能超过 50 MB');
+    return;
+  }
+  pendingFile.value = file;
+  pendingViewOnce.value = false;
+  pendingCompress.value = true;
+}
+
+function triggerFilePicker(): void {
+  fileInputRef.value?.click();
+}
+
+function handleFileInputChange(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) {
+    stageAttachmentFile(file);
+  }
+  input.value = '';
+}
+
+function handleDragOver(): void {
+  if (props.conversation) {
+    isDragActive.value = true;
+  }
+}
+
+function handleDragLeave(event: DragEvent): void {
+  if (event.currentTarget === event.target) {
+    isDragActive.value = false;
+  }
+}
+
+function handleDropFile(event: DragEvent): void {
+  isDragActive.value = false;
+  if (!props.conversation) return;
+  const file = event.dataTransfer?.files?.[0];
+  if (file) {
+    stageAttachmentFile(file);
+  }
+}
+
+function handlePaste(event: ClipboardEvent): void {
+  if (!props.conversation) return;
+  const items = event.clipboardData?.items;
+  if (!items) return;
+  for (let i = 0; i < items.length; i += 1) {
+    if (items[i].kind === 'file') {
+      const file = items[i].getAsFile();
+      if (file) {
+        event.preventDefault();
+        stageAttachmentFile(file);
+        return;
+      }
+    }
+  }
+}
+
+function clearPendingFile(): void {
+  pendingFile.value = null;
+  pendingViewOnce.value = false;
+  uploadProgress.value = 0;
+}
+
+async function handleSendMedia(): Promise<void> {
+  if (!props.conversation || !pendingFile.value || uploadingMedia.value) return;
+  uploadingMedia.value = true;
+  uploadProgress.value = 0;
+  try {
+    await store.dispatch('sendMediaMessage', {
+      peerId: props.conversation.peerId,
+      file: pendingFile.value,
+      viewOnce: isPendingImage.value && pendingViewOnce.value,
+      compressImage: isPendingImage.value && pendingCompress.value,
+      replyToId: replyTarget.value?.id ?? null,
+      onProgress: (pct: number) => {
+        uploadProgress.value = pct;
+      }
+    });
+    replyTarget.value = null;
+    clearPendingFile();
+    scrollToBottom();
+  } catch (err) {
+    ElMessage.error(extractApiErrorMessage(err, '加密媒体上传失败'));
+  } finally {
+    uploadingMedia.value = false;
+  }
+}
+
+function handleOpenLightbox(payload: {
+  url: string;
+  fileName: string;
+  viewOnce: boolean;
+  message: LocalMessage;
+}): void {
+  lightbox.visible = true;
+  lightbox.url = payload.url;
+  lightbox.fileName = payload.fileName;
+  lightbox.viewOnce = payload.viewOnce;
+  lightbox.message = payload.message;
+}
+
+async function handleCloseLightbox(): Promise<void> {
+  const wasViewOnce = lightbox.viewOnce;
+  const viewOnceUrl = lightbox.url;
+  const targetMsg = lightbox.message;
+
+  lightbox.visible = false;
+  lightbox.url = '';
+  lightbox.fileName = '';
+  lightbox.viewOnce = false;
+  lightbox.message = null;
+
+  if (wasViewOnce) {
+    if (viewOnceUrl) {
+      URL.revokeObjectURL(viewOnceUrl);
+    }
+    if (targetMsg) {
+      await store.dispatch('consumeViewOnceMessage', targetMsg);
+    }
+  }
 }
 
 async function handleSend(): Promise<void> {
@@ -985,6 +1204,64 @@ onBeforeUnmount(() => {
   color: @text-muted;
   cursor: pointer;
   font-size: 14px;
+}
+
+.drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background-color: rgba(37, 99, 235, 0.14);
+  border: 2px dashed @accent-color;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: @accent-color;
+  pointer-events: none;
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.attachment-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background-color: @bg-surface;
+  border-top: 1px solid @border-color;
+}
+
+.attachment-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.attachment-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: @text-primary;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.attachment-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .composer {
