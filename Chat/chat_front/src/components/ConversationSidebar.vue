@@ -14,6 +14,10 @@
             <el-dropdown-item command="profile">编辑个人资料</el-dropdown-item>
             <el-dropdown-item command="password">修改密码</el-dropdown-item>
             <el-dropdown-item command="backup">密钥备份与恢复</el-dropdown-item>
+            <el-dropdown-item command="privacy">隐私与防窥设置</el-dropdown-item>
+            <el-dropdown-item v-if="privacySettings.lockEnabled" command="lock_now">
+              立即一键锁屏
+            </el-dropdown-item>
             <el-dropdown-item divided command="logout">安全退出登录</el-dropdown-item>
           </el-dropdown-menu>
         </template>
@@ -194,6 +198,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useStore } from 'vuex';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { extractApiErrorMessage } from '@/api/http';
+import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import type { UserProfile } from '@/types/auth';
 import type { ContactItem, LocalConversation } from '@/types/contact';
 import { logger } from '@/utils/logger';
@@ -204,6 +209,7 @@ defineEmits<{
 }>();
 
 const store = useStore();
+const { settings: privacySettings } = usePrivacyGuard(false);
 const activeTab = ref<'chats' | 'contacts'>('chats');
 
 const currentUser = computed(() => store.getters.currentUser as UserProfile | null);

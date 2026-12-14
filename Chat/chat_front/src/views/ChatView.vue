@@ -14,7 +14,9 @@
 
     <AddContactDialog v-model="addDialogVisible" />
     <KeyBackupDialog v-model="backupDialogVisible" />
+    <PrivacySettingsDialog v-model="privacyDialogVisible" />
     <AccountDialogs ref="accountDialogsRef" />
+    <PrivacyOverlay />
   </div>
 </template>
 
@@ -26,15 +28,31 @@ import ConversationSidebar from '@/components/ConversationSidebar.vue';
 import ChatWindow from '@/components/ChatWindow.vue';
 import AddContactDialog from '@/components/AddContactDialog.vue';
 import KeyBackupDialog from '@/components/KeyBackupDialog.vue';
+import PrivacySettingsDialog from '@/components/PrivacySettingsDialog.vue';
+import PrivacyOverlay from '@/components/PrivacyOverlay.vue';
 import AccountDialogs from '@/components/AccountDialogs.vue';
+import { useBurnTimer } from '@/composables/useBurnTimer';
+import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import { extractApiErrorMessage } from '@/api/http';
+import type { UserProfile } from '@/types/auth';
 import type { LocalConversation } from '@/types/contact';
+import type { LocalMessage } from '@/types/message';
 import { logger } from '@/utils/logger';
 
 const store = useStore();
 const addDialogVisible = ref(false);
 const backupDialogVisible = ref(false);
+const privacyDialogVisible = ref(false);
 const accountDialogsRef = ref<InstanceType<typeof AccountDialogs>>();
+
+const { lockNow, resetOnLogout } = usePrivacyGuard(true);
+
+useBurnTimer(
+  () => (store.getters.currentUser as UserProfile | null)?.id,
+  async (expired: LocalMessage[]) => {
+    await store.dispatch('handleBurnMessagesExpired', expired);
+  }
+);
 
 const activeConversation = computed(
   () => store.getters.activeConversation as LocalConversation | null
@@ -47,7 +65,12 @@ function handleAccountCommand(command: string): void {
     accountDialogsRef.value?.openPassword();
   } else if (command === 'backup') {
     backupDialogVisible.value = true;
+  } else if (command === 'privacy') {
+    privacyDialogVisible.value = true;
+  } else if (command === 'lock_now') {
+    lockNow();
   } else if (command === 'logout') {
+    resetOnLogout();
     accountDialogsRef.value?.openLogout();
   }
 }

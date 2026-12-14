@@ -29,7 +29,7 @@ export class MessageDAO {
     await this.db.messages.update(id, patch);
   }
 
-  async markOutgoingReadUpTo(peerId: number, upToMsgId: string): Promise<string[]> {
+  async markOutgoingReadUpTo(peerId: number, upToMsgId: string, readAtMs = Date.now()): Promise<string[]> {
     const list = await this.listByPeer(peerId);
     const target = list.find((m) => m.id === upToMsgId || m.serverMsgId === upToMsgId);
     const cutoffTs = target ? target.createdAt : Number.MAX_SAFE_INTEGER;
@@ -37,17 +37,60 @@ export class MessageDAO {
 
     await this.db.transaction('rw', this.db.messages, async () => {
       for (const msg of list) {
-        if (
-          msg.direction === 'out' &&
-          msg.createdAt <= cutoffTs &&
-          (msg.status === 'sending' || msg.status === 'sent' || msg.status === 'delivered')
-        ) {
-          await this.db.messages.update(msg.id, { status: 'read' });
-          updatedIds.push(msg.id);
+        if (msg.direction === 'out' && msg.createdAt <= cutoffTs) {
+          const patch: Partial<LocalMessage> = {};
+          let changed = false;
+
+          if (msg.status === 'sending' || msg.status === 'sent' || msg.status === 'delivered') {
+            patch.status = 'read';
+            changed = true;
+          }
+          if (msg.burnTtlSeconds > 0 && msg.burnAt === null) {
+            patch.burnAt = readAtMs + msg.burnTtlSeconds * 1000;
+            changed = true;
+          }
+
+          if (changed) {
+            await this.db.messages.update(msg.id, patch);
+            updatedIds.push(msg.id);
+          }
         }
       }
     });
     return updatedIds;
+  }
+
+  /**
+   * Arms burn countdown timers for incoming messages once the local user reads the conversation.
+   */
+  async armIncomingBurnTimers(peerId: number, readAtMs = Date.now()): Promise<string[]> {
+    const list = await this.listByPeer(peerId);
+    const armedIds: string[] = [];
+
+    await this.db.transaction('rw', this.db.messages, async () => {
+      for (const msg of list) {
+        if (msg.direction === 'in' && msg.burnTtlSeconds > 0 && msg.burnAt === null) {
+          await this.db.messages.update(msg.id, {
+            burnAt: readAtMs + msg.burnTtlSeconds * 1000
+          });
+          armedIds.push(msg.id);
+        }
+      }
+    });
+    return armedIds;
+  }
+
+  /**
+   * Queries all messages whose burnAt <= nowMs and physically deletes them from IndexedDB.
+   */
+  async purgeExpiredBurnMessages(nowMs = Date.now()): Promise<LocalMessage[]> {
+    const expired = await this.db.messages.where('burnAt').belowOrEqual(nowMs).toArray();
+    if (expired.length === 0) {
+      return [];
+    }
+    const ids = expired.map((m) => m.id);
+    await this.db.messages.bulkDelete(ids);
+    return expired;
   }
 
   /**

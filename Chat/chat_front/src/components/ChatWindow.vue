@@ -28,6 +28,27 @@
         </div>
 
         <div class="header-actions">
+          <el-dropdown trigger="click" @command="handleBurnSelect">
+            <el-button
+              size="small"
+              :type="conversation.burnTtlSeconds > 0 ? 'warning' : 'default'"
+              plain
+            >
+              🔥 {{ conversation.burnTtlSeconds > 0 ? formatBurnDuration(conversation.burnTtlSeconds) : '阅后即焚' }}
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  v-for="opt in BURN_DURATION_OPTIONS"
+                  :key="opt.seconds"
+                  :command="opt.seconds"
+                  :class="{ 'is-active-burn': conversation.burnTtlSeconds === opt.seconds }"
+                >
+                  {{ opt.label }}
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
           <el-button size="small" plain @click="safetyDrawerVisible = true">
             安全码
           </el-button>
@@ -104,6 +125,14 @@
               <div class="msg-text">{{ msg.plaintextPayload.text }}</div>
 
               <div class="msg-meta">
+                <span
+                  v-if="msg.burnTtlSeconds > 0"
+                  class="burn-pill"
+                  :class="{ armed: msg.burnAt !== null }"
+                  :title="msg.burnAt !== null ? '已读倒计时销毁中' : '对方已读后开始倒计时销毁'"
+                >
+                  🔥 {{ formatBurnRemaining(msg.burnAt, msg.burnTtlSeconds, burnNowTick) }}
+                </span>
                 <span class="msg-time">{{ formatMsgTime(msg.createdAt) }}</span>
                 <span v-if="msg.direction === 'out'" class="msg-status" :class="`st-${msg.status}`">
                   <button
@@ -244,6 +273,12 @@ import { useStore } from 'vuex';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import ForwardDialog from '@/components/ForwardDialog.vue';
 import SessionDetailsDrawer from '@/components/SessionDetailsDrawer.vue';
+import {
+  BURN_DURATION_OPTIONS,
+  formatBurnDuration,
+  formatBurnRemaining,
+  useBurnNowTick
+} from '@/composables/useBurnTimer';
 import { extractApiErrorMessage } from '@/api/http';
 import type { ContactItem, LocalConversation } from '@/types/contact';
 import type { LocalMessage, MessageStatus, PeerPresence, WSConnectionState } from '@/types/message';
@@ -266,6 +301,7 @@ defineEmits<{
 }>();
 
 const store = useStore();
+const burnNowTick = useBurnNowTick();
 
 const draftText = ref('');
 const replyTarget = ref<LocalMessage | null>(null);
@@ -538,6 +574,14 @@ async function runMsgMenu(action: string): Promise<void> {
   else if (action === 'forward') openForward(msg);
   else if (action === 'revoke') await handleRevoke(msg);
   else if (action === 'delete') await handleLocalDelete(msg);
+}
+
+async function handleBurnSelect(seconds: number): Promise<void> {
+  if (!props.conversation || props.conversation.burnTtlSeconds === seconds) return;
+  await store.dispatch('setConversationBurnTtl', {
+    peerId: props.conversation.peerId,
+    burnTtlSeconds: seconds
+  });
 }
 
 async function handleTogglePin(): Promise<void> {
@@ -848,6 +892,20 @@ onBeforeUnmount(() => {
   gap: 6px;
   font-size: 11px;
   color: @text-muted;
+}
+
+.burn-pill {
+  font-size: 11px;
+  color: #b45309;
+  background-color: #fef3c7;
+  padding: 1px 5px;
+  border-radius: 999px;
+
+  &.armed {
+    color: @danger-color;
+    background-color: #fee2e2;
+    font-weight: 600;
+  }
 }
 
 .msg-status.st-read {

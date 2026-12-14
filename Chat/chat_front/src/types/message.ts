@@ -1,4 +1,4 @@
-export type MessageContentType = 'text' | 'image' | 'file' | 'system';
+export type MessageContentType = 'text' | 'image' | 'file' | 'system' | 'burn_timer_update';
 
 export type MessageDirection = 'in' | 'out';
 

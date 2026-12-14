@@ -114,6 +114,10 @@ export class ConversationDAO {
     await this.db.conversations.update(peerId, { unreadCount: Math.max(0, unreadCount) });
   }
 
+  async setBurnTtlSeconds(peerId: number, burnTtlSeconds: number): Promise<void> {
+    await this.db.conversations.update(peerId, { burnTtlSeconds: Math.max(0, burnTtlSeconds) });
+  }
+
   async touchWithMessage(params: {
     peerId: number;
     peerUsername?: string;
