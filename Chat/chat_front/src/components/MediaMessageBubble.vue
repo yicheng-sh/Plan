@@ -89,7 +89,7 @@ const errorMsg = ref('');
 
 async function fetchAndDecryptToBlob(): Promise<Blob> {
   if (!media.value) {
-    throw new Error('媒体密钥信息缺失或已销毁');
+    throw new Error(t('media.keyMissing'));
   }
   const presign = await requestPresignDownload(media.value.object_key);
   const cipherBuf = await downloadEncryptedBlob(presign.download_url, (pct) => {
@@ -114,7 +114,7 @@ async function handleLoadImage(): Promise<void> {
     registerMediaObjectUrl(props.message.id, url);
     previewUrl.value = url;
   } catch (err) {
-    errorMsg.value = extractApiErrorMessage(err, '下载或解密图片失败');
+    errorMsg.value = extractApiErrorMessage(err, t('media.decryptImageFailed'));
     logger.warn('media', 'decrypt_image', '解密加密图片失败', { client_msg_id: props.message.id }, err);
   } finally {
     loading.value = false;
@@ -147,7 +147,7 @@ async function handleOpenViewOnce(): Promise<void> {
       message: props.message
     });
   } catch (err) {
-    errorMsg.value = extractApiErrorMessage(err, '单次查看图片解密失败');
+    errorMsg.value = extractApiErrorMessage(err, t('media.decryptViewOnceFailed'));
     logger.warn('media', 'decrypt_view_once', '单次查看图片解密失败', { client_msg_id: props.message.id }, err);
   } finally {
     loading.value = false;
@@ -170,7 +170,7 @@ async function handleDownloadFile(): Promise<void> {
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   } catch (err) {
-    errorMsg.value = extractApiErrorMessage(err, '下载或解密文件失败');
+    errorMsg.value = extractApiErrorMessage(err, t('media.decryptFileFailed'));
     logger.warn('media', 'decrypt_file', '解密加密文件失败', { client_msg_id: props.message.id }, err);
   } finally {
     loading.value = false;

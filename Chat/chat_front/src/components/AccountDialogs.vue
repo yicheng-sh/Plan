@@ -111,26 +111,26 @@ const passwordForm = reactive({
   confirm_password: ''
 });
 
-const profileRules: FormRules = {
+const profileRules = computed<FormRules>(() => ({
   nickname: [
-    { required: true, message: '昵称不能为空', trigger: 'blur' },
-    { min: 1, max: 64, message: '昵称长度需在 1–64 个字符之间', trigger: 'blur' }
+    { required: true, message: t('account.nicknameRequired'), trigger: 'blur' },
+    { min: 1, max: 64, message: t('account.nicknameLength'), trigger: 'blur' }
   ],
-  bio: [{ max: 120, message: '个人简介不能超过 120 个字符', trigger: 'blur' }]
-};
+  bio: [{ max: 120, message: t('account.bioMax'), trigger: 'blur' }]
+}));
 
-const passwordRules: FormRules = {
-  old_password: [{ required: true, message: '请输入原密码', trigger: 'blur' }],
+const passwordRules = computed<FormRules>(() => ({
+  old_password: [{ required: true, message: t('account.oldPwdRequired'), trigger: 'blur' }],
   new_password: [
-    { required: true, message: '请输入新密码', trigger: 'blur' },
-    { min: 8, message: '新密码至少 8 位', trigger: 'blur' }
+    { required: true, message: t('account.newPwdRequired'), trigger: 'blur' },
+    { min: 8, message: t('account.newPwdMin'), trigger: 'blur' }
   ],
   confirm_password: [
-    { required: true, message: '请再次输入新密码', trigger: 'blur' },
+    { required: true, message: t('account.confirmNewPwdRequired'), trigger: 'blur' },
     {
       validator: (_rule, value: string, callback) => {
         if (value !== passwordForm.new_password) {
-          callback(new Error('两次输入的新密码不一致'));
+          callback(new Error(t('account.confirmNewPwdMismatch')));
         } else {
           callback();
         }
@@ -138,7 +138,7 @@ const passwordRules: FormRules = {
       trigger: 'blur'
     }
   ]
-};
+}));
 
 function openProfile(): void {
   profileForm.nickname = user.value?.nickname ?? '';
@@ -174,10 +174,10 @@ async function handleSaveProfile(): Promise<void> {
       hide_online: profileForm.hide_online,
       hide_read_receipt: profileForm.hide_read_receipt
     });
-    ElMessage.success('个人资料已更新');
+    ElMessage.success(t('account.profileUpdated'));
     profileVisible.value = false;
   } catch (err) {
-    ElMessage.error(extractApiErrorMessage(err, '更新个人资料失败'));
+    ElMessage.error(extractApiErrorMessage(err, t('account.profileUpdateFailed')));
     logger.warn('account', 'update_profile', '更新个人资料失败', undefined, err);
   } finally {
     savingProfile.value = false;
@@ -194,10 +194,10 @@ async function handleChangePassword(): Promise<void> {
       old_password: passwordForm.old_password,
       new_password: passwordForm.new_password
     });
-    ElMessage.success('密码已修改');
+    ElMessage.success(t('account.pwdChanged'));
     passwordVisible.value = false;
   } catch (err) {
-    ElMessage.error(extractApiErrorMessage(err, '修改密码失败'));
+    ElMessage.error(extractApiErrorMessage(err, t('account.pwdChangeFailed')));
     logger.warn('account', 'change_password', '修改密码失败', undefined, err);
   } finally {
     savingPassword.value = false;
@@ -209,7 +209,7 @@ async function handleLogout(): Promise<void> {
   try {
     await store.dispatch('logout', { clearLocalRecords: clearLocalRecords.value });
     logoutVisible.value = false;
-    ElMessage.success('已安全退出登录');
+    ElMessage.success(t('account.logoutSuccess'));
     await router.push({ name: 'login' });
   } finally {
     loggingOut.value = false;

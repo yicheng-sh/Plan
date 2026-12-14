@@ -1,5 +1,5 @@
 import { getWsBaseUrl } from '@/config';
-import { tokenStorage } from '@/api/http';
+import { refreshAccessToken, tokenStorage } from '@/api/http';
 import type {
   MsgAckPayload,
   MsgDeliverPayload,
@@ -279,9 +279,16 @@ export class ChatWSClient {
 
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      if (this.shouldReconnect) {
-        this.connect();
-      }
+      if (!this.shouldReconnect) return;
+      void (async () => {
+        // Attempt silent JWT refresh before reconnecting in case access token expired
+        if (this.reconnectAttempts % 2 === 1 && tokenStorage.getRefreshToken()) {
+          await refreshAccessToken();
+        }
+        if (this.shouldReconnect) {
+          this.connect();
+        }
+      })();
     }, delay);
   }
 

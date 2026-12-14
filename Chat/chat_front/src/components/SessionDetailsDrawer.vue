@@ -93,11 +93,11 @@ async function loadSafetyNumber(): Promise<void> {
   try {
     const provider = getActiveSignalProvider();
     if (!provider) {
-      throw new Error('加密模块尚未初始化');
+      throw new Error(t('safety.cryptoNotReady'));
     }
     safetyInfo.value = await provider.getSafetyNumber(props.conversation.peerId);
   } catch (err) {
-    errorMsg.value = extractApiErrorMessage(err, '暂无法获取对方公钥，请确认对方已登录初始化密钥');
+    errorMsg.value = extractApiErrorMessage(err, t('safety.loadFailed'));
     logger.warn(
       'safety_number',
       'compute',
@@ -114,9 +114,9 @@ async function copyDigits(): Promise<void> {
   if (!safetyInfo.value) return;
   try {
     await navigator.clipboard.writeText(safetyInfo.value.groups.join(' '));
-    ElMessage.success('安全码已复制到剪贴板');
+    ElMessage.success(t('safety.safetyCopied'));
   } catch {
-    ElMessage.warning('浏览器拒绝访问剪贴板');
+    ElMessage.warning(t('common.clipboardDenied'));
   }
 }
 

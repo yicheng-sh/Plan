@@ -136,11 +136,11 @@ async function handleExport(): Promise<void> {
   const me = currentUser.value;
   if (!me) return;
   if (exportPassphrase.value.length < 8) {
-    ElMessage.warning('备份口令长度至少为 8 位');
+    ElMessage.warning(t('backup.passphraseMinWarn'));
     return;
   }
   if (exportPassphrase.value !== exportConfirm.value) {
-    ElMessage.warning('两次输入的备份口令不一致');
+    ElMessage.warning(t('backup.passphraseMismatchWarn'));
     return;
   }
 
@@ -159,11 +159,11 @@ async function handleExport(): Promise<void> {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
-    ElMessage.success('加密密钥备份已导出');
+    ElMessage.success(t('backup.exportSuccess'));
     logger.info('crypto', 'export_backup', '用户导出加密密钥备份成功', { user_id: me.id });
     emit('update:modelValue', false);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : '导出备份失败';
+    const msg = err instanceof Error ? err.message : t('backup.exportFailed');
     ElMessage.error(msg);
     logger.warn('crypto', 'export_backup', '导出加密密钥备份失败', { user_id: me.id }, err);
   } finally {
@@ -175,11 +175,11 @@ async function handleImport(): Promise<void> {
   const me = currentUser.value;
   if (!me) return;
   if (!selectedFileContent.value) {
-    ElMessage.warning('请先选择 .json 备份文件');
+    ElMessage.warning(t('backup.selectFileWarn'));
     return;
   }
   if (!importPassphrase.value) {
-    ElMessage.warning('请输入解密口令');
+    ElMessage.warning(t('backup.enterPassphraseWarn'));
     return;
   }
 
@@ -189,14 +189,14 @@ async function handleImport(): Promise<void> {
     const db = getChatLocalDB(me.id);
     const result = await importEncryptedKeyBackup(db, me.id, parsed, importPassphrase.value);
     await store.dispatch('reloadCryptoAfterBackupImport');
-    ElMessage.success(`密钥已恢复（恢复 ${result.sessionCount} 条加密会话）`);
+    ElMessage.success(t('backup.importSuccess', { count: result.sessionCount }));
     logger.info('crypto', 'import_backup', '用户导入密钥备份成功', {
       user_id: me.id,
       session_count: result.sessionCount
     });
     emit('update:modelValue', false);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : '导入恢复失败，请检查文件与口令';
+    const msg = err instanceof Error ? err.message : t('backup.importFailed');
     ElMessage.error(msg);
     logger.warn('crypto', 'import_backup', '导入加密密钥备份失败', { user_id: me.id }, err);
   } finally {

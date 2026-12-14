@@ -24,6 +24,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useStore } from 'vuex';
+import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import ConversationSidebar from '@/components/ConversationSidebar.vue';
 import ChatWindow from '@/components/ChatWindow.vue';
@@ -41,6 +42,7 @@ import type { LocalConversation } from '@/types/contact';
 import type { LocalMessage } from '@/types/message';
 import { logger } from '@/utils/logger';
 
+const { t } = useI18n();
 const store = useStore();
 const addDialogVisible = ref(false);
 const backupDialogVisible = ref(false);
@@ -90,7 +92,7 @@ onMounted(async () => {
     await store.dispatch('loadWorkspaceData');
     store.dispatch('connectWebSocket');
   } catch (err) {
-    ElMessage.error(extractApiErrorMessage(err, '初始化端对端密钥或加载联系人失败'));
+    ElMessage.error(extractApiErrorMessage(err, t('account.workspaceInitFailed')));
     logger.warn('chat_view', 'init_workspace', '初始化工作区失败', undefined, err);
   }
 });

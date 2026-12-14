@@ -604,11 +604,11 @@ function appendEmoji(emoji: string): void {
 
 function stageAttachmentFile(file: File): void {
   if (file.size <= 0) {
-    ElMessage.warning('不能发送空文件');
+    ElMessage.warning(t('chat.emptyFileWarn'));
     return;
   }
   if (file.size > MAX_MEDIA_FILE_BYTES - 64) {
-    ElMessage.warning('单个文件大小不能超过 50 MB');
+    ElMessage.warning(t('chat.fileTooLargeWarn'));
     return;
   }
   pendingFile.value = file;
@@ -691,7 +691,7 @@ async function handleSendMedia(): Promise<void> {
     clearPendingFile();
     scrollToBottom();
   } catch (err) {
-    ElMessage.error(extractApiErrorMessage(err, '加密媒体上传失败'));
+    ElMessage.error(extractApiErrorMessage(err, t('chat.uploadFailed')));
   } finally {
     uploadingMedia.value = false;
   }
@@ -768,9 +768,9 @@ function startReply(msg: LocalMessage): void {
 async function copyMessage(msg: LocalMessage): Promise<void> {
   try {
     await navigator.clipboard.writeText(msg.plaintextPayload.text);
-    ElMessage.success('已复制到剪贴板');
+    ElMessage.success(t('common.copied'));
   } catch {
-    ElMessage.warning('浏览器拒绝访问剪贴板');
+    ElMessage.warning(t('common.clipboardDenied'));
   }
 }
 
@@ -789,18 +789,18 @@ async function handleForwardToContact(contact: ContactItem): Promise<void> {
     peerId: contact.peer_id,
     text: msg.plaintextPayload.text
   });
-  ElMessage.success(`已转发给 ${contact.nickname}`);
+  ElMessage.success(t('chat.forwardedTo', { name: contact.nickname }));
 }
 
 async function handleRevoke(msg: LocalMessage): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      '撤回后双方客户端都将物理清除该条消息内容（无时间限制）。确定撤回？',
-      '双向撤回消息',
-      { confirmButtonText: '撤回', cancelButtonText: '取消', type: 'warning' }
+      t('chat.revokeConfirmBody'),
+      t('chat.revokeConfirmTitle'),
+      { confirmButtonText: t('chat.revoke'), cancelButtonText: t('common.cancel'), type: 'warning' }
     );
     await store.dispatch('revokeMessage', msg);
-    ElMessage.success('消息已撤回');
+    ElMessage.success(t('chat.revokeSuccess'));
   } catch {
     // user cancelled
   }
@@ -808,7 +808,7 @@ async function handleRevoke(msg: LocalMessage): Promise<void> {
 
 async function handleLocalDelete(msg: LocalMessage): Promise<void> {
   await store.dispatch('deleteLocalMessage', msg);
-  ElMessage.success('已删除本地消息');
+  ElMessage.success(t('chat.deleteMsgSuccess'));
 }
 
 function openMsgContextMenu(event: MouseEvent, msg: LocalMessage): void {
@@ -860,9 +860,9 @@ async function handleToggleBlock(): Promise<void> {
       peerId: props.conversation.peerId,
       blocked: next
     });
-    ElMessage.success(next ? '已拉黑该用户' : '已解除拉黑');
+    ElMessage.success(next ? t('sidebar.blockedSuccess') : t('sidebar.unblockedSuccess'));
   } catch (err) {
-    ElMessage.error(extractApiErrorMessage(err, '更新拉黑状态失败'));
+    ElMessage.error(extractApiErrorMessage(err, t('common.operationFailed')));
   }
 }
 

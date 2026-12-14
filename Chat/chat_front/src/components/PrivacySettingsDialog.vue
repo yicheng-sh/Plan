@@ -54,7 +54,7 @@
             <el-option
               v-for="opt in AUTO_LOCK_OPTIONS"
               :key="opt.seconds"
-              :label="opt.label"
+              :label="timeoutLabel(opt.seconds)"
               :value="opt.seconds"
             />
           </el-select>
@@ -104,7 +104,7 @@
             <el-option
               v-for="opt in AUTO_LOCK_OPTIONS"
               :key="opt.seconds"
-              :label="opt.label"
+              :label="timeoutLabel(opt.seconds)"
               :value="opt.seconds"
             />
           </el-select>
@@ -166,27 +166,40 @@ function handleToggleBlur(val: string | number | boolean): void {
   setBlurOnBackground(Boolean(val));
 }
 
+function timeoutLabel(seconds: AutoLockTimeoutSeconds): string {
+  switch (seconds) {
+    case 60:
+      return t('privacy.timeout60');
+    case 300:
+      return t('privacy.timeout300');
+    case 900:
+      return t('privacy.timeout900');
+    default:
+      return t('privacy.timeout0');
+  }
+}
+
 function handleTimeoutChange(val: AutoLockTimeoutSeconds): void {
   updateAutoLockSeconds(val);
-  ElMessage.success('自动锁定时间已更新');
+  ElMessage.success(t('privacy.timeoutUpdated'));
 }
 
 async function handleEnableLock(): Promise<void> {
   if (!validatePasscodeFormat(newPasscode.value)) {
-    ElMessage.warning('解锁密码长度需为 4–8 位');
+    ElMessage.warning(t('privacy.passcodeFormatWarn'));
     return;
   }
   if (newPasscode.value !== confirmPasscode.value) {
-    ElMessage.warning('两次输入的密码不一致');
+    ElMessage.warning(t('privacy.passcodeMismatchWarn'));
     return;
   }
   working.value = true;
   try {
     await enableAppLock(newPasscode.value, selectedTimeout.value);
     resetInputs();
-    ElMessage.success('本地应用密码锁已启用');
+    ElMessage.success(t('privacy.lockEnabledSuccess'));
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '启用密码锁失败');
+    ElMessage.error(err instanceof Error ? err.message : t('privacy.lockEnableFailed'));
   } finally {
     working.value = false;
   }
@@ -194,19 +207,19 @@ async function handleEnableLock(): Promise<void> {
 
 async function handleDisableLock(): Promise<void> {
   if (!verifyPasscode.value) {
-    ElMessage.warning('请输入当前解锁密码');
+    ElMessage.warning(t('privacy.enterCurrentPasscodeWarn'));
     return;
   }
   working.value = true;
   try {
     const ok = await unlockWithPasscode(verifyPasscode.value);
     if (!ok) {
-      ElMessage.error('当前解锁密码错误');
+      ElMessage.error(t('privacy.currentPasscodeWrong'));
       return;
     }
     disableAppLock();
     resetInputs();
-    ElMessage.success('已关闭应用密码锁');
+    ElMessage.success(t('privacy.lockDisabledSuccess'));
   } finally {
     working.value = false;
   }

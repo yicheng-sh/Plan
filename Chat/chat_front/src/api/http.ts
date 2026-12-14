@@ -71,6 +71,18 @@ async function performTokenRefresh(): Promise<string | null> {
   }
 }
 
+/**
+ * Single-flight JWT access token refresh shared by HTTP 401 interceptor and WebSocket reconnect.
+ */
+export async function refreshAccessToken(): Promise<string | null> {
+  if (!refreshInFlight) {
+    refreshInFlight = performTokenRefresh().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
 function isPublicAuthPath(url?: string): boolean {
   if (!url) return false;
   return (
@@ -111,13 +123,7 @@ export function createHttpClient(): AxiosInstance {
       if (status === 401 && originalConfig && !originalConfig._retry && !isPublicAuthPath(originalConfig.url)) {
         originalConfig._retry = true;
 
-        if (!refreshInFlight) {
-          refreshInFlight = performTokenRefresh().finally(() => {
-            refreshInFlight = null;
-          });
-        }
-
-        const newAccessToken = await refreshInFlight;
+        const newAccessToken = await refreshAccessToken();
         if (newAccessToken) {
           originalConfig.headers.Authorization = `Bearer ${newAccessToken}`;
           return instance.request(originalConfig);

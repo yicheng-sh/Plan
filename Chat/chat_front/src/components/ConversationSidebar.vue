@@ -2,7 +2,7 @@
   <aside class="sidebar">
     <header class="sidebar-header">
       <el-dropdown trigger="click" @command="$emit('account-command', $event)">
-        <button type="button" class="self-trigger" title="账号与设置">
+        <button type="button" class="self-trigger" :title="t('menu.settings')">
           <span class="self-avatar">{{ selfInitial }}</span>
           <span class="self-info">
             <span class="self-name">{{ currentUser?.nickname || currentUser?.username }}</span>
@@ -29,7 +29,7 @@
       </el-button>
     </header>
 
-    <nav class="sidebar-tabs" aria-label="视图切换">
+    <nav class="sidebar-tabs" aria-label="Tabs">
       <button
         type="button"
         class="tab-btn"
@@ -102,7 +102,7 @@
           <button
             type="button"
             class="more-btn"
-            aria-label="会话操作"
+            aria-label="Conversation actions"
             @click.stop
           >
             ···
@@ -157,7 +157,7 @@
           trigger="click"
           @command="(cmd: string) => handleContactAction(cmd, contact)"
         >
-          <button type="button" class="more-btn" aria-label="联系人操作" @click.stop>···</button>
+          <button type="button" class="more-btn" aria-label="Contact actions" @click.stop>···</button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item command="chat">{{ t('sidebar.openChat') }}</el-dropdown-item>
