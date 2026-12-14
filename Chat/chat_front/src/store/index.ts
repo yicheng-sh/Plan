@@ -11,6 +11,9 @@ import {
 } from '@/api/contact';
 import { deleteChatLocalDB } from '@/db/index';
 import { getConversationDAO } from '@/db/conversationDao';
+import { getMessageDAO } from '@/db/messageDao';
+import { getCryptoProvider } from '@/crypto/index';
+import { chatWSClient, createClientMsgId } from '@/ws/wsClient';
 import type {
   AuthResponse,
   LoginPayload,
@@ -26,6 +29,17 @@ import {
   type ContactStatus,
   type LocalConversation
 } from '@/types/contact';
+import type {
+  LocalMessage,
+  MessagePlaintext,
+  MsgAckPayload,
+  MsgDeliverPayload,
+  MsgReadPayload,
+  MsgRevokePayload,
+  PeerPresence,
+  TypingPayload,
+  WSConnectionState
+} from '@/types/message';
 import { logger } from '@/utils/logger';
 
 export interface RootState {
@@ -36,6 +50,18 @@ export interface RootState {
   contacts: ContactItem[];
   conversations: LocalConversation[];
   activePeerId: number | null;
+  wsState: WSConnectionState;
+  messagesByPeer: Record<number, LocalMessage[]>;
+  typingByPeer: Record<number, boolean>;
+  presenceByPeer: Record<number, PeerPresence>;
+}
+
+const typingClearTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+function buildPreview(payload: MessagePlaintext): string {
+  if (payload.type === 'image') return '[图片]';
+  if (payload.type === 'file') return `[文件] ${payload.media?.name || ''}`.trim();
+  return payload.text.replace(/\s+/g, ' ').trim().slice(0, 60);
 }
 
 export const store = createStore<RootState>({
@@ -47,7 +73,11 @@ export const store = createStore<RootState>({
       initialized: false,
       contacts: [],
       conversations: [],
-      activePeerId: null
+      activePeerId: null,
+      wsState: 'disconnected',
+      messagesByPeer: {},
+      typingByPeer: {},
+      presenceByPeer: {}
     };
   },
   getters: {
@@ -61,6 +91,10 @@ export const store = createStore<RootState>({
       if (state.activePeerId === null) return null;
       return state.conversations.find((c) => c.peerId === state.activePeerId) ?? null;
     },
+    activeMessages(state): LocalMessage[] {
+      if (state.activePeerId === null) return [];
+      return state.messagesByPeer[state.activePeerId] ?? [];
+    },
     isPeerBlocked:
       (state) =>
       (peerId: number): boolean => {
@@ -71,6 +105,16 @@ export const store = createStore<RootState>({
       (state) =>
       (peerId: number): ContactItem | undefined => {
         return state.contacts.find((c) => c.peer_id === peerId);
+      },
+    isPeerTyping:
+      (state) =>
+      (peerId: number): boolean => {
+        return Boolean(state.typingByPeer[peerId]);
+      },
+    peerPresence:
+      (state) =>
+      (peerId: number): PeerPresence | undefined => {
+        return state.presenceByPeer[peerId];
       }
   },
   mutations: {
@@ -91,6 +135,10 @@ export const store = createStore<RootState>({
       state.contacts = [];
       state.conversations = [];
       state.activePeerId = null;
+      state.messagesByPeer = {};
+      state.typingByPeer = {};
+      state.presenceByPeer = {};
+      state.wsState = 'disconnected';
       tokenStorage.clearTokens();
     },
     SET_INITIALIZED(state, value: boolean) {
@@ -104,6 +152,27 @@ export const store = createStore<RootState>({
     },
     SET_ACTIVE_PEER_ID(state, peerId: number | null) {
       state.activePeerId = peerId;
+    },
+    SET_WS_STATE(state, wsState: WSConnectionState) {
+      state.wsState = wsState;
+    },
+    SET_PEER_MESSAGES(state, payload: { peerId: number; messages: LocalMessage[] }) {
+      state.messagesByPeer = {
+        ...state.messagesByPeer,
+        [payload.peerId]: payload.messages
+      };
+    },
+    SET_PEER_TYPING(state, payload: { peerId: number; isTyping: boolean }) {
+      state.typingByPeer = {
+        ...state.typingByPeer,
+        [payload.peerId]: payload.isTyping
+      };
+    },
+    SET_PEER_PRESENCE(state, presence: PeerPresence) {
+      state.presenceByPeer = {
+        ...state.presenceByPeer,
+        [presence.user_id]: presence
+      };
     }
   },
   actions: {
@@ -154,6 +223,47 @@ export const store = createStore<RootState>({
       logger.info('store', 'update_profile', '个人资料更新成功', { user_id: updated.id });
       return updated;
     },
+    connectWebSocket({ commit, dispatch, state }): void {
+      if (!state.user) return;
+      chatWSClient.setHandlers({
+        onStateChange: (wsState) => {
+          commit('SET_WS_STATE', wsState);
+          if (wsState === 'connected' && state.activePeerId !== null) {
+            chatWSClient.queryPresence(state.activePeerId);
+          }
+        },
+        onDeliver: (payload) => {
+          void dispatch('handleIncomingDeliver', payload);
+        },
+        onAck: (payload) => {
+          void dispatch('handleIncomingAck', payload);
+        },
+        onRead: (payload) => {
+          void dispatch('handleIncomingRead', payload);
+        },
+        onRevoke: (payload) => {
+          void dispatch('handleIncomingRevoke', payload);
+        },
+        onTyping: (payload) => {
+          dispatch('handleIncomingTyping', payload);
+        },
+        onPresence: (presence) => {
+          commit('SET_PEER_PRESENCE', presence);
+        },
+        onSendTimeout: (clientMsgId) => {
+          void dispatch('markMessageFailed', clientMsgId);
+        }
+      });
+      chatWSClient.connect();
+    },
+    disconnectWebSocket({ commit }): void {
+      chatWSClient.disconnect();
+      for (const timer of typingClearTimers.values()) {
+        clearTimeout(timer);
+      }
+      typingClearTimers.clear();
+      commit('SET_WS_STATE', 'disconnected');
+    },
     async loadWorkspaceData({ commit, state }): Promise<void> {
       const userId = state.user?.id;
       if (!userId) return;
@@ -170,7 +280,14 @@ export const store = createStore<RootState>({
         conversation_count: conversations.length
       });
     },
-    async addContactAndOpen({ commit, state }, payload: AddContactPayload): Promise<ContactItem> {
+    async loadMessages({ commit, state }, peerId: number): Promise<void> {
+      const userId = state.user?.id;
+      if (!userId) return;
+      const msgDAO = getMessageDAO(userId);
+      const messages = await msgDAO.listByPeer(peerId);
+      commit('SET_PEER_MESSAGES', { peerId, messages });
+    },
+    async addContactAndOpen({ commit, dispatch, state }, payload: AddContactPayload): Promise<ContactItem> {
       const userId = state.user?.id;
       const item = await addContact(payload);
 
@@ -185,27 +302,382 @@ export const store = createStore<RootState>({
       await dao.upsertFromContact(item, true);
       const sorted = await dao.listSorted();
       commit('SET_CONVERSATIONS', sorted);
-      commit('SET_ACTIVE_PEER_ID', item.peer_id);
+      await dispatch('selectConversation', item.peer_id);
 
       logger.info('store', 'add_contact', '已添加联系人并打开会话', { peer_id: item.peer_id });
       return item;
     },
-    async openConversationForContact({ commit, state }, contact: ContactItem): Promise<void> {
+    async openConversationForContact({ commit, dispatch, state }, contact: ContactItem): Promise<void> {
       const dao = getConversationDAO(state.user?.id);
       await dao.upsertFromContact(contact, false);
-      await dao.setUnreadCount(contact.peer_id, 0);
       const sorted = await dao.listSorted();
       commit('SET_CONVERSATIONS', sorted);
-      commit('SET_ACTIVE_PEER_ID', contact.peer_id);
+      await dispatch('selectConversation', contact.peer_id);
     },
-    async selectConversation({ commit, state }, peerId: number | null): Promise<void> {
+    async selectConversation({ commit, dispatch, state }, peerId: number | null): Promise<void> {
       commit('SET_ACTIVE_PEER_ID', peerId);
       if (peerId !== null) {
         const dao = getConversationDAO(state.user?.id);
         await dao.setUnreadCount(peerId, 0);
         const sorted = await dao.listSorted();
         commit('SET_CONVERSATIONS', sorted);
+        await dispatch('loadMessages', peerId);
+        chatWSClient.queryPresence(peerId);
+        await dispatch('sendReadReceiptForPeer', peerId);
       }
+    },
+    async sendTextMessage(
+      { commit, state },
+      payload: { peerId: number; text: string; replyToId?: string | null }
+    ): Promise<LocalMessage | null> {
+      const me = state.user;
+      if (!me) return null;
+      const trimmed = payload.text.trim();
+      if (!trimmed || trimmed.length > 4000) return null;
+
+      const clientMsgId = createClientMsgId();
+      const now = Date.now();
+      const plaintext: MessagePlaintext = {
+        v: 1,
+        type: 'text',
+        text: trimmed,
+        reply_to: payload.replyToId ?? null,
+        burn_ttl: 0,
+        view_once: false
+      };
+
+      const localMsg: LocalMessage = {
+        id: clientMsgId,
+        serverMsgId: '',
+        peerId: payload.peerId,
+        senderId: me.id,
+        direction: 'out',
+        contentType: 'text',
+        plaintextPayload: plaintext,
+        status: 'sending',
+        replyToId: payload.replyToId ?? null,
+        burnTtlSeconds: 0,
+        burnAt: null,
+        isViewOnce: false,
+        viewOnceConsumed: false,
+        createdAt: now
+      };
+
+      const msgDAO = getMessageDAO(me.id);
+      const convDAO = getConversationDAO(me.id);
+      await msgDAO.put(localMsg);
+
+      const contact = state.contacts.find((c) => c.peer_id === payload.peerId);
+      await convDAO.touchWithMessage({
+        peerId: payload.peerId,
+        peerUsername: contact?.username,
+        peerNickname: contact?.nickname,
+        peerAvatar: contact?.avatar_url,
+        preview: buildPreview(plaintext),
+        timestamp: now,
+        incrementUnread: false
+      });
+
+      commit('SET_PEER_MESSAGES', {
+        peerId: payload.peerId,
+        messages: await msgDAO.listByPeer(payload.peerId)
+      });
+      commit('SET_CONVERSATIONS', await convDAO.listSorted());
+
+      try {
+        const encrypted = await getCryptoProvider().encrypt(payload.peerId, plaintext);
+        const sent = chatWSClient.sendMessage({
+          client_msg_id: clientMsgId,
+          to_user_id: payload.peerId,
+          envelope_type: encrypted.envelopeType,
+          ciphertext: encrypted.ciphertext
+        });
+        if (!sent) {
+          await msgDAO.updateStatus(clientMsgId, 'failed');
+          commit('SET_PEER_MESSAGES', {
+            peerId: payload.peerId,
+            messages: await msgDAO.listByPeer(payload.peerId)
+          });
+        }
+      } catch (err) {
+        logger.error('chat', 'send_message', '消息加密或发送失败', { peer_id: payload.peerId }, err);
+        await msgDAO.updateStatus(clientMsgId, 'failed');
+        commit('SET_PEER_MESSAGES', {
+          peerId: payload.peerId,
+          messages: await msgDAO.listByPeer(payload.peerId)
+        });
+      }
+
+      return localMsg;
+    },
+    async retryFailedMessage({ commit, state }, message: LocalMessage): Promise<void> {
+      const me = state.user;
+      if (!me || message.direction !== 'out') return;
+      const msgDAO = getMessageDAO(me.id);
+      await msgDAO.updateStatus(message.id, 'sending');
+      commit('SET_PEER_MESSAGES', {
+        peerId: message.peerId,
+        messages: await msgDAO.listByPeer(message.peerId)
+      });
+
+      try {
+        const encrypted = await getCryptoProvider().encrypt(message.peerId, message.plaintextPayload);
+        const sent = chatWSClient.sendMessage({
+          client_msg_id: message.id,
+          to_user_id: message.peerId,
+          envelope_type: encrypted.envelopeType,
+          ciphertext: encrypted.ciphertext
+        });
+        if (!sent) {
+          await msgDAO.updateStatus(message.id, 'failed');
+          commit('SET_PEER_MESSAGES', {
+            peerId: message.peerId,
+            messages: await msgDAO.listByPeer(message.peerId)
+          });
+        }
+      } catch (err) {
+        logger.warn('chat', 'retry_message', '重发消息失败', { client_msg_id: message.id }, err);
+        await msgDAO.updateStatus(message.id, 'failed');
+        commit('SET_PEER_MESSAGES', {
+          peerId: message.peerId,
+          messages: await msgDAO.listByPeer(message.peerId)
+        });
+      }
+    },
+    async markMessageFailed({ commit, state }, clientMsgId: string): Promise<void> {
+      const me = state.user;
+      if (!me) return;
+      const msgDAO = getMessageDAO(me.id);
+      const existing = await msgDAO.getById(clientMsgId);
+      if (!existing || existing.status !== 'sending') return;
+      await msgDAO.updateStatus(clientMsgId, 'failed');
+      commit('SET_PEER_MESSAGES', {
+        peerId: existing.peerId,
+        messages: await msgDAO.listByPeer(existing.peerId)
+      });
+    },
+    async handleIncomingDeliver({ commit, dispatch, state }, payload: MsgDeliverPayload): Promise<void> {
+      const me = state.user;
+      if (!me) return;
+
+      let plaintext: MessagePlaintext;
+      try {
+        plaintext = await getCryptoProvider().decrypt(
+          payload.from_user_id,
+          payload.envelope_type,
+          payload.ciphertext
+        );
+      } catch (err) {
+        logger.warn(
+          'chat',
+          'decrypt_deliver',
+          '解密收到的消息失败，已安全忽略该帧',
+          { from_user_id: payload.from_user_id, server_msg_id: payload.server_msg_id },
+          err
+        );
+        return;
+      }
+
+      const msgDAO = getMessageDAO(me.id);
+      const convDAO = getConversationDAO(me.id);
+
+      const existing = await msgDAO.getById(payload.client_msg_id);
+      const createdAt = payload.created_at || Date.now();
+      if (!existing) {
+        const incoming: LocalMessage = {
+          id: payload.client_msg_id,
+          serverMsgId: payload.server_msg_id,
+          peerId: payload.from_user_id,
+          senderId: payload.from_user_id,
+          direction: 'in',
+          contentType: plaintext.type,
+          plaintextPayload: plaintext,
+          status: 'delivered',
+          replyToId: plaintext.reply_to ?? null,
+          burnTtlSeconds: plaintext.burn_ttl ?? 0,
+          burnAt: null,
+          isViewOnce: Boolean(plaintext.view_once),
+          viewOnceConsumed: false,
+          createdAt
+        };
+        await msgDAO.put(incoming);
+
+        const isActive = state.activePeerId === payload.from_user_id;
+        const contact = state.contacts.find((c) => c.peer_id === payload.from_user_id);
+        await convDAO.touchWithMessage({
+          peerId: payload.from_user_id,
+          peerUsername: contact?.username,
+          peerNickname: contact?.nickname,
+          peerAvatar: contact?.avatar_url,
+          preview: buildPreview(plaintext),
+          timestamp: createdAt,
+          incrementUnread: !isActive
+        });
+
+        commit('SET_PEER_MESSAGES', {
+          peerId: payload.from_user_id,
+          messages: await msgDAO.listByPeer(payload.from_user_id)
+        });
+        commit('SET_CONVERSATIONS', await convDAO.listSorted());
+      }
+
+      // Immediately acknowledge delivery so server physically deletes offline_messages row
+      chatWSClient.sendAck({
+        server_msg_id: payload.server_msg_id,
+        client_msg_id: payload.client_msg_id,
+        ack_type: 'client_delivered',
+        peer_id: payload.from_user_id
+      });
+
+      if (state.activePeerId === payload.from_user_id) {
+        await dispatch('sendReadReceiptForPeer', payload.from_user_id);
+      }
+    },
+    async handleIncomingAck({ commit, state }, payload: MsgAckPayload): Promise<void> {
+      const me = state.user;
+      if (!me || !payload.client_msg_id) return;
+      const msgDAO = getMessageDAO(me.id);
+      const existing = await msgDAO.getById(payload.client_msg_id);
+      if (!existing || existing.status === 'revoked') return;
+
+      if (payload.ack_type === 'server_received' && (existing.status === 'sending' || existing.status === 'failed')) {
+        await msgDAO.updateStatus(existing.id, 'sent', payload.server_msg_id);
+      } else if (
+        payload.ack_type === 'client_delivered' &&
+        existing.status !== 'read'
+      ) {
+        await msgDAO.updateStatus(existing.id, 'delivered', payload.server_msg_id);
+      } else {
+        return;
+      }
+
+      commit('SET_PEER_MESSAGES', {
+        peerId: existing.peerId,
+        messages: await msgDAO.listByPeer(existing.peerId)
+      });
+    },
+    async sendReadReceiptForPeer({ state }, peerId: number): Promise<void> {
+      const me = state.user;
+      if (!me || me.hide_read_receipt) return;
+      const messages = state.messagesByPeer[peerId] ?? [];
+      let latestIncoming: LocalMessage | null = null;
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        if (messages[i].direction === 'in') {
+          latestIncoming = messages[i];
+          break;
+        }
+      }
+      if (!latestIncoming) return;
+
+      chatWSClient.sendRead({
+        peer_id: peerId,
+        up_to_msg_id: latestIncoming.id,
+        read_at: Date.now()
+      });
+    },
+    async handleIncomingRead({ commit, state }, payload: MsgReadPayload): Promise<void> {
+      const me = state.user;
+      if (!me || me.hide_read_receipt) return;
+      const msgDAO = getMessageDAO(me.id);
+      await msgDAO.markOutgoingReadUpTo(payload.peer_id, payload.up_to_msg_id);
+      commit('SET_PEER_MESSAGES', {
+        peerId: payload.peer_id,
+        messages: await msgDAO.listByPeer(payload.peer_id)
+      });
+    },
+    async revokeMessage({ commit, state }, message: LocalMessage): Promise<void> {
+      const me = state.user;
+      if (!me || message.direction !== 'out') return;
+
+      chatWSClient.sendRevoke({
+        peer_id: message.peerId,
+        target_client_msg_id: message.id
+      });
+
+      const msgDAO = getMessageDAO(me.id);
+      const convDAO = getConversationDAO(me.id);
+      await msgDAO.markRevoked(message.id);
+      const updatedList = await msgDAO.listByPeer(message.peerId);
+      commit('SET_PEER_MESSAGES', { peerId: message.peerId, messages: updatedList });
+
+      const last = updatedList[updatedList.length - 1];
+      if (last && last.id === message.id) {
+        await convDAO.touchWithMessage({
+          peerId: message.peerId,
+          preview: '消息已撤回',
+          timestamp: last.createdAt,
+          incrementUnread: false
+        });
+        commit('SET_CONVERSATIONS', await convDAO.listSorted());
+      }
+      logger.info('chat', 'revoke_message', '已双向撤回消息', {
+        peer_id: message.peerId,
+        client_msg_id: message.id
+      });
+    },
+    async handleIncomingRevoke({ commit, state }, payload: MsgRevokePayload): Promise<void> {
+      const me = state.user;
+      if (!me) return;
+      const msgDAO = getMessageDAO(me.id);
+      const convDAO = getConversationDAO(me.id);
+
+      const revoked = await msgDAO.markRevoked(payload.target_client_msg_id);
+      if (revoked) {
+        const updatedList = await msgDAO.listByPeer(revoked.peerId);
+        commit('SET_PEER_MESSAGES', { peerId: revoked.peerId, messages: updatedList });
+
+        const last = updatedList[updatedList.length - 1];
+        if (last && last.id === revoked.id) {
+          await convDAO.touchWithMessage({
+            peerId: revoked.peerId,
+            preview: '对方撤回了一条消息',
+            timestamp: last.createdAt,
+            incrementUnread: false
+          });
+          commit('SET_CONVERSATIONS', await convDAO.listSorted());
+        }
+      }
+
+      if (payload.server_msg_id) {
+        chatWSClient.sendAck({
+          server_msg_id: payload.server_msg_id,
+          client_msg_id: `revoke:${payload.target_client_msg_id}`,
+          ack_type: 'client_delivered'
+        });
+      }
+    },
+    async deleteLocalMessage({ commit, state }, message: LocalMessage): Promise<void> {
+      const me = state.user;
+      if (!me) return;
+      const msgDAO = getMessageDAO(me.id);
+      await msgDAO.deleteLocal(message.id);
+      const updatedList = await msgDAO.listByPeer(message.peerId);
+      commit('SET_PEER_MESSAGES', { peerId: message.peerId, messages: updatedList });
+      logger.info('chat', 'delete_local_message', '已删除本地消息记录', {
+        peer_id: message.peerId,
+        client_msg_id: message.id
+      });
+    },
+    handleIncomingTyping({ commit }, payload: TypingPayload): void {
+      commit('SET_PEER_TYPING', { peerId: payload.peer_id, isTyping: payload.is_typing });
+      const existingTimer = typingClearTimers.get(payload.peer_id);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        typingClearTimers.delete(payload.peer_id);
+      }
+      if (payload.is_typing) {
+        const timer = setTimeout(() => {
+          typingClearTimers.delete(payload.peer_id);
+          commit('SET_PEER_TYPING', { peerId: payload.peer_id, isTyping: false });
+        }, 4500);
+        typingClearTimers.set(payload.peer_id, timer);
+      }
+    },
+    sendTypingSignal(_ctx, payload: { peerId: number; isTyping: boolean }): void {
+      chatWSClient.sendTyping({
+        peer_id: payload.peerId,
+        is_typing: payload.isTyping
+      });
     },
     async togglePinConversation({ commit, state }, peerId: number): Promise<void> {
       const dao = getConversationDAO(state.user?.id);
@@ -222,10 +694,14 @@ export const store = createStore<RootState>({
       logger.info('store', 'toggle_mute', '已切换会话免打扰状态', { peer_id: peerId, muted });
     },
     async deleteLocalConversation({ commit, state }, peerId: number): Promise<void> {
-      const dao = getConversationDAO(state.user?.id);
+      const userId = state.user?.id;
+      const dao = getConversationDAO(userId);
+      const msgDAO = getMessageDAO(userId);
       await dao.deleteLocal(peerId);
+      await msgDAO.deleteAllForPeer(peerId);
       const sorted = await dao.listSorted();
       commit('SET_CONVERSATIONS', sorted);
+      commit('SET_PEER_MESSAGES', { peerId, messages: [] });
       if (state.activePeerId === peerId) {
         commit('SET_ACTIVE_PEER_ID', null);
       }
@@ -260,8 +736,9 @@ export const store = createStore<RootState>({
       );
       logger.info('store', 'remove_contact', '已移除联系人', { peer_id: peerId });
     },
-    async logout({ commit, state }, options?: { clearLocalRecords?: boolean }): Promise<void> {
+    async logout({ commit, dispatch, state }, options?: { clearLocalRecords?: boolean }): Promise<void> {
       const userId = state.user?.id;
+      dispatch('disconnectWebSocket');
       commit('CLEAR_SESSION');
       if (options?.clearLocalRecords) {
         try {

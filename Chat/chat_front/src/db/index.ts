@@ -1,13 +1,19 @@
 import Dexie, { type Table } from 'dexie';
 import type { LocalConversation } from '@/types/contact';
+import type { LocalMessage } from '@/types/message';
 
 export class ChatLocalDatabase extends Dexie {
   conversations!: Table<LocalConversation, number>;
+  messages!: Table<LocalMessage, string>;
 
   constructor(dbName: string) {
     super(dbName);
     this.version(1).stores({
       conversations: 'peerId, lastMsgAt, pinned'
+    });
+    this.version(2).stores({
+      conversations: 'peerId, lastMsgAt, pinned',
+      messages: 'id, serverMsgId, peerId, createdAt, burnAt, [peerId+createdAt]'
     });
   }
 }

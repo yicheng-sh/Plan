@@ -114,6 +114,46 @@ export class ConversationDAO {
     await this.db.conversations.update(peerId, { unreadCount: Math.max(0, unreadCount) });
   }
 
+  async touchWithMessage(params: {
+    peerId: number;
+    peerUsername?: string;
+    peerNickname?: string;
+    peerAvatar?: string;
+    preview: string;
+    timestamp: number;
+    incrementUnread: boolean;
+  }): Promise<LocalConversation> {
+    const existing = await this.db.conversations.get(params.peerId);
+    if (existing) {
+      const updated: LocalConversation = {
+        ...existing,
+        peerUsername: params.peerUsername || existing.peerUsername,
+        peerNickname: params.peerNickname || existing.peerNickname,
+        peerAvatar: params.peerAvatar ?? existing.peerAvatar,
+        lastMsgPreview: params.preview,
+        lastMsgAt: Math.max(existing.lastMsgAt, params.timestamp),
+        unreadCount: params.incrementUnread ? existing.unreadCount + 1 : existing.unreadCount
+      };
+      await this.db.conversations.put(updated);
+      return updated;
+    }
+
+    const created: LocalConversation = {
+      peerId: params.peerId,
+      peerUsername: params.peerUsername || `user_${params.peerId}`,
+      peerNickname: params.peerNickname || params.peerUsername || `用户 #${params.peerId}`,
+      peerAvatar: params.peerAvatar || '',
+      lastMsgPreview: params.preview,
+      lastMsgAt: params.timestamp,
+      unreadCount: params.incrementUnread ? 1 : 0,
+      pinned: false,
+      muted: false,
+      burnTtlSeconds: 0
+    };
+    await this.db.conversations.put(created);
+    return created;
+  }
+
   async deleteLocal(peerId: number): Promise<void> {
     await this.db.conversations.delete(peerId);
   }

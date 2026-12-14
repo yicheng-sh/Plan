@@ -35,6 +35,21 @@ var (
 		},
 		[]string{"result"},
 	)
+
+	WSActiveConnections = promauto.NewGauge(
+		prometheus.GaugeOpts{
+			Name: "chat_ws_active_connections",
+			Help: "Current number of active WebSocket connections.",
+		},
+	)
+
+	WSMessagesTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "chat_ws_messages_total",
+			Help: "Total number of WebSocket message events handled.",
+		},
+		[]string{"event", "result"},
+	)
 )
 
 // PrometheusMiddleware records request count and latency.

@@ -2,11 +2,13 @@ package router
 
 import (
 	"Chat/src/api/http_controller"
+	"Chat/src/api/websocket_controller"
 	"Chat/src/config"
 	"Chat/src/global"
 	"Chat/src/middleware"
 	"Chat/src/pkg/metrics"
 	httprouter "Chat/src/router/http"
+	"Chat/src/router/theWebsocket"
 	"Chat/src/service"
 	"Chat/src/theValidator"
 	"Chat/src/utils"
@@ -21,6 +23,8 @@ type Dependencies struct {
 	AuthService    *service.AuthService
 	UserService    *service.UserService
 	ContactService *service.ContactService
+	WSHub          *theWebsocket.Hub
+	WSService      *service.WebSocketService
 }
 
 // SetupRouter initializes Gin engine, middlewares, metrics, HTTP routes, and custom validators.
@@ -36,6 +40,13 @@ func SetupRouter(deps Dependencies) (*gin.Engine, error) {
 
 	// Prometheus metrics endpoint (also whitelisted)
 	r.GET("/metrics", metrics.Handler())
+
+	// WebSocket gateway endpoint (/ws?token=<JWT>)
+	if deps.WSHub != nil && deps.WSService != nil {
+		wsCtl := websocket_controller.NewWSController(deps.WSService)
+		wsHandler := theWebsocket.NewWSHandler(deps.WSHub, wsCtl, deps.JWTManager)
+		r.GET("/ws", wsHandler.ServeWS)
+	}
 
 	// API v1 group protected by global rate limiter + JWT whitelist middleware
 	v1 := r.Group("/api/v1")

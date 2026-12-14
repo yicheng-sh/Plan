@@ -12,10 +12,13 @@ import (
 
 	"Chat/src/config"
 	"Chat/src/dao"
+	"Chat/src/dao/wsdao"
 	"Chat/src/global"
 	"Chat/src/middleware"
 	"Chat/src/model/http_model"
+	"Chat/src/model/webSocket_model"
 	"Chat/src/router"
+	"Chat/src/router/theWebsocket"
 	"Chat/src/service"
 	"Chat/src/utils"
 
@@ -71,7 +74,7 @@ func Start() {
 		)
 		os.Exit(1)
 	}
-	if err := db.AutoMigrate(&http_model.User{}, &http_model.Contact{}); err != nil {
+	if err := db.AutoMigrate(&http_model.User{}, &http_model.Contact{}, &webSocket_model.OfflineMessage{}); err != nil {
 		global.Logger.Errorw("自动迁移数据库表结构失败",
 			"module", "cmd",
 			"op", "auto_migrate",
@@ -121,11 +124,14 @@ func Start() {
 	// 6. Inject DAO / Service / Security managers
 	userDAO := dao.NewGormUserDAO(db)
 	contactDAO := dao.NewGormContactDAO(db)
+	wsDAO := wsdao.NewGormWSDAO(db)
 	jwtManager := utils.NewJWTManager(cfg.JWT.Secret, cfg.JWT.AccessTTLMinutes, cfg.JWT.RefreshTTLHours)
 	rateLimiter := middleware.NewRateLimiter(rdb)
 	authService := service.NewAuthService(userDAO, jwtManager)
 	userService := service.NewUserService(userDAO)
 	contactService := service.NewContactService(contactDAO, userDAO)
+	wsHub := theWebsocket.NewHub(rdb)
+	wsService := service.NewWebSocketService(wsDAO, wsHub)
 
 	// 7. Setup Gin Router
 	engine, err := router.SetupRouter(router.Dependencies{
@@ -135,6 +141,8 @@ func Start() {
 		AuthService:    authService,
 		UserService:    userService,
 		ContactService: contactService,
+		WSHub:          wsHub,
+		WSService:      wsService,
 	})
 	if err != nil {
 		global.Logger.Errorw("初始化路由失败",
@@ -145,8 +153,28 @@ func Start() {
 		os.Exit(1)
 	}
 
-	// 8. Start cron scheduler (Module 3 & 6 will register cleanup jobs here)
+	// 8. Start cron scheduler (Module 3: cleanup offline_messages > 30 days)
 	scheduler := cron.New()
+	if _, err := scheduler.AddFunc("0 3 * * *", func() {
+		defer func() {
+			if r := recover(); r != nil && global.Logger != nil {
+				global.Logger.Errorw("定时清理超期离线密文任务异常",
+					"module", "cmd",
+					"op", "cron_cleanup_offline",
+					"recover", r,
+				)
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_, _ = wsService.CleanupExpiredOfflineMessages(ctx, 30)
+	}); err != nil {
+		global.Logger.Errorw("注册离线密文清理定时任务失败",
+			"module", "cmd",
+			"op", "start_cron",
+			"err", err,
+		)
+	}
 	scheduler.Start()
 	global.Logger.Infow("定时任务调度器已启动",
 		"module", "cmd",
@@ -198,6 +226,8 @@ func Start() {
 
 	cronCtx := scheduler.Stop()
 	<-cronCtx.Done()
+
+	wsHub.CloseAll()
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.Server.ShutdownTimeoutSec)*time.Second)
 	defer cancel()

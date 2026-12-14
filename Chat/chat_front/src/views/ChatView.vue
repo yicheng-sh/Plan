@@ -6,7 +6,7 @@
       @account-command="handleAccountCommand"
     />
 
-    <ChatPlaceholderPane
+    <ChatWindow
       class="shell-main"
       :conversation="activeConversation"
       @back="handleMobileBack"
@@ -18,11 +18,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useStore } from 'vuex';
 import { ElMessage } from 'element-plus';
 import ConversationSidebar from '@/components/ConversationSidebar.vue';
-import ChatPlaceholderPane from '@/components/ChatPlaceholderPane.vue';
+import ChatWindow from '@/components/ChatWindow.vue';
 import AddContactDialog from '@/components/AddContactDialog.vue';
 import AccountDialogs from '@/components/AccountDialogs.vue';
 import { extractApiErrorMessage } from '@/api/http';
@@ -54,10 +54,15 @@ function handleMobileBack(): void {
 onMounted(async () => {
   try {
     await store.dispatch('loadWorkspaceData');
+    store.dispatch('connectWebSocket');
   } catch (err) {
     ElMessage.error(extractApiErrorMessage(err, '加载联系人列表失败'));
     logger.warn('chat_view', 'load_workspace', '初始化加载联系人失败', undefined, err);
   }
+});
+
+onBeforeUnmount(() => {
+  store.dispatch('disconnectWebSocket');
 });
 </script>
 
