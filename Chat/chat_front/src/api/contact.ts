@@ -1,0 +1,34 @@
+import { httpClient } from '@/api/http';
+import type { ApiEnvelope } from '@/types/auth';
+import type {
+  AddContactPayload,
+  ContactItem,
+  ContactStatus,
+  PublicUserSummary
+} from '@/types/contact';
+
+export async function searchUserByExactUsername(username: string): Promise<PublicUserSummary> {
+  const res = await httpClient.get<ApiEnvelope<PublicUserSummary>>('/users/search', {
+    params: { username: username.trim() }
+  });
+  return res.data.data;
+}
+
+export async function fetchContacts(): Promise<ContactItem[]> {
+  const res = await httpClient.get<ApiEnvelope<ContactItem[]>>('/contacts');
+  return res.data.data ?? [];
+}
+
+export async function addContact(payload: AddContactPayload): Promise<ContactItem> {
+  const res = await httpClient.post<ApiEnvelope<ContactItem>>('/contacts', payload);
+  return res.data.data;
+}
+
+export async function updateContactStatus(peerId: number, status: ContactStatus): Promise<ContactItem> {
+  const res = await httpClient.patch<ApiEnvelope<ContactItem>>(`/contacts/${peerId}`, { status });
+  return res.data.data;
+}
+
+export async function deleteContact(peerId: number): Promise<void> {
+  await httpClient.delete<ApiEnvelope<{ deleted: boolean; peer_id: number }>>(`/contacts/${peerId}`);
+}

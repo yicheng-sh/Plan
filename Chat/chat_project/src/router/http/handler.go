@@ -1,0 +1,46 @@
+package http
+
+import (
+	"Chat/src/api/http_controller"
+	"Chat/src/config"
+	"Chat/src/middleware"
+
+	"github.com/gin-gonic/gin"
+)
+
+type Handlers struct {
+	Health  *http_controller.HealthController
+	Auth    *http_controller.AuthController
+	User    *http_controller.UserController
+	Contact *http_controller.ContactController
+}
+
+// RegisterRoutes binds HTTP API routes under /api/v1.
+func RegisterRoutes(v1 *gin.RouterGroup, h Handlers, limiter *middleware.RateLimiter, rlCfg config.RateLimitConfig) {
+	v1.GET("/health", h.Health.Health)
+
+	auth := v1.Group("/auth")
+	{
+		auth.POST("/register", limiter.LimitByIP("register", rlCfg.LoginMaxAttempts, rlCfg.LoginWindowSeconds), h.Auth.Register)
+		auth.POST("/login", limiter.LimitByIP("login", rlCfg.LoginMaxAttempts, rlCfg.LoginWindowSeconds), h.Auth.Login)
+		auth.POST("/refresh", h.Auth.Refresh)
+		auth.POST("/change-password", h.Auth.ChangePassword)
+	}
+
+	users := v1.Group("/users")
+	{
+		users.GET("/me", h.User.GetMe)
+		users.PATCH("/me", h.User.UpdateMe)
+		users.GET("/search", h.User.SearchByUsername)
+	}
+
+	if h.Contact != nil {
+		contacts := v1.Group("/contacts")
+		{
+			contacts.GET("", h.Contact.List)
+			contacts.POST("", h.Contact.Add)
+			contacts.PATCH("/:peer_id", h.Contact.UpdateStatus)
+			contacts.DELETE("/:peer_id", h.Contact.Delete)
+		}
+	}
+}

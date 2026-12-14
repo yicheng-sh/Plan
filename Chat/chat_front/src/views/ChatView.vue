@@ -1,0 +1,89 @@
+<template>
+  <div class="chat-shell" :class="{ 'mobile-chat-open': activeConversation !== null }">
+    <ConversationSidebar
+      class="shell-sidebar"
+      @open-add-contact="addDialogVisible = true"
+      @account-command="handleAccountCommand"
+    />
+
+    <ChatPlaceholderPane
+      class="shell-main"
+      :conversation="activeConversation"
+      @back="handleMobileBack"
+    />
+
+    <AddContactDialog v-model="addDialogVisible" />
+    <AccountDialogs ref="accountDialogsRef" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import { useStore } from 'vuex';
+import { ElMessage } from 'element-plus';
+import ConversationSidebar from '@/components/ConversationSidebar.vue';
+import ChatPlaceholderPane from '@/components/ChatPlaceholderPane.vue';
+import AddContactDialog from '@/components/AddContactDialog.vue';
+import AccountDialogs from '@/components/AccountDialogs.vue';
+import { extractApiErrorMessage } from '@/api/http';
+import type { LocalConversation } from '@/types/contact';
+import { logger } from '@/utils/logger';
+
+const store = useStore();
+const addDialogVisible = ref(false);
+const accountDialogsRef = ref<InstanceType<typeof AccountDialogs>>();
+
+const activeConversation = computed(
+  () => store.getters.activeConversation as LocalConversation | null
+);
+
+function handleAccountCommand(command: string): void {
+  if (command === 'profile') {
+    accountDialogsRef.value?.openProfile();
+  } else if (command === 'password') {
+    accountDialogsRef.value?.openPassword();
+  } else if (command === 'logout') {
+    accountDialogsRef.value?.openLogout();
+  }
+}
+
+function handleMobileBack(): void {
+  void store.dispatch('selectConversation', null);
+}
+
+onMounted(async () => {
+  try {
+    await store.dispatch('loadWorkspaceData');
+  } catch (err) {
+    ElMessage.error(extractApiErrorMessage(err, '加载联系人列表失败'));
+    logger.warn('chat_view', 'load_workspace', '初始化加载联系人失败', undefined, err);
+  }
+});
+</script>
+
+<style scoped lang="less">
+.chat-shell {
+  width: 100%;
+  height: 100vh;
+  display: flex;
+  overflow: hidden;
+}
+
+@media (max-width: 767px) {
+  .chat-shell {
+    .shell-main {
+      display: none;
+    }
+
+    &.mobile-chat-open {
+      .shell-sidebar {
+        display: none;
+      }
+
+      .shell-main {
+        display: flex;
+      }
+    }
+  }
+}
+</style>
