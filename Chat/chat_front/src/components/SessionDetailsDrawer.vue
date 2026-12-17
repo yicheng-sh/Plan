@@ -1,20 +1,27 @@
 <template>
   <el-drawer
     :model-value="modelValue"
-    :title="t('safety.title')"
+    :title="isSavedMessages ? t('safety.tabMedia') : t('safety.title')"
     size="380px"
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div v-if="conversation" class="drawer-content">
       <div class="peer-card">
-        <div class="peer-avatar">{{ peerInitial }}</div>
+        <div class="peer-avatar" :class="{ 'saved-avatar': isSavedMessages }">
+          <ChatIcon v-if="isSavedMessages" name="bookmark" :size="18" />
+          <template v-else>{{ peerInitial }}</template>
+        </div>
         <div>
-          <div class="peer-name">{{ conversation.peerNickname || conversation.peerUsername }}</div>
-          <div class="peer-handle">@{{ conversation.peerUsername }}</div>
+          <div class="peer-name">
+            {{ isSavedMessages ? t('savedMessages.title') : (conversation.peerNickname || conversation.peerUsername) }}
+          </div>
+          <div class="peer-handle">
+            {{ isSavedMessages ? t('savedMessages.subtitle') : `@${conversation.peerUsername}` }}
+          </div>
         </div>
       </div>
 
-      <div class="drawer-tabs">
+      <div v-if="!isSavedMessages" class="drawer-tabs">
         <button
           type="button"
           class="drawer-tab-btn"
@@ -232,6 +239,7 @@ import { logger } from '@/utils/logger';
 const props = defineProps<{
   modelValue: boolean;
   conversation: LocalConversation | null;
+  isSavedMessages?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -431,12 +439,17 @@ async function copyDigits(): Promise<void> {
 }
 
 watch(
-  () => [props.modelValue, props.conversation?.peerId],
+  () => [props.modelValue, props.conversation?.peerId, props.isSavedMessages],
   () => {
     if (props.modelValue) {
-      void loadSafetyNumber();
-      if (activeTab.value === 'media') {
+      if (props.isSavedMessages) {
+        activeTab.value = 'media';
         void loadSharedMedia();
+      } else {
+        void loadSafetyNumber();
+        if (activeTab.value === 'media') {
+          void loadSharedMedia();
+        }
       }
     }
   }

@@ -35,7 +35,7 @@ import {
   revokeMediaObjectUrl
 } from '@/utils/mediaUrlRegistry';
 import { chatWSClient, createClientMsgId } from '@/ws/wsClient';
-import { formatBurnDuration } from '@/composables/useBurnTimer';
+import { computeLocalBurnAt, formatBurnDuration } from '@/composables/useBurnTimer';
 import { i18n } from '@/i18n/index';
 import { triggerIncomingPrivacyAlert } from '@/utils/notification';
 import {
@@ -83,6 +83,7 @@ export interface RootState {
   wsState: WSConnectionState;
   messagesByPeer: Record<number, LocalMessage[]>;
   hasMoreHistoryByPeer: Record<number, boolean>;
+  firstUnreadMsgIdByPeer: Record<number, string | null>;
   typingByPeer: Record<number, boolean>;
   presenceByPeer: Record<number, PeerPresence>;
 }
@@ -120,7 +121,9 @@ function localizedBurnDuration(seconds: number): string {
 
 function buildPreview(payload: MessagePlaintext): string {
   if (payload.type === 'image') {
-    return payload.view_once ? tr('system.previewViewOnceImage') : tr('system.previewImage');
+    const base = payload.view_once ? tr('system.previewViewOnceImage') : tr('system.previewImage');
+    const cap = payload.text.replace(/\s+/g, ' ').trim().slice(0, 48);
+    return cap ? `${base} ${cap}` : base;
   }
   if (payload.type === 'audio') {
     const dur = formatAudioDuration(payload.media?.duration_sec ?? 0);
@@ -146,6 +149,7 @@ export const store = createStore<RootState>({
       wsState: 'disconnected',
       messagesByPeer: {},
       hasMoreHistoryByPeer: {},
+      firstUnreadMsgIdByPeer: {},
       typingByPeer: {},
       presenceByPeer: {}
     };
@@ -168,6 +172,13 @@ export const store = createStore<RootState>({
     activeHasMoreHistory(state): boolean {
       if (state.activePeerId === null) return false;
       return Boolean(state.hasMoreHistoryByPeer[state.activePeerId]);
+    },
+    activeFirstUnreadMsgId(state): string | null {
+      if (state.activePeerId === null) return null;
+      return state.firstUnreadMsgIdByPeer[state.activePeerId] ?? null;
+    },
+    isActiveSavedMessages(state): boolean {
+      return state.user !== null && state.activePeerId === state.user.id;
     },
     isPeerBlocked:
       (state) =>
@@ -212,6 +223,7 @@ export const store = createStore<RootState>({
       state.jumpToMessageId = null;
       state.messagesByPeer = {};
       state.hasMoreHistoryByPeer = {};
+      state.firstUnreadMsgIdByPeer = {};
       state.typingByPeer = {};
       state.presenceByPeer = {};
       state.wsState = 'disconnected';
@@ -247,9 +259,16 @@ export const store = createStore<RootState>({
         [payload.peerId]: payload.hasMore
       };
     },
+    SET_FIRST_UNREAD_MSG_ID(state, payload: { peerId: number; msgId: string | null }) {
+      state.firstUnreadMsgIdByPeer = {
+        ...state.firstUnreadMsgIdByPeer,
+        [payload.peerId]: payload.msgId
+      };
+    },
     CLEAR_ALL_MESSAGES(state) {
       state.messagesByPeer = {};
       state.hasMoreHistoryByPeer = {};
+      state.firstUnreadMsgIdByPeer = {};
     },
     SET_PEER_TYPING(state, payload: { peerId: number; isTyping: boolean }) {
       state.typingByPeer = {
@@ -548,7 +567,49 @@ export const store = createStore<RootState>({
       commit('SET_CONVERSATIONS', sorted);
       await dispatch('selectConversation', contact.peer_id);
     },
+    async openSavedMessages({ commit, dispatch, state }): Promise<void> {
+      const me = state.user;
+      if (!me) return;
+      const dao = getConversationDAO(me.id);
+      const existing = await dao.getByPeerId(me.id);
+      if (!existing) {
+        await dao.upsertFromContact(
+          {
+            peer_id: me.id,
+            username: me.username,
+            nickname: me.nickname || me.username,
+            avatar_url: me.avatar_url || '',
+            bio: '',
+            status: CONTACT_STATUS_NORMAL,
+            created_at: new Date().toISOString()
+          },
+          true
+        );
+      }
+      commit('SET_CONVERSATIONS', await dao.listSorted());
+      await dispatch('selectConversation', me.id);
+    },
+    async reloadAfterHistoryImport({ commit, dispatch, state }): Promise<void> {
+      const me = state.user;
+      if (!me) return;
+      const dao = getConversationDAO(me.id);
+      commit('SET_CONVERSATIONS', await dao.listSorted());
+      if (state.activePeerId !== null) {
+        await dispatch('loadMessages', state.activePeerId);
+      }
+    },
     async selectConversation({ commit, dispatch, state }, peerId: number | null): Promise<void> {
+      const prevPeerId = state.activePeerId;
+      if (prevPeerId !== null && prevPeerId !== peerId) {
+        commit('SET_FIRST_UNREAD_MSG_ID', { peerId: prevPeerId, msgId: null });
+      }
+      const me = state.user;
+      const isSaved = me !== null && peerId === me.id;
+      const prevUnreadCount =
+        peerId !== null && !isSaved
+          ? (state.conversations.find((c) => c.peerId === peerId)?.unreadCount ?? 0)
+          : 0;
+
       commit('SET_ACTIVE_PEER_ID', peerId);
       if (peerId !== null) {
         const dao = getConversationDAO(state.user?.id);
@@ -556,8 +617,26 @@ export const store = createStore<RootState>({
         const sorted = await dao.listSorted();
         commit('SET_CONVERSATIONS', sorted);
         await dispatch('loadMessages', peerId);
-        chatWSClient.queryPresence(peerId);
-        await dispatch('sendReadReceiptForPeer', peerId);
+
+        if (prevUnreadCount > 0 && !isSaved) {
+          const loaded = state.messagesByPeer[peerId] ?? [];
+          const incoming = loaded.filter(
+            (m) => m.direction === 'in' && m.contentType !== 'system' && m.status !== 'revoked'
+          );
+          const firstIdx = Math.max(0, incoming.length - prevUnreadCount);
+          const firstUnread = incoming[firstIdx];
+          commit('SET_FIRST_UNREAD_MSG_ID', {
+            peerId,
+            msgId: firstUnread ? firstUnread.id : null
+          });
+        } else {
+          commit('SET_FIRST_UNREAD_MSG_ID', { peerId, msgId: null });
+        }
+
+        if (!isSaved) {
+          chatWSClient.queryPresence(peerId);
+          await dispatch('sendReadReceiptForPeer', peerId);
+        }
       }
     },
     async jumpToSearchResult(
@@ -589,6 +668,10 @@ export const store = createStore<RootState>({
       const page = await msgDAO.listByPeerLatest(message.peerId, currentLen);
       commit('SET_PEER_MESSAGES', { peerId: message.peerId, messages: page.messages });
       commit('SET_PEER_HAS_MORE_HISTORY', { peerId: message.peerId, hasMore: page.hasMore });
+
+      if (message.peerId === me.id) {
+        return updated;
+      }
 
       const controlPayload: MessagePlaintext = {
         v: 1,
@@ -721,6 +804,7 @@ export const store = createStore<RootState>({
             await dispatch('sendMediaMessage', {
               peerId: payload.targetPeerId,
               file: rewrappedFile,
+              caption: msg.plaintextPayload.text || '',
               viewOnce: false,
               compressImage: false
             });
@@ -783,6 +867,14 @@ export const store = createStore<RootState>({
           incrementUnread: false
         });
         commit('SET_CONVERSATIONS', await convDAO.listSorted());
+      }
+
+      if (message.peerId === me.id) {
+        logger.info('chat', 'edit_message', '已编辑本地收藏夹文本消息', {
+          peer_id: message.peerId,
+          target_msg_id: message.id
+        });
+        return updated;
       }
 
       const editControlPayload: MessagePlaintext = {
@@ -864,6 +956,7 @@ export const store = createStore<RootState>({
         }
       };
 
+      const isSavedMessages = payload.peerId === me.id;
       const localMsg: LocalMessage = {
         id: clientMsgId,
         serverMsgId: '',
@@ -872,10 +965,10 @@ export const store = createStore<RootState>({
         direction: 'out',
         contentType: 'audio',
         plaintextPayload: plaintext,
-        status: 'sending',
+        status: isSavedMessages ? 'sent' : 'sending',
         replyToId: payload.replyToId ?? null,
         burnTtlSeconds: burnTtl,
-        burnAt: null,
+        burnAt: isSavedMessages && burnTtl > 0 ? computeLocalBurnAt(burnTtl, now) : null,
         isViewOnce: false,
         viewOnceConsumed: false,
         createdAt: now
@@ -888,13 +981,27 @@ export const store = createStore<RootState>({
       const contact = state.contacts.find((c) => c.peer_id === payload.peerId);
       await convDAO.touchWithMessage({
         peerId: payload.peerId,
-        peerUsername: contact?.username,
-        peerNickname: contact?.nickname,
-        peerAvatar: contact?.avatar_url,
+        peerUsername: isSavedMessages ? me.username : contact?.username,
+        peerNickname: isSavedMessages ? me.nickname || me.username : contact?.nickname,
+        peerAvatar: isSavedMessages ? me.avatar_url : contact?.avatar_url,
         preview: buildPreview(plaintext),
         timestamp: now,
         incrementUnread: false
       });
+
+      if (isSavedMessages) {
+        triggerMediaShimmer(clientMsgId);
+        commit('SET_PEER_MESSAGES', {
+          peerId: payload.peerId,
+          messages: await msgDAO.listByPeer(payload.peerId)
+        });
+        commit('SET_CONVERSATIONS', await convDAO.listSorted());
+        logger.info('media', 'send_voice_saved', '收藏夹加密语音条已上传并存入本地', {
+          object_key: presign.object_key,
+          duration_sec: plaintext.media?.duration_sec
+        });
+        return localMsg;
+      }
 
       commit('SET_PEER_MESSAGES', {
         peerId: payload.peerId,
@@ -967,6 +1074,7 @@ export const store = createStore<RootState>({
         view_once: false
       };
 
+      const isSavedMessages = payload.peerId === me.id;
       const localMsg: LocalMessage = {
         id: clientMsgId,
         serverMsgId: '',
@@ -975,10 +1083,10 @@ export const store = createStore<RootState>({
         direction: 'out',
         contentType: 'text',
         plaintextPayload: plaintext,
-        status: 'sending',
+        status: isSavedMessages ? 'sent' : 'sending',
         replyToId: payload.replyToId ?? null,
         burnTtlSeconds: burnTtl,
-        burnAt: null,
+        burnAt: isSavedMessages && burnTtl > 0 ? computeLocalBurnAt(burnTtl, now) : null,
         isViewOnce: false,
         viewOnceConsumed: false,
         createdAt: now
@@ -991,13 +1099,22 @@ export const store = createStore<RootState>({
       const contact = state.contacts.find((c) => c.peer_id === payload.peerId);
       await convDAO.touchWithMessage({
         peerId: payload.peerId,
-        peerUsername: contact?.username,
-        peerNickname: contact?.nickname,
-        peerAvatar: contact?.avatar_url,
+        peerUsername: isSavedMessages ? me.username : contact?.username,
+        peerNickname: isSavedMessages ? me.nickname || me.username : contact?.nickname,
+        peerAvatar: isSavedMessages ? me.avatar_url : contact?.avatar_url,
         preview: buildPreview(plaintext),
         timestamp: now,
         incrementUnread: false
       });
+
+      if (isSavedMessages) {
+        commit('SET_PEER_MESSAGES', {
+          peerId: payload.peerId,
+          messages: await msgDAO.listByPeer(payload.peerId)
+        });
+        commit('SET_CONVERSATIONS', await convDAO.listSorted());
+        return localMsg;
+      }
 
       markMessageAnimating(clientMsgId, 'encrypt-out');
       commit('SET_PEER_MESSAGES', {
@@ -1044,6 +1161,7 @@ export const store = createStore<RootState>({
       payload: {
         peerId: number;
         file: File;
+        caption?: string;
         viewOnce?: boolean;
         compressImage?: boolean;
         replyToId?: string | null;
@@ -1066,13 +1184,14 @@ export const store = createStore<RootState>({
       const isViewOnce = isImg && Boolean(payload.viewOnce);
       const activeConv = state.conversations.find((c) => c.peerId === payload.peerId);
       const burnTtl = isViewOnce ? 0 : (activeConv?.burnTtlSeconds ?? 0);
+      const cleanCaption = isImg && payload.caption ? payload.caption.trim().slice(0, 1000) : '';
 
       const clientMsgId = createClientMsgId();
       const now = Date.now();
       const plaintext: MessagePlaintext = {
         v: 1,
         type: isImg ? 'image' : 'file',
-        text: '',
+        text: cleanCaption,
         reply_to: payload.replyToId ?? null,
         burn_ttl: burnTtl,
         view_once: isViewOnce,
@@ -1087,6 +1206,7 @@ export const store = createStore<RootState>({
         }
       };
 
+      const isSavedMessages = payload.peerId === me.id;
       const localMsg: LocalMessage = {
         id: clientMsgId,
         serverMsgId: '',
@@ -1095,10 +1215,10 @@ export const store = createStore<RootState>({
         direction: 'out',
         contentType: isImg ? 'image' : 'file',
         plaintextPayload: plaintext,
-        status: 'sending',
+        status: isSavedMessages ? 'sent' : 'sending',
         replyToId: payload.replyToId ?? null,
         burnTtlSeconds: burnTtl,
-        burnAt: null,
+        burnAt: isSavedMessages && burnTtl > 0 ? computeLocalBurnAt(burnTtl, now) : null,
         isViewOnce,
         viewOnceConsumed: false,
         createdAt: now
@@ -1111,13 +1231,27 @@ export const store = createStore<RootState>({
       const contact = state.contacts.find((c) => c.peer_id === payload.peerId);
       await convDAO.touchWithMessage({
         peerId: payload.peerId,
-        peerUsername: contact?.username,
-        peerNickname: contact?.nickname,
-        peerAvatar: contact?.avatar_url,
+        peerUsername: isSavedMessages ? me.username : contact?.username,
+        peerNickname: isSavedMessages ? me.nickname || me.username : contact?.nickname,
+        peerAvatar: isSavedMessages ? me.avatar_url : contact?.avatar_url,
         preview: buildPreview(plaintext),
         timestamp: now,
         incrementUnread: false
       });
+
+      if (isSavedMessages) {
+        triggerMediaShimmer(clientMsgId);
+        commit('SET_PEER_MESSAGES', {
+          peerId: payload.peerId,
+          messages: await msgDAO.listByPeer(payload.peerId)
+        });
+        commit('SET_CONVERSATIONS', await convDAO.listSorted());
+        logger.info('media', 'send_media_saved', '收藏夹加密媒体已上传并存入本地', {
+          object_key: presign.object_key,
+          size_bytes: prepared.size
+        });
+        return localMsg;
+      }
 
       commit('SET_PEER_MESSAGES', {
         peerId: payload.peerId,
@@ -1473,7 +1607,7 @@ export const store = createStore<RootState>({
     },
     async sendReadReceiptForPeer({ commit, state }, peerId: number): Promise<void> {
       const me = state.user;
-      if (!me) return;
+      if (!me || peerId === me.id) return;
 
       const localNow = Date.now();
       const msgDAO = getMessageDAO(me.id);
@@ -1554,6 +1688,10 @@ export const store = createStore<RootState>({
           : tr('system.burnDisabledSelf');
       await dispatch('insertSystemWarning', { peerId: payload.peerId, text: sysText });
 
+      if (payload.peerId === me.id) {
+        return;
+      }
+
       const controlPayload: MessagePlaintext = {
         v: 1,
         type: 'burn_timer_update',
@@ -1618,10 +1756,12 @@ export const store = createStore<RootState>({
       const me = state.user;
       if (!me || message.direction !== 'out') return;
 
-      chatWSClient.sendRevoke({
-        peer_id: message.peerId,
-        target_client_msg_id: message.id
-      });
+      if (message.peerId !== me.id) {
+        chatWSClient.sendRevoke({
+          peer_id: message.peerId,
+          target_client_msg_id: message.id
+        });
+      }
 
       const msgDAO = getMessageDAO(me.id);
       const convDAO = getConversationDAO(me.id);
@@ -1703,7 +1843,8 @@ export const store = createStore<RootState>({
         typingClearTimers.set(payload.peer_id, timer);
       }
     },
-    sendTypingSignal(_ctx, payload: { peerId: number; isTyping: boolean }): void {
+    sendTypingSignal({ state }, payload: { peerId: number; isTyping: boolean }): void {
+      if (state.user && payload.peerId === state.user.id) return;
       chatWSClient.sendTyping({
         peer_id: payload.peerId,
         is_typing: payload.isTyping

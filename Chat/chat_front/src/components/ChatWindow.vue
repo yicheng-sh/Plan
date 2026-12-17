@@ -12,7 +12,7 @@
     <div v-if="!conversation" class="pane-empty">
       <div class="empty-card">
         <div class="empty-icon">
-          <ChatIcon name="shield" :size="28" :stroke-width="1.6" />
+          <ChatIcon name="shield-e2ee" :size="30" :stroke-width="1.7" />
         </div>
         <h2>{{ t('common.appName') }}</h2>
         <p>{{ t('chat.emptyHint') }}</p>
@@ -28,6 +28,7 @@
         :is-peer-typing="isPeerTyping"
         :is-peer-online="isPeerOnline"
         :blocked="blocked"
+        :is-saved-messages="isSavedMessages"
         :in-chat-search-open="actions.inChatSearchOpen.value"
         :in-chat-search-query="actions.inChatSearchQuery.value"
         :in-chat-match-count="actions.inChatMatches.value.length"
@@ -48,7 +49,7 @@
       </Transition>
 
       <el-alert
-        v-if="blocked"
+        v-if="blocked && !isSavedMessages"
         :title="t('chat.blockedBanner')"
         type="error"
         :closable="false"
@@ -67,6 +68,8 @@
         :highlighted-msg-id="actions.highlightedMsgId.value"
         :selection-mode="actions.selectionMode.value"
         :selected-ids="actions.selectedIds.value"
+        :is-saved-messages="isSavedMessages"
+        :first-unread-msg-id="firstUnreadMsgId"
         @load-older="actions.handleLoadOlder"
         @jump-to-message="actions.handleJumpToMessage"
         @open-lightbox="actions.handleOpenLightbox"
@@ -92,6 +95,7 @@
         :editing-target="actions.editingTarget.value"
         :pending-file="actions.pendingFile.value"
         :is-pending-image="actions.isPendingImage.value"
+        :pending-caption="actions.pendingCaption.value"
         :pending-view-once="actions.pendingViewOnce.value"
         :pending-compress="actions.pendingCompress.value"
         :uploading-media="actions.uploadingMedia.value"
@@ -103,6 +107,7 @@
         :selected-count="actions.selectedIds.value.size"
         :batch-busy="actions.forwardingBusy.value"
         @update:draft-text="actions.draftText.value = $event"
+        @update:pending-caption="actions.pendingCaption.value = $event"
         @update:pending-view-once="actions.pendingViewOnce.value = $event"
         @update:pending-compress="actions.pendingCompress.value = $event"
         @draft-input="actions.handleDraftInput"
@@ -126,6 +131,7 @@
       <SessionDetailsDrawer
         v-model="actions.safetyDrawerVisible.value"
         :conversation="conversation"
+        :is-saved-messages="isSavedMessages"
         @locate-message="actions.handleJumpToMessage"
         @open-lightbox="actions.handleOpenLightbox"
       />
@@ -175,9 +181,11 @@ const listRef = ref<InstanceType<typeof MessageList> | null>(null);
 const composerRef = ref<InstanceType<typeof MessageComposer> | null>(null);
 
 const currentUserId = computed(() => (store.getters.currentUser as UserProfile | null)?.id ?? 0);
+const isSavedMessages = computed(() => Boolean(props.conversation && currentUserId.value > 0 && props.conversation.peerId === currentUserId.value));
 const wsState = computed(() => store.state.wsState as WSConnectionState);
 const messages = computed(() => store.getters.activeMessages as LocalMessage[]);
 const hasMoreHistory = computed(() => store.getters.activeHasMoreHistory as boolean);
+const firstUnreadMsgId = computed(() => store.getters.activeFirstUnreadMsgId as string | null);
 const pendingJumpMsgId = computed(() => store.state.jumpToMessageId as string | null);
 
 const peerInitial = computed(() =>

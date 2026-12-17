@@ -265,7 +265,9 @@ export default {
     decryptViewOnceFailed: '单次查看图片解密失败',
     decryptFileFailed: '下载或解密文件失败',
     decryptAudioFailed: '下载或解密语音条失败',
-    voiceLabel: '加密语音'
+    voiceLabel: '加密语音',
+    captionPlaceholder: '添加图片配文（可选，随图端对端加密，回车发送）',
+    speedTip: '切换播放倍速'
   },
   safety: {
     title: '会话加密与安全码核验',
@@ -431,7 +433,36 @@ export default {
     secPrekeyLoading: '检测中...',
     secPrekeyUnavailable: '暂无法获取',
     secServerLabel: '服务端零知识',
-    secServerDesc: '仅转发密文，收到即物理销毁'
+    secServerDesc: '仅转发密文，收到即物理销毁',
+    historyBackupTitle: '加密聊天记录备份',
+    historyExportBtn: '导出加密聊天记录',
+    historyImportBtn: '导入聊天记录',
+    historyExportPromptTitle: '设置聊天记录备份口令',
+    historyExportPromptMsg: '使用 PBKDF2-SHA256 + AES-256-GCM 本地加密导出（至少 8 位，不包含私钥）：',
+    historyImportPromptTitle: '输入聊天记录解密口令',
+    historyImportPromptMsg: '请输入导出该聊天记录备份文件时设置的口令：',
+    historyPassphrasePlaceholder: '至少 8 位备份口令',
+    historyExportSuccess: '已加密导出 {messages} 条消息（{conversations} 个会话）',
+    historyExportFailed: '导出聊天记录备份失败',
+    historyImportSuccess: '已恢复 {restored} 条消息，跳过 {skipped} 条重复或已过期记录',
+    historyImportFailed: '导入聊天记录失败，请检查文件与口令'
+  },
+  savedMessages: {
+    title: '收藏夹',
+    subtitle: '仅存于本机 · 个人加密备忘',
+    contractTitle: '个人加密收藏夹',
+    contractDesc: '文本永久存于本机，加密媒体云端密文留存 7 天。所有文本与编辑绝不经过服务器。',
+    emptyHint: '随时记下灵感、代码片段或重要文件，仅在当前设备可见'
+  },
+  stageB: {
+    unreadDivider: '以下是新消息',
+    scrollToBottom: '回到底部',
+    codeCopy: '复制',
+    codeCopied: '已复制 ✓',
+    codePlain: 'CODE',
+    externalLinkTitle: '即将打开外部链接',
+    externalLinkConfirm: '目标域名：{host}\n完整地址：{url}\n\n为保护隐私，本应用不向服务端请求链接预览。确认在新标签页打开？',
+    externalLinkOpen: '继续打开'
   },
   notification: {
     title: 'CipherChat',

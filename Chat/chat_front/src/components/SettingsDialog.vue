@@ -123,6 +123,38 @@
         }}
       </p>
       <p class="storage-note">{{ t('settings.storageNote') }}</p>
+
+      <input
+        ref="historyFileInputRef"
+        type="file"
+        accept=".json,application/json"
+        class="hidden-file-input"
+        @change="handleHistoryFilePicked"
+      >
+
+      <div class="history-backup-actions">
+        <el-button
+          size="small"
+          type="primary"
+          plain
+          data-testid="export-history-btn"
+          :loading="historyExporting"
+          @click="handleExportHistory"
+        >
+          <ChatIcon name="download" :size="14" />
+          <span class="btn-gap">{{ t('settings.historyExportBtn') }}</span>
+        </el-button>
+        <el-button
+          size="small"
+          data-testid="import-history-btn"
+          :loading="historyImporting"
+          @click="historyFileInputRef?.click()"
+        >
+          <ChatIcon name="upload" :size="14" />
+          <span class="btn-gap">{{ t('settings.historyImportBtn') }}</span>
+        </el-button>
+      </div>
+
       <el-button type="danger" plain :loading="clearing" @click="handleClearAll">
         {{ t('settings.clearAllBtn') }}
       </el-button>
@@ -139,6 +171,13 @@ import ChatIcon from '@/components/ChatIcon.vue';
 import { useTheme, type ThemeMode } from '@/composables/useTheme';
 import { setAppLocale, type AppLocale } from '@/i18n/index';
 import { fetchPreKeyCount } from '@/api/keys';
+import { getChatLocalDB } from '@/db/index';
+import {
+  exportEncryptedHistoryBackup,
+  formatHistoryBackupFilename,
+  importEncryptedHistoryBackup,
+  type EncryptedHistoryBackupFile
+} from '@/crypto/historyBackup';
 import {
   clearLocalMessagesAndMediaCache,
   inspectLocalStorageUsage,
@@ -174,6 +213,9 @@ const { themeMode, setThemeMode } = useTheme();
 const currentUser = computed(() => store.getters.currentUser as UserProfile | null);
 const currentLocale = computed(() => locale.value as AppLocale);
 const clearing = ref(false);
+const historyExporting = ref(false);
+const historyImporting = ref(false);
+const historyFileInputRef = ref<HTMLInputElement | null>(null);
 
 const notifySettings = reactive<NotificationSettings>(loadNotificationSettings());
 const cryptoMotionEnabled = ref<boolean>(loadCryptoMotionEnabled());
@@ -273,6 +315,120 @@ async function handleToggleDesktopNotify(val: string | number | boolean): Promis
 function handleToggleSoundNotify(val: string | number | boolean): void {
   notifySettings.soundEnabled = Boolean(val);
   saveNotificationSettings(notifySettings);
+}
+
+async function handleExportHistory(): Promise<void> {
+  const me = currentUser.value;
+  if (!me || historyExporting.value) return;
+
+  let passphrase = '';
+  try {
+    const promptRes = await ElMessageBox.prompt(
+      t('settings.historyExportPromptMsg'),
+      t('settings.historyExportPromptTitle'),
+      {
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel'),
+        inputType: 'password',
+        inputPlaceholder: t('settings.historyPassphrasePlaceholder'),
+        inputValidator: (val: string) =>
+          val && val.length >= 8 ? true : t('backup.passphraseMinWarn')
+      }
+    );
+    passphrase = promptRes.value;
+  } catch {
+    return;
+  }
+
+  historyExporting.value = true;
+  try {
+    const db = getChatLocalDB(me.id);
+    const result = await exportEncryptedHistoryBackup(db, me.id, passphrase);
+    const blob = new Blob([JSON.stringify(result.backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = formatHistoryBackupFilename();
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    ElMessage.success(
+      t('settings.historyExportSuccess', {
+        messages: result.exportedMessages,
+        conversations: result.exportedConversations
+      })
+    );
+    logger.info('settings', 'export_history', '已加密导出本地聊天记录备份', {
+      user_id: me.id,
+      exported_messages: result.exportedMessages,
+      excluded_messages: result.excludedMessages
+    });
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : t('settings.historyExportFailed'));
+    logger.warn('settings', 'export_history', '导出加密聊天记录失败', { user_id: me.id }, err);
+  } finally {
+    historyExporting.value = false;
+  }
+}
+
+async function handleHistoryFilePicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  const me = currentUser.value;
+  if (!file || !me) return;
+
+  let rawText = '';
+  try {
+    rawText = await file.text();
+  } catch {
+    ElMessage.error(t('settings.historyImportFailed'));
+    return;
+  }
+
+  let passphrase = '';
+  try {
+    const promptRes = await ElMessageBox.prompt(
+      t('settings.historyImportPromptMsg'),
+      t('settings.historyImportPromptTitle'),
+      {
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel'),
+        inputType: 'password',
+        inputPlaceholder: t('settings.historyPassphrasePlaceholder')
+      }
+    );
+    passphrase = promptRes.value;
+  } catch {
+    return;
+  }
+
+  historyImporting.value = true;
+  try {
+    const parsed = JSON.parse(rawText) as EncryptedHistoryBackupFile;
+    const db = getChatLocalDB(me.id);
+    const res = await importEncryptedHistoryBackup(db, me.id, parsed, passphrase);
+    await store.dispatch('reloadAfterHistoryImport');
+    await refreshStorage();
+    ElMessage.success(
+      t('settings.historyImportSuccess', {
+        restored: res.restoredMessages,
+        skipped: res.skippedMessages
+      })
+    );
+    logger.info('settings', 'import_history', '已导入并合并加密聊天记录备份', {
+      user_id: me.id,
+      restored_messages: res.restoredMessages,
+      skipped_messages: res.skippedMessages
+    });
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : t('settings.historyImportFailed'));
+    logger.warn('settings', 'import_history', '导入加密聊天记录失败', { user_id: me.id }, err);
+  } finally {
+    historyImporting.value = false;
+  }
 }
 
 async function handleClearAll(): Promise<void> {
@@ -450,5 +606,20 @@ async function handleClearAll(): Promise<void> {
   font-size: 12px;
   line-height: 1.5;
   color: @text-secondary;
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.history-backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.btn-gap {
+  margin-left: 5px;
 }
 </style>

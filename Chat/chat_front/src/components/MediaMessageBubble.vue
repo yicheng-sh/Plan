@@ -36,12 +36,33 @@
         </button>
 
         <div class="voice-body">
-          <div class="voice-track" @click="handleSeekAudio">
-            <div class="voice-progress" :style="{ width: `${audioProgressPct}%` }" />
+          <div
+            class="voice-waveform"
+            role="slider"
+            :aria-valuenow="Math.round(audioProgressPct)"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            @click="handleSeekAudio"
+          >
+            <span
+              v-for="(barPct, idx) in waveformBars"
+              :key="idx"
+              class="wave-bar"
+              :class="{ played: isBarPlayed(idx) }"
+              :style="{ height: `${barPct}%` }"
+            />
           </div>
           <div class="voice-meta">
-            <span>{{ loading ? t('media.decrypting', { pct: progress }) : voiceTimeText }}</span>
-            <span>{{ formatFileSize(media.size) }}</span>
+            <span class="voice-time">{{ loading ? t('media.decrypting', { pct: progress }) : voiceTimeText }}</span>
+            <button
+              type="button"
+              class="voice-speed-btn"
+              data-testid="voice-speed-btn"
+              :title="t('media.speedTip')"
+              @click.stop="cyclePlaybackRate"
+            >
+              {{ playbackRate }}x
+            </button>
           </div>
         </div>
       </div>
@@ -61,6 +82,9 @@
         </button>
         <el-progress v-if="loading" :percentage="progress" :stroke-width="4" :show-text="false" />
         <p v-if="errorMsg" class="media-error">{{ errorMsg }}</p>
+      </div>
+      <div v-if="imageCaption" class="img-user-caption" data-testid="image-caption-text">
+        <FormattedMessageText :text="imageCaption" />
       </div>
     </template>
 
@@ -88,6 +112,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ChatIcon from '@/components/ChatIcon.vue';
+import FormattedMessageText from '@/components/chat/FormattedMessageText.vue';
 import {
   downloadEncryptedBlob,
   requestPresignDownload
@@ -125,10 +150,49 @@ const progress = ref(0);
 const errorMsg = ref('');
 
 // Voice note player state
+const PLAYBACK_RATES = [1, 1.5, 2] as const;
+const WAVEFORM_BAR_COUNT = 18;
 const audioPlaying = ref(false);
 const audioCurrentSec = ref(0);
 const audioDurationSec = ref<number>(props.message.plaintextPayload.media?.duration_sec ?? 0);
+const playbackRate = ref<(typeof PLAYBACK_RATES)[number]>(1);
 let audioEl: HTMLAudioElement | null = null;
+
+const imageCaption = computed(() => (props.message.plaintextPayload.text || '').trim());
+
+const waveformBars = computed<number[]>(() => {
+  const seed = props.message.id || 'voice';
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const bars: number[] = [];
+  for (let i = 0; i < WAVEFORM_BAR_COUNT; i += 1) {
+    hash ^= hash << 13;
+    hash ^= hash >>> 17;
+    hash ^= hash << 5;
+    const norm = (Math.abs(hash) % 100) / 100;
+    // Slight bell-curve envelope for organic voice waveform silhouette
+    const envelope = 0.65 + 0.35 * Math.sin(((i + 0.5) / WAVEFORM_BAR_COUNT) * Math.PI);
+    bars.push(Math.round(28 + norm * 72 * envelope));
+  }
+  return bars;
+});
+
+function isBarPlayed(idx: number): boolean {
+  if (audioProgressPct.value <= 0) return false;
+  return ((idx + 0.5) / WAVEFORM_BAR_COUNT) * 100 <= audioProgressPct.value;
+}
+
+function cyclePlaybackRate(): void {
+  const idx = PLAYBACK_RATES.indexOf(playbackRate.value);
+  const next = PLAYBACK_RATES[(idx + 1) % PLAYBACK_RATES.length];
+  playbackRate.value = next;
+  if (audioEl) {
+    audioEl.playbackRate = next;
+  }
+}
 
 const audioProgressPct = computed(() => {
   const total = audioDurationSec.value || media.value?.duration_sec || 0;
@@ -165,7 +229,9 @@ function attachAudioElement(url: string): HTMLAudioElement {
     return audioEl;
   }
   const el = new Audio(url);
+  el.playbackRate = playbackRate.value;
   el.onloadedmetadata = () => {
+    el.playbackRate = playbackRate.value;
     if (Number.isFinite(el.duration) && el.duration > 0) {
       audioDurationSec.value = el.duration;
     }
@@ -420,33 +486,72 @@ onBeforeUnmount(() => {
 
 .voice-body {
   flex: 1;
-  min-width: 120px;
+  min-width: 146px;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.voice-track {
-  height: 5px;
-  border-radius: 999px;
-  background-color: @border-color;
-  overflow: hidden;
+.voice-waveform {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
   cursor: pointer;
+  padding: 2px 0;
 }
 
-.voice-progress {
-  height: 100%;
-  background-color: @accent-color;
+.wave-bar {
+  flex: 1;
+  min-width: 3px;
   border-radius: 999px;
-  transition: width 0.12s linear;
+  background-color: rgba(139, 149, 165, 0.38);
+  transition: background-color 0.14s ease, transform 0.14s ease;
+
+  &.played {
+    background-color: @accent-color;
+  }
 }
 
 .voice-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 11px;
   color: @text-secondary;
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-speed-btn {
+  border: 1px solid @border-color;
+  background-color: @bg-subtle;
+  color: @text-primary;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+
+  &:hover {
+    border-color: @accent-color;
+    color: @accent-color;
+    background-color: @accent-soft;
+  }
+}
+
+.img-user-caption {
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: @text-primary;
+  max-width: 260px;
 }
 
 .img-preview-wrap {

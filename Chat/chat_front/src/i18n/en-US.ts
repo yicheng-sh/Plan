@@ -265,7 +265,9 @@ export default {
     decryptViewOnceFailed: 'Failed to decrypt view-once photo',
     decryptFileFailed: 'Failed to download or decrypt file',
     decryptAudioFailed: 'Failed to download or decrypt voice note',
-    voiceLabel: 'Encrypted voice note'
+    voiceLabel: 'Encrypted voice note',
+    captionPlaceholder: 'Add a caption (optional, E2EE with photo, Enter to send)',
+    speedTip: 'Cycle playback speed'
   },
   safety: {
     title: 'Encryption & Safety Number',
@@ -431,7 +433,36 @@ export default {
     secPrekeyLoading: 'Checking...',
     secPrekeyUnavailable: 'Unavailable',
     secServerLabel: 'Zero-Knowledge Server',
-    secServerDesc: 'Relays ciphertext only; purged on ACK'
+    secServerDesc: 'Relays ciphertext only; purged on ACK',
+    historyBackupTitle: 'Encrypted Chat History Backup',
+    historyExportBtn: 'Export Encrypted History',
+    historyImportBtn: 'Import History',
+    historyExportPromptTitle: 'Set History Backup Passphrase',
+    historyExportPromptMsg: 'Encrypts local chats via PBKDF2-SHA256 + AES-256-GCM (min 8 chars, excludes private keys):',
+    historyImportPromptTitle: 'Enter History Backup Passphrase',
+    historyImportPromptMsg: 'Enter the passphrase used when exporting this chat history backup:',
+    historyPassphrasePlaceholder: 'Min 8 characters',
+    historyExportSuccess: 'Exported {messages} encrypted messages ({conversations} chats)',
+    historyExportFailed: 'Failed to export chat history backup',
+    historyImportSuccess: 'Restored {restored} messages, skipped {skipped} duplicate or expired records',
+    historyImportFailed: 'Failed to import history backup. Check the file and passphrase.'
+  },
+  savedMessages: {
+    title: 'Saved Messages',
+    subtitle: 'Local only · Personal encrypted notes',
+    contractTitle: 'Personal Saved Messages',
+    contractDesc: 'Text stays permanently on this device; encrypted media ciphertext is retained in cloud storage for 7 days.',
+    emptyHint: 'Jot down notes, code snippets, or encrypted files privately on this device'
+  },
+  stageB: {
+    unreadDivider: 'New Messages',
+    scrollToBottom: 'Scroll to bottom',
+    codeCopy: 'Copy',
+    codeCopied: 'Copied ✓',
+    codePlain: 'CODE',
+    externalLinkTitle: 'Open External Link',
+    externalLinkConfirm: 'Target host: {host}\nURL: {url}\n\nFor privacy, link previews are never fetched from the server. Open in a new tab?',
+    externalLinkOpen: 'Open Link'
   },
   notification: {
     title: 'CipherChat',

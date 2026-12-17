@@ -67,11 +67,18 @@
       </button>
     </div>
 
-    <!-- 待发送加密附件预览条 -->
-    <div v-if="pendingFile" class="attachment-bar">
+    <!-- 待发送加密附件预览条（图片展示 56x56 缩略图 + 配文输入框） -->
+    <div v-if="pendingFile" class="attachment-bar" data-testid="pending-attachment-bar">
+      <img
+        v-if="isPendingImage && pendingThumbUrl"
+        :src="pendingThumbUrl"
+        :alt="pendingFile.name"
+        class="attachment-thumb"
+        data-testid="pending-image-thumb"
+      >
       <div class="attachment-info">
         <span class="attachment-name">
-          <ChatIcon name="paperclip" :size="14" />
+          <ChatIcon :name="isPendingImage ? 'image' : 'paperclip'" :size="14" />
           <span>{{ pendingFile.name }} ({{ formatFileSize(pendingFile.size) }})</span>
         </span>
         <div v-if="isPendingImage" class="attachment-options">
@@ -90,6 +97,18 @@
             {{ t('chat.compressCheckbox') }}
           </el-checkbox>
         </div>
+        <input
+          v-if="isPendingImage"
+          :value="pendingCaption"
+          type="text"
+          maxlength="1000"
+          class="attachment-caption-input"
+          data-testid="pending-caption-input"
+          :placeholder="t('media.captionPlaceholder')"
+          :disabled="uploadingMedia"
+          @input="$emit('update:pendingCaption', ($event.target as HTMLInputElement).value)"
+          @keydown.enter.prevent="$emit('send-media')"
+        >
         <el-progress v-if="uploadingMedia" :percentage="uploadProgress" :stroke-width="5" />
       </div>
       <div class="attachment-actions">
@@ -246,7 +265,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ChatIcon from '@/components/ChatIcon.vue';
 import { formatFileSize } from '@/crypto/mediaCrypto';
@@ -274,6 +293,7 @@ const props = defineProps<{
   editingTarget: LocalMessage | null;
   pendingFile: File | null;
   isPendingImage: boolean;
+  pendingCaption: string;
   pendingViewOnce: boolean;
   pendingCompress: boolean;
   uploadingMedia: boolean;
@@ -288,6 +308,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:draftText', val: string): void;
+  (e: 'update:pendingCaption', val: string): void;
   (e: 'update:pendingViewOnce', val: boolean): void;
   (e: 'update:pendingCompress', val: boolean): void;
   (e: 'draft-input'): void;
@@ -310,6 +331,29 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
+const pendingThumbUrl = ref('');
+
+function revokePendingThumb(): void {
+  if (pendingThumbUrl.value) {
+    URL.revokeObjectURL(pendingThumbUrl.value);
+    pendingThumbUrl.value = '';
+  }
+}
+
+watch(
+  () => [props.pendingFile, props.isPendingImage] as const,
+  ([file, isImg]) => {
+    revokePendingThumb();
+    if (file && isImg) {
+      pendingThumbUrl.value = URL.createObjectURL(file);
+    }
+  },
+  { immediate: true }
+);
+
+onBeforeUnmount(() => {
+  revokePendingThumb();
+});
 
 const canSend = computed(() => {
   const trimmed = props.draftText.trim();
@@ -484,6 +528,38 @@ defineExpose({ focusTextarea, autoResize });
   padding: 10px 18px;
   background-color: @bg-surface;
   border-top: 1px solid @border-color;
+}
+
+.attachment-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 1px solid @glass-border;
+  box-shadow: @bubble-shadow;
+  flex-shrink: 0;
+}
+
+.attachment-caption-input {
+  width: 100%;
+  border: 1px solid @border-color;
+  border-radius: 999px;
+  background-color: @composer-bg;
+  color: @text-primary;
+  font-family: inherit;
+  font-size: 13px;
+  padding: 6px 13px;
+  outline: none;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+
+  &:focus {
+    border-color: @accent-color;
+    background-color: @bg-surface;
+  }
+
+  &::placeholder {
+    color: @text-muted;
+  }
 }
 
 .attachment-info {

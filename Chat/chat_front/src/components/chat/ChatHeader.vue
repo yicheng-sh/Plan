@@ -9,11 +9,17 @@
       >
         <ChatIcon name="arrow-left" :size="20" />
       </button>
-      <div class="peer-avatar">{{ peerInitial }}</div>
+      <div v-if="isSavedMessages" class="peer-avatar saved-avatar" aria-hidden="true">
+        <ChatIcon name="bookmark" :size="19" :stroke-width="2" />
+      </div>
+      <div v-else class="peer-avatar">{{ peerInitial }}</div>
       <div class="peer-meta">
         <div class="peer-name-row">
-          <span class="peer-name">{{ conversation.peerNickname || conversation.peerUsername }}</span>
+          <span class="peer-name">
+            {{ isSavedMessages ? t('savedMessages.title') : (conversation.peerNickname || conversation.peerUsername) }}
+          </span>
           <button
+            v-if="!isSavedMessages"
             type="button"
             class="trust-badge-btn"
             :class="{ verified: Boolean(conversation.safetyVerifiedDigits) }"
@@ -29,8 +35,8 @@
             />
           </button>
         </div>
-        <div class="peer-status" :class="{ typing: isPeerTyping, online: isPeerOnline }">
-          {{ statusSubtitle }}
+        <div class="peer-status" :class="{ typing: !isSavedMessages && isPeerTyping, online: !isSavedMessages && isPeerOnline }">
+          {{ isSavedMessages ? t('savedMessages.subtitle') : statusSubtitle }}
         </div>
       </div>
     </div>
@@ -91,13 +97,13 @@
                 <span>{{ t('chat.searchInChat') }}</span>
               </span>
             </el-dropdown-item>
-            <el-dropdown-item command="pin">
+            <el-dropdown-item v-if="!isSavedMessages" command="pin">
               <span class="dropdown-item-row">
                 <ChatIcon name="pin" :size="15" />
                 <span>{{ conversation.pinned ? t('chat.unpinShort') : t('chat.pinShort') }}</span>
               </span>
             </el-dropdown-item>
-            <el-dropdown-item command="mute">
+            <el-dropdown-item v-if="!isSavedMessages" command="mute">
               <span class="dropdown-item-row">
                 <ChatIcon name="bell-off" :size="15" />
                 <span>{{ conversation.muted ? t('chat.unmuteShort') : t('chat.muteShort') }}</span>
@@ -105,11 +111,11 @@
             </el-dropdown-item>
             <el-dropdown-item command="safety">
               <span class="dropdown-item-row">
-                <ChatIcon name="shield" :size="15" />
-                <span>{{ t('chat.sharedMediaBtn') }}</span>
+                <ChatIcon :name="isSavedMessages ? 'image' : 'shield-e2ee'" :size="15" />
+                <span>{{ isSavedMessages ? t('safety.tabMedia') : t('chat.sharedMediaBtn') }}</span>
               </span>
             </el-dropdown-item>
-            <el-dropdown-item divided command="block">
+            <el-dropdown-item v-if="!isSavedMessages" divided command="block">
               <span class="dropdown-item-row" :class="{ 'is-danger': !blocked }">
                 <ChatIcon name="ban" :size="15" />
                 <span>{{ blocked ? t('chat.unblockShort') : t('chat.blockShort') }}</span>
@@ -189,6 +195,7 @@ defineProps<{
   isPeerTyping: boolean;
   isPeerOnline: boolean;
   blocked: boolean;
+  isSavedMessages?: boolean;
   inChatSearchOpen: boolean;
   inChatSearchQuery: string;
   inChatMatchCount: number;
@@ -348,6 +355,10 @@ defineExpose({ focusSearchInput });
   justify-content: center;
   flex-shrink: 0;
   box-shadow: 0 3px 10px rgba(43, 130, 230, 0.22);
+
+  &.saved-avatar {
+    background: linear-gradient(135deg, #2b82e6 0%, #3b82f6 55%, #6366f1 100%);
+  }
 }
 
 .peer-meta {

@@ -179,7 +179,7 @@
           :class="{ active: activeTab === 'chats' }"
           @click="activeTab = 'chats'"
         >
-          {{ t('sidebar.chatsTab', { count: conversations.length }) }}
+          {{ t('sidebar.chatsTab', { count: peerConversations.length }) }}
         </button>
         <button
           type="button"
@@ -193,7 +193,33 @@
 
       <!-- 会话列表 -->
       <div v-if="activeTab === 'chats'" class="list-scroll" @click="closeContextMenu">
-        <div v-if="conversations.length === 0" class="empty-state">
+        <!-- 顶部置顶专属入口：收藏夹 / Saved Messages（纯本地个人加密备忘） -->
+        <div
+          v-if="currentUser"
+          class="saved-entry"
+          :class="{ active: activePeerId === currentUser.id }"
+          data-testid="saved-messages-entry"
+          @click="handleOpenSavedMessages"
+        >
+          <div class="item-avatar saved-bookmark-avatar" aria-hidden="true">
+            <ChatIcon name="bookmark" :size="18" :stroke-width="2" />
+          </div>
+          <div class="item-body">
+            <div class="item-top-row">
+              <span class="item-name">{{ t('savedMessages.title') }}</span>
+              <span v-if="savedConversation?.lastMsgAt" class="item-time">
+                {{ formatTimestamp(savedConversation.lastMsgAt) }}
+              </span>
+            </div>
+            <div class="item-bottom-row">
+              <span class="item-preview">
+                {{ savedConversation?.lastMsgPreview || t('savedMessages.subtitle') }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="peerConversations.length === 0" class="empty-state">
           <p>{{ t('sidebar.emptyChats') }}</p>
           <el-button size="small" type="primary" plain @click="$emit('open-add-contact')">
             {{ t('sidebar.emptyChatsBtn') }}
@@ -201,7 +227,7 @@
         </div>
 
         <div
-          v-for="conv in conversations"
+          v-for="conv in peerConversations"
           :key="conv.peerId"
           class="conv-item"
           :class="{
@@ -386,6 +412,12 @@ const isSearchActive = computed(() => trimmedSearchQuery.value.length > 0);
 const currentUser = computed(() => store.getters.currentUser as UserProfile | null);
 const contacts = computed(() => store.state.contacts as ContactItem[]);
 const conversations = computed(() => store.state.conversations as LocalConversation[]);
+const savedConversation = computed(() =>
+  currentUser.value ? conversations.value.find((c) => c.peerId === currentUser.value?.id) ?? null : null
+);
+const peerConversations = computed(() =>
+  conversations.value.filter((c) => !currentUser.value || c.peerId !== currentUser.value.id)
+);
 const activePeerId = computed(() => store.state.activePeerId as number | null);
 
 const canOfferRemoteLookup = computed(() => {
@@ -418,6 +450,9 @@ function initialOf(text: string): string {
 }
 
 function peerDisplayName(peerId: number): string {
+  if (currentUser.value && peerId === currentUser.value.id) {
+    return t('savedMessages.title');
+  }
   const conv = conversations.value.find((c) => c.peerId === peerId);
   if (conv) return conv.peerNickname || conv.peerUsername;
   const contact = contacts.value.find((c) => c.peer_id === peerId);
@@ -577,6 +612,11 @@ async function runContextAction(cmd: string): Promise<void> {
 async function handleSelectConversation(peerId: number): Promise<void> {
   closeContextMenu();
   await store.dispatch('selectConversation', peerId);
+}
+
+async function handleOpenSavedMessages(): Promise<void> {
+  closeContextMenu();
+  await store.dispatch('openSavedMessages');
 }
 
 async function handleOpenContact(contact: ContactItem): Promise<void> {
@@ -981,6 +1021,7 @@ onBeforeUnmount(() => {
   }
 }
 
+.saved-entry,
 .conv-item {
   display: flex;
   align-items: center;
@@ -1006,6 +1047,17 @@ onBeforeUnmount(() => {
   &.active {
     background-color: @bg-active;
   }
+}
+
+.saved-entry {
+  margin-bottom: 6px;
+  border-bottom: 1px solid @border-subtle;
+}
+
+.saved-bookmark-avatar {
+  background: linear-gradient(135deg, #2b82e6 0%, #3b82f6 55%, #6366f1 100%) !important;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(43, 130, 230, 0.24);
 }
 
 .item-avatar {

@@ -10,11 +10,14 @@ import type { LocalMessage } from '@/types/message';
 const TYPING_THROTTLE_MS = 3000;
 
 export interface ChatWindowListBridge {
-  scrollToBottom(): void;
+  scrollToBottom(smooth?: boolean): void;
   scrollToMessage(id: string): boolean;
   hasMessageEl(id: string): boolean;
   preserveScrollAround(task: () => Promise<void>): Promise<void>;
   closeContextMenu(): void;
+  isNearBottom(): boolean;
+  notifyNewMessagesWhileScrolledUp(delta: number): void;
+  resetScrollFab(): void;
 }
 
 export interface ChatWindowHeaderBridge {
@@ -60,6 +63,7 @@ export function useChatWindowActions(params: {
   const inChatMatchIndex = ref(0);
 
   const pendingFile = ref<File | null>(null);
+  const pendingCaption = ref('');
   const pendingViewOnce = ref(false);
   const pendingCompress = ref(true);
   const uploadingMedia = ref(false);
@@ -183,12 +187,14 @@ export function useChatWindowActions(params: {
       return;
     }
     pendingFile.value = file;
+    pendingCaption.value = '';
     pendingViewOnce.value = false;
     pendingCompress.value = true;
   }
 
   function clearPendingFile(): void {
     pendingFile.value = null;
+    pendingCaption.value = '';
     pendingViewOnce.value = false;
     uploadProgress.value = 0;
   }
@@ -201,6 +207,7 @@ export function useChatWindowActions(params: {
       await store.dispatch('sendMediaMessage', {
         peerId: conversation.value.peerId,
         file: pendingFile.value,
+        caption: isPendingImage.value ? pendingCaption.value : '',
         viewOnce: isPendingImage.value && pendingViewOnce.value,
         compressImage: isPendingImage.value && pendingCompress.value,
         replyToId: replyTarget.value?.id ?? null,
@@ -507,6 +514,7 @@ export function useChatWindowActions(params: {
       if (isRecording.value) cancelRecording();
 
       draftText.value = newPeerId ? (conversation.value?.draftText ?? '') : '';
+      listRef.value?.resetScrollFab();
       if (!pendingJumpMsgId.value) listRef.value?.scrollToBottom();
     },
     { immediate: true }
@@ -527,7 +535,13 @@ export function useChatWindowActions(params: {
         return;
       }
       if (!loadingOlder.value && newLen > (oldLen ?? 0)) {
-        listRef.value?.scrollToBottom();
+        const latest = messages.value[messages.value.length - 1];
+        const isOutgoing = latest?.direction === 'out';
+        if (isOutgoing || listRef.value?.isNearBottom()) {
+          listRef.value?.scrollToBottom();
+        } else {
+          listRef.value?.notifyNewMessagesWhileScrolledUp(newLen - (oldLen ?? 0));
+        }
       }
     }
   );
@@ -580,6 +594,7 @@ export function useChatWindowActions(params: {
     inChatMatchIndex,
     pendingFile,
     isPendingImage,
+    pendingCaption,
     pendingViewOnce,
     pendingCompress,
     uploadingMedia,
