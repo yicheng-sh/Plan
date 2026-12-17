@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="t('chat.forwardTitle')"
-    width="380px"
+    width="390px"
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div v-if="forwardableContacts.length === 0" class="empty-tip">
@@ -22,6 +22,9 @@
           <span class="name">{{ contact.nickname }}</span>
           <span class="handle">@{{ contact.username }}</span>
         </span>
+        <span class="row-arrow">
+          <ChatIcon name="forward" :size="15" />
+        </span>
       </button>
     </div>
   </el-dialog>
@@ -31,6 +34,7 @@
 import { computed } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
+import ChatIcon from '@/components/ChatIcon.vue';
 import { CONTACT_STATUS_NORMAL, type ContactItem } from '@/types/contact';
 
 defineProps<{
@@ -56,7 +60,7 @@ const forwardableContacts = computed(() => {
 
 .empty-tip {
   text-align: center;
-  padding: 20px 0;
+  padding: 28px 0;
   font-size: 13px;
   color: @text-muted;
 }
@@ -65,34 +69,45 @@ const forwardableContacts = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 320px;
+  max-height: 340px;
   overflow-y: auto;
 }
 
 .contact-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid @border-color;
-  border-radius: @radius-sm;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 14px;
   background-color: @bg-surface;
   cursor: pointer;
   text-align: left;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s @ease-spring;
 
   &:hover {
     background-color: @bg-subtle;
+    border-color: @border-color;
+
+    .row-arrow {
+      color: @accent-color;
+      transform: translateX(2px);
+    }
+  }
+
+  &:active {
+    transform: scale(0.985);
   }
 }
 
 .avatar {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
-  background-color: #334155;
+  background: linear-gradient(135deg, #2b82e6 0%, #4f46e5 100%);
   color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -100,6 +115,7 @@ const forwardableContacts = computed(() => {
 }
 
 .meta {
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -107,12 +123,21 @@ const forwardableContacts = computed(() => {
 
 .name {
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   color: @text-primary;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .handle {
+  margin-top: 1px;
   font-size: 12px;
   color: @text-muted;
+}
+
+.row-arrow {
+  color: @text-muted;
+  transition: color 0.14s ease, transform 0.16s @ease-spring;
 }
 </style>

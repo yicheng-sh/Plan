@@ -2,7 +2,9 @@
   <!-- 全屏应用密码锁 -->
   <div v-if="isLocked" class="lock-overlay" role="dialog" aria-modal="true" :aria-label="t('privacy.lockedTitle')">
     <div class="lock-card">
-      <div class="lock-icon" aria-hidden="true">🔒</div>
+      <div class="lock-emblem" aria-hidden="true">
+        <ChatIcon name="shield-e2ee" :size="30" :stroke-width="1.8" />
+      </div>
       <h2>{{ t('privacy.lockedTitle') }}</h2>
       <p>{{ t('privacy.lockedSubtitle') }}</p>
 
@@ -26,13 +28,17 @@
 
   <!-- 切出窗口自动高斯模糊防窥遮罩 -->
   <div v-else-if="isBackgroundBlurred" class="blur-overlay" aria-hidden="true">
-    <div class="blur-badge">{{ t('privacy.blurBadge') }}</div>
+    <div class="blur-badge">
+      <ChatIcon name="shield-verified" :size="16" class="blur-shield" />
+      <span>{{ t('privacy.blurBadge') }}</span>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import ChatIcon from '@/components/ChatIcon.vue';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 
 const { t } = useI18n();
@@ -69,8 +75,8 @@ async function handleUnlock(): Promise<void> {
   position: fixed;
   inset: 0;
   z-index: 3000;
-  background-color: rgba(15, 23, 42, 0.88);
-  backdrop-filter: blur(22px);
+  background: radial-gradient(circle at 50% 35%, rgba(16, 185, 129, 0.16), rgba(10, 15, 28, 0.92));
+  backdrop-filter: blur(26px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -79,28 +85,40 @@ async function handleUnlock(): Promise<void> {
 
 .lock-card {
   width: 100%;
-  max-width: 340px;
-  background-color: @bg-surface;
-  border: 1px solid @border-color;
-  border-radius: @radius-md;
-  padding: 28px 24px;
+  max-width: 350px;
+  background: @bg-elevated;
+  border: 1px solid @glass-border;
+  border-radius: 24px;
+  box-shadow: @elevated-shadow;
+  padding: 30px 26px;
   text-align: center;
 
   h2 {
-    margin: 8px 0 6px;
+    margin: 14px 0 6px;
     font-size: 18px;
+    font-weight: 700;
     color: @text-primary;
   }
 
   p {
-    margin: 0 0 18px;
+    margin: 0 0 20px;
     font-size: 13px;
     color: @text-secondary;
+    line-height: 1.5;
   }
 }
 
-.lock-icon {
-  font-size: 32px;
+.lock-emblem {
+  width: 60px;
+  height: 60px;
+  margin: 0 auto;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 26px @verified-glow;
 }
 
 .unlock-form {
@@ -117,25 +135,35 @@ async function handleUnlock(): Promise<void> {
   margin: 10px 0 0 !important;
   color: @danger-color !important;
   font-size: 12px !important;
+  font-weight: 500;
 }
 
 .blur-overlay {
   position: fixed;
   inset: 0;
   z-index: 2500;
-  background-color: rgba(248, 250, 252, 0.45);
-  backdrop-filter: blur(20px);
+  background-color: rgba(15, 23, 42, 0.36);
+  backdrop-filter: blur(24px);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .blur-badge {
-  padding: 8px 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
   border-radius: 999px;
-  background-color: rgba(15, 23, 42, 0.78);
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 500;
+  background: @glass-bg;
+  border: 1px solid @glass-border;
+  box-shadow: @elevated-shadow;
+  color: @text-primary;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.blur-shield {
+  color: @verified-color;
 }
 </style>

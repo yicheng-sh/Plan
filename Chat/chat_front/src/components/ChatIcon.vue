@@ -35,6 +35,10 @@
     <template v-else-if="name === 'arrow-left'">
       <path d="m15 18-6-6 6-6" />
     </template>
+    <template v-else-if="name === 'arrow-down'">
+      <path d="M12 5v14" />
+      <path d="m19 12-7 7-7-7" />
+    </template>
     <template v-else-if="name === 'plus'">
       <path d="M12 5v14" />
       <path d="M5 12h14" />
@@ -71,6 +75,48 @@
     <template v-else-if="name === 'shield'">
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
       <path d="m9 12 2 2 4-4" />
+    </template>
+    <template v-else-if="name === 'shield-e2ee'">
+      <path
+        d="M12 2.4 4.2 5.3v6.2c0 5.3 3.4 9.5 7.8 10.7 4.4-1.2 7.8-5.4 7.8-10.7V5.3L12 2.4Z"
+        fill="currentColor"
+        fill-opacity="0.16"
+        stroke="currentColor"
+      />
+      <rect x="9.3" y="11" width="5.4" height="4.2" rx="1.1" fill="currentColor" stroke="none" />
+      <path d="M10.4 11V9.5a1.6 1.6 0 0 1 3.2 0V11" stroke-width="1.65" />
+    </template>
+    <template v-else-if="name === 'shield-verified'">
+      <path
+        d="M12 2.2 4 5.2v6.3c0 5.5 3.5 9.8 8 11 4.5-1.2 8-5.5 8-11V5.2l-8-3Z"
+        fill="currentColor"
+        stroke="none"
+      />
+      <path
+        d="m8.7 12.1 2.2 2.2 4.6-4.7"
+        stroke="#ffffff"
+        stroke-width="2.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </template>
+    <template v-else-if="name === 'bookmark'">
+      <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+    </template>
+    <template v-else-if="name === 'external-link'">
+      <path d="M15 3h6v6" />
+      <path d="M10 14 21 3" />
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+    </template>
+    <template v-else-if="name === 'download'">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" x2="12" y1="15" y2="3" />
+    </template>
+    <template v-else-if="name === 'upload'">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="17 8 12 3 7 8" />
+      <line x1="12" x2="12" y1="3" y2="15" />
     </template>
     <template v-else-if="name === 'ban'">
       <circle cx="12" cy="12" r="10" />
@@ -152,6 +198,20 @@
       <line x1="19" x2="19" y1="8" y2="14" />
       <line x1="22" x2="16" y1="11" y2="11" />
     </template>
+    <template v-else-if="name === 'user'">
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+    </template>
+    <template v-else-if="name === 'key'">
+      <circle cx="7.5" cy="15.5" r="4.5" />
+      <path d="m21 2-9.6 9.6" />
+      <path d="m15.5 7.5 3 3L22 7l-3-3" />
+    </template>
+    <template v-else-if="name === 'log-out'">
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+      <polyline points="16 17 21 12 16 7" />
+      <line x1="21" x2="9" y1="12" y2="12" />
+    </template>
   </svg>
 </template>
 
@@ -163,6 +223,7 @@ export type ChatIconName =
   | 'smile'
   | 'send'
   | 'arrow-left'
+  | 'arrow-down'
   | 'plus'
   | 'check'
   | 'check-double'
@@ -172,6 +233,12 @@ export type ChatIconName =
   | 'bell-off'
   | 'bell'
   | 'shield'
+  | 'shield-e2ee'
+  | 'shield-verified'
+  | 'bookmark'
+  | 'external-link'
+  | 'download'
+  | 'upload'
   | 'ban'
   | 'eye'
   | 'image'
@@ -190,7 +257,10 @@ export type ChatIconName =
   | 'forward'
   | 'trash'
   | 'copy'
-  | 'user-plus';
+  | 'user-plus'
+  | 'user'
+  | 'key'
+  | 'log-out';
 
 withDefaults(
   defineProps<{

@@ -2,69 +2,87 @@
   <el-dialog
     :model-value="modelValue"
     :title="t('backup.title')"
-    width="460px"
+    width="470px"
     @update:model-value="$emit('update:modelValue', $event)"
     @closed="resetForms"
   >
-    <el-alert
-      type="warning"
-      :closable="false"
-      show-icon
-      class="backup-warning"
-      :title="t('backup.warning')"
-    />
+    <div class="backup-banner">
+      <div class="banner-shield">
+        <ChatIcon name="shield-e2ee" :size="19" />
+      </div>
+      <div class="banner-text">{{ t('backup.warning') }}</div>
+    </div>
 
     <el-tabs v-model="activeTab" stretch>
       <el-tab-pane :label="t('backup.exportTab')" name="export">
-        <el-form label-position="top" @submit.prevent="handleExport">
-          <el-form-item :label="t('backup.passphraseLabel')">
-            <el-input
-              v-model="exportPassphrase"
-              type="password"
-              show-password
-              :placeholder="t('backup.passphrasePlaceholder')"
-            />
-          </el-form-item>
-          <el-form-item :label="t('backup.confirmLabel')">
-            <el-input
-              v-model="exportConfirm"
-              type="password"
-              show-password
-              :placeholder="t('backup.confirmPlaceholder')"
-            />
-          </el-form-item>
-          <el-button type="primary" class="full-btn" :loading="working" @click="handleExport">
-            {{ t('backup.exportBtn') }}
-          </el-button>
-        </el-form>
+        <div class="tg-card">
+          <el-form label-position="top" @submit.prevent="handleExport">
+            <el-form-item :label="t('backup.passphraseLabel')">
+              <el-input
+                v-model="exportPassphrase"
+                type="password"
+                show-password
+                :placeholder="t('backup.passphrasePlaceholder')"
+              />
+            </el-form-item>
+            <el-form-item :label="t('backup.confirmLabel')" class="last-item">
+              <el-input
+                v-model="exportConfirm"
+                type="password"
+                show-password
+                :placeholder="t('backup.confirmPlaceholder')"
+              />
+            </el-form-item>
+          </el-form>
+        </div>
+        <el-button type="primary" class="full-btn" :loading="working" @click="handleExport">
+          <ChatIcon name="download" :size="15" />
+          <span class="btn-gap">{{ t('backup.exportBtn') }}</span>
+        </el-button>
       </el-tab-pane>
 
       <el-tab-pane :label="t('backup.importTab')" name="import">
-        <el-form label-position="top" @submit.prevent="handleImport">
-          <el-form-item :label="t('backup.selectFileLabel')">
-            <input
-              ref="fileInputRef"
-              type="file"
-              accept=".json,application/json"
-              class="file-input"
-              @change="handleFileChange"
-            >
-            <div v-if="selectedFileName" class="file-selected">
-              {{ t('backup.selectedFile', { name: selectedFileName }) }}
-            </div>
-          </el-form-item>
-          <el-form-item :label="t('backup.decryptPassphraseLabel')">
-            <el-input
-              v-model="importPassphrase"
-              type="password"
-              show-password
-              :placeholder="t('backup.decryptPassphrasePlaceholder')"
-            />
-          </el-form-item>
-          <el-button type="primary" class="full-btn" :loading="working" @click="handleImport">
-            {{ t('backup.importBtn') }}
-          </el-button>
-        </el-form>
+        <div class="tg-card">
+          <el-form label-position="top" @submit.prevent="handleImport">
+            <el-form-item :label="t('backup.selectFileLabel')">
+              <input
+                ref="fileInputRef"
+                type="file"
+                accept=".json,application/json"
+                class="hidden-file-input"
+                @change="handleFileChange"
+              >
+              <button
+                type="button"
+                class="file-drop-btn"
+                :class="{ 'has-file': Boolean(selectedFileName) }"
+                @click="fileInputRef?.click()"
+              >
+                <span class="file-drop-icon">
+                  <ChatIcon name="upload" :size="18" />
+                </span>
+                <span class="file-drop-copy">
+                  <span class="file-drop-title">
+                    {{ selectedFileName || t('backup.selectFileLabel') }}
+                  </span>
+                  <span class="file-drop-sub">.json</span>
+                </span>
+              </button>
+            </el-form-item>
+            <el-form-item :label="t('backup.decryptPassphraseLabel')" class="last-item">
+              <el-input
+                v-model="importPassphrase"
+                type="password"
+                show-password
+                :placeholder="t('backup.decryptPassphrasePlaceholder')"
+              />
+            </el-form-item>
+          </el-form>
+        </div>
+        <el-button type="primary" class="full-btn" :loading="working" @click="handleImport">
+          <ChatIcon name="upload" :size="15" />
+          <span class="btn-gap">{{ t('backup.importBtn') }}</span>
+        </el-button>
       </el-tab-pane>
     </el-tabs>
   </el-dialog>
@@ -75,6 +93,7 @@ import { computed, ref } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
+import ChatIcon from '@/components/ChatIcon.vue';
 import { getChatLocalDB } from '@/db/index';
 import {
   exportEncryptedKeyBackup,
@@ -210,23 +229,120 @@ async function handleImport(): Promise<void> {
 <style scoped lang="less">
 @import '@/styles/variables.less';
 
-.backup-warning {
+.backup-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border-radius: @radius-lg;
+  background-color: @verified-bg;
+  border: 1px solid @glass-border;
+}
+
+.banner-shield {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px @verified-glow;
+}
+
+.banner-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: @text-secondary;
+}
+
+.tg-card {
+  padding: 14px 16px;
+  border-radius: @radius-lg;
+  background-color: @bg-surface;
+  border: 1px solid @border-color;
   margin-bottom: 14px;
+}
+
+.last-item {
+  margin-bottom: 0 !important;
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.file-drop-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1.5px dashed @border-color;
+  border-radius: 14px;
+  background-color: @bg-subtle;
+  color: @text-primary;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+
+  &:hover {
+    border-color: @accent-color;
+    background-color: @accent-soft;
+  }
+
+  &.has-file {
+    border-style: solid;
+    border-color: @verified-color;
+    background-color: @verified-bg;
+
+    .file-drop-icon {
+      background-color: @verified-color;
+      color: #ffffff;
+    }
+  }
+}
+
+.file-drop-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background-color: @bg-surface;
+  color: @accent-color;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.file-drop-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.file-drop-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: @text-primary;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-drop-sub {
+  font-size: 11.5px;
+  color: @text-muted;
 }
 
 .full-btn {
   width: 100%;
-  margin-top: 6px;
 }
 
-.file-input {
-  width: 100%;
-  font-size: 13px;
-}
-
-.file-selected {
-  margin-top: 6px;
-  font-size: 12px;
-  color: @text-secondary;
+.btn-gap {
+  margin-left: 6px;
 }
 </style>

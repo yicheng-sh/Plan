@@ -2,22 +2,21 @@
   <el-dialog
     :model-value="modelValue"
     :title="t('privacy.title')"
-    width="460px"
+    width="470px"
     @update:model-value="$emit('update:modelValue', $event)"
     @closed="resetInputs"
   >
-    <el-alert
-      type="info"
-      :closable="false"
-      show-icon
-      class="security-note"
-      :title="t('privacy.securityNote')"
-    />
+    <div class="security-hero">
+      <div class="hero-shield">
+        <ChatIcon name="shield-e2ee" :size="20" />
+      </div>
+      <div class="hero-note">{{ t('privacy.securityNote') }}</div>
+    </div>
 
     <!-- 切出窗口自动模糊 -->
     <section class="setting-block">
       <div class="block-row">
-        <div>
+        <div class="block-copy">
           <div class="block-title">{{ t('privacy.blurTitle') }}</div>
           <div class="block-desc">{{ t('privacy.blurDesc') }}</div>
         </div>
@@ -31,15 +30,16 @@
     <!-- 本地应用密码锁 -->
     <section class="setting-block">
       <div class="block-row">
-        <div>
+        <div class="block-copy">
           <div class="block-title">{{ t('privacy.lockTitle') }}</div>
           <div class="block-desc">
             {{ settings.lockEnabled ? t('privacy.lockEnabledDesc') : t('privacy.lockDisabledDesc') }}
           </div>
         </div>
-        <el-tag :type="settings.lockEnabled ? 'success' : 'info'" size="small">
-          {{ settings.lockEnabled ? t('privacy.enabledTag') : t('privacy.disabledTag') }}
-        </el-tag>
+        <span class="status-pill" :class="{ active: settings.lockEnabled }">
+          <ChatIcon v-if="settings.lockEnabled" name="shield-verified" :size="13" />
+          <span>{{ settings.lockEnabled ? t('privacy.enabledTag') : t('privacy.disabledTag') }}</span>
+        </span>
       </div>
 
       <template v-if="settings.lockEnabled">
@@ -76,9 +76,8 @@
             show-password
             maxlength="8"
             :placeholder="t('privacy.currentPasscodePlaceholder')"
-            size="small"
           />
-          <el-button size="small" type="danger" :loading="working" @click="handleDisableLock">
+          <el-button type="danger" :loading="working" @click="handleDisableLock">
             {{ t('privacy.confirmDisableBtn') }}
           </el-button>
         </div>
@@ -108,7 +107,7 @@
               :value="opt.seconds"
             />
           </el-select>
-          <el-button type="primary" :loading="working" @click="handleEnableLock">
+          <el-button type="primary" class="enable-btn" :loading="working" @click="handleEnableLock">
             {{ t('privacy.enableLockBtn') }}
           </el-button>
         </div>
@@ -121,6 +120,7 @@
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
+import ChatIcon from '@/components/ChatIcon.vue';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import {
   AUTO_LOCK_OPTIONS,
@@ -235,16 +235,46 @@ function handleLockNow(): void {
 <style scoped lang="less">
 @import '@/styles/variables.less';
 
-.security-note {
-  margin-bottom: 16px;
+.security-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: @radius-lg;
+  background-color: @verified-bg;
+  border: 1px solid @glass-border;
+}
+
+.hero-shield {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px @verified-glow;
+}
+
+.hero-note {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: @text-secondary;
 }
 
 .setting-block {
-  padding: 14px;
+  padding: 15px 16px;
   border: 1px solid @border-color;
-  border-radius: @radius-sm;
-  background-color: @bg-subtle;
+  border-radius: @radius-lg;
+  background-color: @bg-surface;
   margin-bottom: 12px;
+
+  &:last-child {
+    margin-bottom: 0;
+  }
 }
 
 .block-row {
@@ -254,6 +284,10 @@ function handleLockNow(): void {
   gap: 12px;
 }
 
+.block-copy {
+  min-width: 0;
+}
+
 .block-title {
   font-size: 14px;
   font-weight: 600;
@@ -261,22 +295,43 @@ function handleLockNow(): void {
 }
 
 .block-desc {
-  margin-top: 2px;
+  margin-top: 3px;
   font-size: 12px;
   color: @text-secondary;
+  line-height: 1.45;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background-color: @bg-subtle;
+  color: @text-muted;
+  flex-shrink: 0;
+
+  &.active {
+    background-color: @verified-bg;
+    color: @verified-color;
+  }
 }
 
 .timeout-row {
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid @border-color;
+  border-top: 1px solid @border-subtle;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
 }
 
 .field-label {
   font-size: 13px;
+  font-weight: 500;
   color: @text-secondary;
 }
 
@@ -287,7 +342,7 @@ function handleLockNow(): void {
 }
 
 .sub-form {
-  margin-top: 10px;
+  margin-top: 12px;
   display: flex;
   gap: 8px;
 }
@@ -295,9 +350,13 @@ function handleLockNow(): void {
 .enable-form {
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid @border-color;
+  border-top: 1px solid @border-subtle;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.enable-btn {
+  width: 100%;
 }
 </style>

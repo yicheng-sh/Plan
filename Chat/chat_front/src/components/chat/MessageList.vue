@@ -19,7 +19,7 @@
 
     <div v-else class="contract-card" data-testid="e2ee-contract-card">
       <div class="contract-icon">
-        <ChatIcon name="shield" :size="18" :stroke-width="2" />
+        <ChatIcon name="shield-e2ee" :size="20" :stroke-width="1.9" />
       </div>
       <div class="contract-title">{{ t('chat.contractCardTitle') }}</div>
       <p class="contract-desc">{{ t('chat.contractCardDesc') }}</p>
@@ -134,7 +134,16 @@
                     :message="msg"
                     @open-lightbox="(p) => $emit('open-lightbox', p)"
                   />
-                  <div v-else class="msg-text">{{ displayMessageText(msg) }}</div>
+                  <div v-else class="msg-text">
+                    <template v-if="animatedFrameMap.has(msg.id)">
+                      <span>{{ animatedFrameMap.get(msg.id)?.plainHead }}</span>
+                      <span v-if="animatedFrameMap.get(msg.id)?.cipherSpan" class="cipher-wave-chars">{{
+                        animatedFrameMap.get(msg.id)?.cipherSpan
+                      }}</span>
+                      <span>{{ animatedFrameMap.get(msg.id)?.plainTail }}</span>
+                    </template>
+                    <template v-else>{{ msg.plaintextPayload.text }}</template>
+                  </div>
 
                   <div class="msg-meta">
                     <span
@@ -156,7 +165,7 @@
                       class="lock-flash-icon"
                       aria-hidden="true"
                     >
-                      <ChatIcon name="lock" :size="11" :stroke-width="2.2" />
+                      <ChatIcon name="shield-verified" :size="13" />
                     </span>
                     <span v-if="msg.direction === 'out'" class="msg-status" :class="`st-${msg.status}`">
                       <button
@@ -210,7 +219,7 @@
       </template>
     </template>
 
-    <!-- 零首帧闪烁、智能翻转毛玻璃右键菜单 -->
+    <!-- WhatsApp / Telegram 风格双层悬浮毛玻璃右键菜单（零首帧闪烁 + 智能翻转） -->
     <div
       v-if="ctxMenu.visible && ctxMenu.msg"
       ref="ctxMenuRef"
@@ -224,7 +233,7 @@
       }"
       @click.stop
     >
-      <div class="ctx-reactions">
+      <div class="ctx-reactions-pill">
         <button
           v-for="emoji in PRESET_REACTION_EMOJIS"
           :key="emoji"
@@ -236,49 +245,51 @@
         </button>
       </div>
 
-      <button type="button" class="ctx-item" @click="runCtx('reply')">
-        <ChatIcon name="reply" :size="14" />
-        <span>{{ t('chat.replyFull') }}</span>
-      </button>
-      <button v-if="canEditMessage(ctxMenu.msg)" type="button" class="ctx-item" @click="runCtx('edit')">
-        <ChatIcon name="edit-2" :size="14" />
-        <span>{{ t('chat.editFull') }}</span>
-      </button>
-      <button v-if="ctxMenu.msg.contentType === 'text'" type="button" class="ctx-item" @click="runCtx('copy')">
-        <ChatIcon name="copy" :size="14" />
-        <span>{{ t('chat.copyFull') }}</span>
-      </button>
-      <button v-if="canForwardMessage(ctxMenu.msg)" type="button" class="ctx-item" @click="runCtx('forward')">
-        <ChatIcon name="forward" :size="14" />
-        <span>{{ t('chat.forwardFull') }}</span>
-      </button>
-      <button type="button" class="ctx-item" @click="runCtx('select')">
-        <ChatIcon name="check" :size="14" />
-        <span>{{ t('chat.selectMessages') }}</span>
-      </button>
+      <div class="ctx-actions-card">
+        <button type="button" class="ctx-item" @click="runCtx('reply')">
+          <ChatIcon name="reply" :size="15" />
+          <span>{{ t('chat.replyFull') }}</span>
+        </button>
+        <button v-if="canEditMessage(ctxMenu.msg)" type="button" class="ctx-item" @click="runCtx('edit')">
+          <ChatIcon name="edit-2" :size="15" />
+          <span>{{ t('chat.editFull') }}</span>
+        </button>
+        <button v-if="ctxMenu.msg.contentType === 'text'" type="button" class="ctx-item" @click="runCtx('copy')">
+          <ChatIcon name="copy" :size="15" />
+          <span>{{ t('chat.copyFull') }}</span>
+        </button>
+        <button v-if="canForwardMessage(ctxMenu.msg)" type="button" class="ctx-item" @click="runCtx('forward')">
+          <ChatIcon name="forward" :size="15" />
+          <span>{{ t('chat.forwardFull') }}</span>
+        </button>
+        <button type="button" class="ctx-item" @click="runCtx('select')">
+          <ChatIcon name="check" :size="15" />
+          <span>{{ t('chat.selectMessages') }}</span>
+        </button>
 
-      <div class="ctx-divider" />
+        <div class="ctx-divider" />
 
-      <button type="button" class="ctx-item verified-item" @click="runCtx('inspect')">
-        <ChatIcon name="shield" :size="14" />
-        <span>{{ t('chat.inspectCrypto') }}</span>
-      </button>
+        <button type="button" class="ctx-item verified-item" @click="runCtx('inspect')">
+          <ChatIcon name="shield-verified" :size="15" />
+          <span>{{ t('chat.inspectCrypto') }}</span>
+        </button>
 
-      <div class="ctx-divider" />
+        <div class="ctx-divider" />
 
-      <button
-        v-if="ctxMenu.msg.direction === 'out'"
-        type="button"
-        class="ctx-item danger"
-        @click="runCtx('revoke')"
-      >
-        <ChatIcon name="x" :size="14" />
-        <span>{{ t('chat.revokeFull') }}</span>
-      </button>
-      <button type="button" class="ctx-item danger" @click="runCtx('delete')">
-        <ChatIcon name="trash" :size="14" />
-        <span>{{ t('chat.deleteLocalFull') }}</span>
-      </button>
+        <button
+          v-if="ctxMenu.msg.direction === 'out'"
+          type="button"
+          class="ctx-item danger"
+          @click="runCtx('revoke')"
+        >
+          <ChatIcon name="x" :size="15" />
+          <span>{{ t('chat.revokeFull') }}</span>
+        </button>
+        <button type="button" class="ctx-item danger" @click="runCtx('delete')">
+          <ChatIcon name="trash" :size="15" />
+          <span>{{ t('chat.deleteLocalFull') }}</span>
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -337,7 +348,13 @@ const listRef = ref<HTMLElement | null>(null);
 const ctxMenuRef = ref<HTMLElement | null>(null);
 const messageEls = new Map<string, HTMLElement>();
 
-const animatedTextMap = reactive(new Map<string, string>());
+interface CryptoWaveFrame {
+  plainHead: string;
+  cipherSpan: string;
+  plainTail: string;
+}
+
+const animatedFrameMap = reactive(new Map<string, CryptoWaveFrame>());
 const justLockedIds = reactive(new Set<string>());
 const activeRafIds = new Map<string, number>();
 const activeBubbleKinds = reactive(new Map<string, MessageMotionKind>());
@@ -404,9 +421,18 @@ function bubbleMotionClass(msgId: string): string {
   return '';
 }
 
-function displayMessageText(msg: LocalMessage): string {
-  const frame = animatedTextMap.get(msg.id);
-  return frame !== undefined ? frame : msg.plaintextPayload.text;
+function cipherCharFor(source: string, index: number, tick: number): string {
+  const srcIdx = (index * 11 + tick) % source.length;
+  return source[srcIdx];
+}
+
+function buildCipherSlice(text: string, start: number, end: number, source: string, tick: number): string {
+  let out = '';
+  for (let i = start; i < end; i += 1) {
+    const ch = text[i];
+    out += ch === '\n' || ch === ' ' ? ch : cipherCharFor(source, i, tick);
+  }
+  return out;
 }
 
 function runTextCryptoWave(msg: LocalMessage, kind: MessageMotionKind): void {
@@ -417,48 +443,90 @@ function runTextCryptoWave(msg: LocalMessage, kind: MessageMotionKind): void {
     return;
   }
 
-  // Cap animated prefix to 80 chars for long texts (>200 chars) to prevent paragraph height jitter
-  const animLen = fullText.length > 200 ? 80 : fullText.length;
+  // Cap animated prefix to 96 chars for long texts (>200 chars) to prevent paragraph height jitter
+  const animLen = fullText.length > 200 ? 96 : fullText.length;
   const suffix = fullText.slice(animLen);
   const cipherSource =
-    kind === 'decrypt-in' && msg.cryptoProof?.ciphertextPreview
+    msg.cryptoProof?.ciphertextPreview && msg.cryptoProof.ciphertextPreview.length >= 16
       ? msg.cryptoProof.ciphertextPreview
       : BASE64_CHARSET;
 
-  const durationMs = kind === 'encrypt-out' ? 240 : 280;
+  // Deliberate cinema-grade pacing so users clearly witness plaintext <-> ciphertext transformation
+  const durationMs = kind === 'encrypt-out' ? 920 : 960;
   const startMs = performance.now();
   activeBubbleKinds.set(msg.id, kind);
 
   const step = (now: number) => {
-    const progress = Math.min(1, (now - startMs) / durationMs);
-    if (progress >= 1) {
-      animatedTextMap.delete(msg.id);
+    const elapsed = now - startMs;
+    if (elapsed >= durationMs) {
+      animatedFrameMap.delete(msg.id);
       activeRafIds.delete(msg.id);
       clearMessageAnimating(msg.id);
       if (kind === 'encrypt-out') {
         justLockedIds.add(msg.id);
         setTimeout(() => {
           justLockedIds.delete(msg.id);
-        }, 300);
+        }, 720);
       }
       setTimeout(() => {
         activeBubbleKinds.delete(msg.id);
-      }, 60);
+      }, 80);
       return;
     }
 
-    const revealedCount = Math.floor(progress * animLen);
-    let out = '';
-    for (let i = 0; i < animLen; i += 1) {
-      const ch = fullText[i];
-      if (ch === '\n' || ch === ' ' || i < revealedCount) {
-        out += ch;
+    const tick = Math.floor(elapsed / 52);
+
+    if (kind === 'encrypt-out') {
+      // Phase 1 (0..380ms): Plaintext sweeps left-to-right into glowing emerald Base64 ciphertext
+      // Hold (380..520ms): Brief full-ciphertext hold so the encrypted payload is unmistakably visible
+      // Phase 2 (520..920ms): Ciphertext locks & smoothly settles back to crisp readable plaintext
+      if (elapsed < 380) {
+        const p = elapsed / 380;
+        const eased = 1 - Math.pow(1 - p, 2);
+        const encryptedCount = Math.min(animLen, Math.max(1, Math.ceil(eased * animLen)));
+        animatedFrameMap.set(msg.id, {
+          plainHead: '',
+          cipherSpan: buildCipherSlice(fullText, 0, encryptedCount, cipherSource, tick),
+          plainTail: fullText.slice(encryptedCount, animLen) + suffix
+        });
+      } else if (elapsed < 520) {
+        animatedFrameMap.set(msg.id, {
+          plainHead: '',
+          cipherSpan: buildCipherSlice(fullText, 0, animLen, cipherSource, tick),
+          plainTail: suffix
+        });
       } else {
-        const srcIdx = (i * 7 + Math.floor(now / 28)) % cipherSource.length;
-        out += cipherSource[srcIdx];
+        const p = (elapsed - 520) / 400;
+        const eased = 1 - Math.pow(1 - p, 3);
+        const revealedCount = Math.min(animLen, Math.floor(eased * animLen));
+        animatedFrameMap.set(msg.id, {
+          plainHead: fullText.slice(0, revealedCount),
+          cipherSpan: buildCipherSlice(fullText, revealedCount, animLen, cipherSource, tick),
+          plainTail: suffix
+        });
+      }
+    } else {
+      // Incoming decrypt-in:
+      // Phase 1 (0..220ms): Arrives visibly as real received Base64 wire ciphertext
+      // Phase 2 (220..960ms): Smoothly decodes left-to-right from real ciphertext into plaintext
+      if (elapsed < 220) {
+        animatedFrameMap.set(msg.id, {
+          plainHead: '',
+          cipherSpan: buildCipherSlice(fullText, 0, animLen, cipherSource, tick),
+          plainTail: suffix
+        });
+      } else {
+        const p = (elapsed - 220) / 740;
+        const eased = 1 - Math.pow(1 - p, 3);
+        const revealedCount = Math.min(animLen, Math.floor(eased * animLen));
+        animatedFrameMap.set(msg.id, {
+          plainHead: fullText.slice(0, revealedCount),
+          cipherSpan: buildCipherSlice(fullText, revealedCount, animLen, cipherSource, tick),
+          plainTail: suffix
+        });
       }
     }
-    animatedTextMap.set(msg.id, out + suffix);
+
     const raf = requestAnimationFrame(step);
     activeRafIds.set(msg.id, raf);
   };
@@ -712,35 +780,39 @@ defineExpose({
 .message-list {
   flex: 1;
   overflow-y: auto;
-  padding: 18px 24px 14px;
+  padding: 20px 24px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  background-image: radial-gradient(rgba(134, 144, 156, 0.14) 1px, transparent 1px);
+  background-size: 22px 22px;
 }
 
 .contract-card {
   align-self: center;
-  max-width: 340px;
-  margin: 4px 0 12px;
-  padding: 14px 18px;
-  border-radius: 16px;
-  background-color: @glass-bg;
-  backdrop-filter: blur(12px);
+  max-width: 356px;
+  margin: 4px 0 14px;
+  padding: 16px 20px;
+  border-radius: 20px;
+  background: @glass-bg;
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
   border: 1px solid @glass-border;
   box-shadow: @bubble-shadow;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
 
 .contract-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background-color: @verified-bg;
-  color: @verified-color;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 16px @verified-glow;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1067,7 +1139,8 @@ defineExpose({
 }
 
 .is-out .msg-bubble {
-  background-color: @bubble-out-bg;
+  background: @bubble-out-bg;
+  border: 1px solid @bubble-out-border;
   border-bottom-left-radius: 16px;
   border-bottom-right-radius: 4px;
 }
@@ -1104,8 +1177,16 @@ defineExpose({
 
 .msg-text {
   font-size: 14.5px;
-  line-height: 1.5;
+  line-height: 1.54;
   white-space: pre-wrap;
+}
+
+.cipher-wave-chars {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13.5px;
+  letter-spacing: 0.02em;
+  color: @verified-color;
+  text-shadow: 0 0 8px @verified-glow;
 }
 
 .msg-meta {
@@ -1123,21 +1204,26 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   color: @verified-color;
-  animation: lock-glow 300ms ease-out forwards;
+  filter: drop-shadow(0 0 4px @verified-glow);
+  animation: lock-glow 700ms @ease-spring forwards;
 }
 
 @keyframes lock-glow {
   0% {
     opacity: 0;
-    transform: scale(0.7);
+    transform: scale(0.6);
   }
-  45% {
+  30% {
     opacity: 1;
-    transform: scale(1.1);
+    transform: scale(1.18);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1);
   }
   100% {
     opacity: 0;
-    transform: scale(1);
+    transform: scale(0.92);
   }
 }
 
@@ -1231,85 +1317,121 @@ defineExpose({
   color: @text-secondary;
 }
 
-/* 毛玻璃零闪烁智能翻转右键菜单 */
+/* WhatsApp / Telegram 风格双层悬浮毛玻璃右键菜单 */
 .context-menu {
   position: fixed;
   z-index: 2000;
-  min-width: 196px;
-  background-color: @glass-bg;
-  backdrop-filter: blur(14px);
-  border: 1px solid @glass-border;
-  border-radius: 14px;
-  padding: 6px;
-  box-shadow: @elevated-shadow;
+  min-width: 214px;
   display: flex;
   flex-direction: column;
+  gap: 8px;
   visibility: hidden;
   opacity: 0;
-  transform: scale(0.95);
+  transform: scale(0.94);
 
   &.is-ready {
     visibility: visible;
     opacity: 1;
     transform: scale(1);
-    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
+    transition: transform 170ms @ease-spring, opacity 150ms ease;
   }
 }
 
-.ctx-reactions {
+.ctx-reactions-pill {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  padding: 2px 4px 6px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid @glass-border;
+  gap: 2px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: @glass-bg;
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid @glass-border;
+  box-shadow: @elevated-shadow;
 }
 
 .ctx-react-btn {
   border: none;
   background: transparent;
-  font-size: 16px;
-  padding: 3px;
-  border-radius: 8px;
+  font-size: 18px;
+  line-height: 1;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
   cursor: pointer;
-  transition: background-color 0.12s ease, transform 0.12s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease, transform 0.16s @ease-spring;
 
   &:hover {
     background-color: @bg-hover;
-    transform: scale(1.16);
+    transform: scale(1.26) translateY(-2px);
   }
+
+  &:active {
+    transform: scale(1.06);
+  }
+}
+
+.ctx-actions-card {
+  background: @glass-bg;
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid @glass-border;
+  border-radius: 16px;
+  padding: 6px;
+  box-shadow: @elevated-shadow;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .ctx-divider {
   height: 1px;
   background-color: @glass-border;
-  margin: 4px 6px;
+  margin: 4px 8px;
 }
 
 .ctx-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   border: none;
   background: transparent;
   text-align: left;
-  padding: 7px 10px;
-  font-size: 13px;
+  padding: 8px 11px;
+  font-size: 13.5px;
+  font-weight: 500;
   color: @text-primary;
-  border-radius: @radius-sm;
+  border-radius: 10px;
   cursor: pointer;
-  transition: background-color 0.12s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s @ease-spring;
 
   &:hover {
     background-color: @bg-hover;
   }
 
+  &:active {
+    transform: scale(0.985);
+  }
+
   &.verified-item {
     color: @verified-color;
-    font-weight: 500;
+    font-weight: 600;
+
+    &:hover {
+      background-color: @verified-bg;
+    }
   }
 
   &.danger {
     color: @danger-color;
+
+    &:hover {
+      background-color: @danger-soft;
+    }
   }
 }
 

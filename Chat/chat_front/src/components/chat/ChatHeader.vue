@@ -22,7 +22,11 @@
             :aria-label="conversation.safetyVerifiedDigits ? t('chat.verifiedTooltip') : t('chat.unverifiedTooltip')"
             @click="$emit('open-safety')"
           >
-            <ChatIcon :name="conversation.safetyVerifiedDigits ? 'shield' : 'lock'" :size="14" :stroke-width="2" />
+            <ChatIcon
+              :name="conversation.safetyVerifiedDigits ? 'shield-verified' : 'shield-e2ee'"
+              :size="15"
+              :stroke-width="1.9"
+            />
           </button>
         </div>
         <div class="peer-status" :class="{ typing: isPeerTyping, online: isPeerOnline }">
@@ -261,9 +265,11 @@ defineExpose({ focusSearchInput });
 @import '@/styles/variables.less';
 
 .chat-header {
-  height: 60px;
+  height: 62px;
   padding: 0 18px;
-  background-color: @bg-surface;
+  background: @glass-bg;
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
   border-bottom: 1px solid @border-color;
   display: flex;
   align-items: center;
@@ -330,17 +336,18 @@ defineExpose({ focusSearchInput });
 }
 
 .peer-avatar {
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  background-color: @accent-color;
+  background: linear-gradient(135deg, #2b82e6 0%, #4f46e5 100%);
   color: #ffffff;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(43, 130, 230, 0.22);
 }
 
 .peer-meta {
@@ -368,28 +375,31 @@ defineExpose({ focusSearchInput });
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
-  border: none;
+  border: 1px solid rgba(16, 185, 129, 0.24);
   border-radius: 50%;
-  background: transparent;
-  color: @text-muted;
+  background-color: @verified-bg;
+  color: @verified-color;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+  transition: background-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s @ease-spring;
 
   &:hover {
-    background-color: @bg-hover;
-    color: @text-primary;
+    transform: scale(1.08);
+    box-shadow: 0 0 0 3px @verified-bg;
   }
 
   &.verified {
+    border-color: transparent;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(5, 150, 105, 0.26));
     color: @verified-color;
-    background-color: @verified-bg;
+    box-shadow: 0 2px 10px @verified-glow;
 
     &:hover {
-      transform: scale(1.06);
+      transform: scale(1.1);
+      box-shadow: 0 4px 14px @verified-glow;
     }
   }
 }

@@ -11,7 +11,9 @@
       </div>
 
       <header class="brand-header">
-        <div class="brand-logo" aria-hidden="true">E2E</div>
+        <div class="brand-logo" aria-hidden="true">
+          <ChatIcon name="shield-e2ee" :size="24" :stroke-width="1.9" />
+        </div>
         <div>
           <h1 class="brand-title">{{ t('common.appName') }}</h1>
           <p class="brand-subtitle">{{ t('common.tagline') }}</p>
@@ -148,6 +150,7 @@ import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import type { FormInstance, FormRules } from 'element-plus';
 import { ElMessage } from 'element-plus';
+import ChatIcon from '@/components/ChatIcon.vue';
 import { probeServerHealth } from '@/api/auth';
 import { extractApiErrorMessage } from '@/api/http';
 import { setAppLocale, type AppLocale } from '@/i18n/index';
@@ -341,23 +344,29 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   padding: 24px 16px;
-  background-color: @bg-page;
+  background:
+    radial-gradient(circle at 20% 18%, rgba(16, 185, 129, 0.11), transparent 44%),
+    radial-gradient(circle at 82% 84%, rgba(43, 130, 230, 0.12), transparent 48%),
+    @bg-page;
 }
 
 .auth-card {
   width: 100%;
-  max-width: 420px;
-  background-color: @bg-surface;
-  border: 1px solid @border-color;
-  border-radius: @radius-md;
-  padding: 20px 24px 26px;
+  max-width: 432px;
+  background: @bg-elevated;
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid @glass-border;
+  border-radius: 26px;
+  box-shadow: @elevated-shadow;
+  padding: 22px 26px 28px;
 }
 
 .top-utility-bar {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .util-btn {
@@ -365,9 +374,11 @@ onMounted(() => {
   background-color: @bg-subtle;
   color: @text-secondary;
   font-size: 12px;
-  padding: 3px 9px;
-  border-radius: @radius-sm;
+  font-weight: 600;
+  padding: 4px 11px;
+  border-radius: 999px;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
 
   &:hover {
     color: @text-primary;
@@ -378,42 +389,42 @@ onMounted(() => {
 .brand-header {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   margin-bottom: 20px;
 }
 
 .brand-logo {
-  width: 42px;
-  height: 42px;
-  border-radius: @radius-sm;
-  background-color: @accent-color;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
   color: #ffffff;
-  font-weight: 700;
-  font-size: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
-  letter-spacing: 0.5px;
+  box-shadow: 0 8px 20px @verified-glow;
+  flex-shrink: 0;
 }
 
 .brand-title {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: @text-primary;
 }
 
 .brand-subtitle {
-  margin: 2px 0 0;
+  margin: 3px 0 0;
   font-size: 13px;
   color: @text-secondary;
 }
 
 .server-box {
-  background-color: @bg-subtle;
+  background-color: @bg-surface;
   border: 1px solid @border-color;
-  border-radius: @radius-sm;
-  padding: 12px;
+  border-radius: @radius-lg;
+  padding: 13px 14px;
   margin-bottom: 18px;
 }
 

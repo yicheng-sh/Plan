@@ -38,7 +38,12 @@
       <!-- 标签 1：安全与验证（保留现有 60 位安全码与二维码） -->
       <template v-if="activeTab === 'security'">
         <div class="e2ee-badge">
-          <strong>{{ t('safety.e2eeEnabled') }}</strong>
+          <div class="e2ee-badge-head">
+            <span class="e2ee-shield-pill">
+              <ChatIcon name="shield-e2ee" :size="17" />
+            </span>
+            <strong>{{ t('safety.e2eeEnabled') }}</strong>
+          </div>
           <p>{{ t('safety.e2eeDesc') }}</p>
         </div>
 
@@ -75,7 +80,7 @@
 
             <div class="verify-action-wrap">
               <div v-if="isSafetyVerified" class="verified-status-pill">
-                <ChatIcon name="shield" :size="15" />
+                <ChatIcon name="shield-verified" :size="16" />
                 <span>{{ t('safety.verifiedBadge') }}</span>
               </div>
               <button
@@ -507,22 +512,44 @@ watch(
 }
 
 .e2ee-badge {
-  background-color: @success-bg;
-  border: 1px solid @success-border;
-  border-radius: @radius-sm;
-  padding: 10px 12px;
-  color: @success-text;
+  background-color: @verified-bg;
+  border: 1px solid @glass-border;
+  border-radius: @radius-lg;
+  padding: 13px 14px;
+  color: @text-primary;
+
+  .e2ee-badge-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .e2ee-shield-pill {
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 3px 10px @verified-glow;
+  }
 
   strong {
     display: block;
-    font-size: 13px;
-    margin-bottom: 4px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: @text-primary;
   }
 
   p {
     margin: 0;
     font-size: 12px;
-    line-height: 1.5;
+    line-height: 1.55;
+    color: @text-secondary;
   }
 }
 

@@ -11,15 +11,48 @@
         </button>
         <template #dropdown>
           <el-dropdown-menu>
-            <el-dropdown-item command="profile">{{ t('menu.profile') }}</el-dropdown-item>
-            <el-dropdown-item command="password">{{ t('menu.password') }}</el-dropdown-item>
-            <el-dropdown-item command="backup">{{ t('menu.backup') }}</el-dropdown-item>
-            <el-dropdown-item command="privacy">{{ t('menu.privacy') }}</el-dropdown-item>
-            <el-dropdown-item command="settings">{{ t('menu.settings') }}</el-dropdown-item>
-            <el-dropdown-item v-if="privacySettings.lockEnabled" command="lock_now">
-              {{ t('menu.lockNow') }}
+            <el-dropdown-item command="profile">
+              <span class="sidebar-menu-row">
+                <ChatIcon name="user" :size="15" />
+                <span>{{ t('menu.profile') }}</span>
+              </span>
             </el-dropdown-item>
-            <el-dropdown-item divided command="logout">{{ t('menu.logout') }}</el-dropdown-item>
+            <el-dropdown-item command="password">
+              <span class="sidebar-menu-row">
+                <ChatIcon name="key" :size="15" />
+                <span>{{ t('menu.password') }}</span>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item command="backup">
+              <span class="sidebar-menu-row is-verified">
+                <ChatIcon name="shield-e2ee" :size="15" />
+                <span>{{ t('menu.backup') }}</span>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item command="privacy">
+              <span class="sidebar-menu-row">
+                <ChatIcon name="shield-verified" :size="15" />
+                <span>{{ t('menu.privacy') }}</span>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item command="settings">
+              <span class="sidebar-menu-row">
+                <ChatIcon name="more-horizontal" :size="15" />
+                <span>{{ t('menu.settings') }}</span>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item v-if="privacySettings.lockEnabled" command="lock_now">
+              <span class="sidebar-menu-row">
+                <ChatIcon name="shield-e2ee" :size="15" />
+                <span>{{ t('menu.lockNow') }}</span>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item divided command="logout">
+              <span class="sidebar-menu-row is-danger">
+                <ChatIcon name="log-out" :size="15" />
+                <span>{{ t('menu.logout') }}</span>
+              </span>
+            </el-dropdown-item>
           </el-dropdown-menu>
         </template>
       </el-dropdown>
@@ -664,17 +697,32 @@ onBeforeUnmount(() => {
 }
 
 .self-avatar {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
-  background-color: @accent-color;
+  background: linear-gradient(135deg, #2b82e6 0%, #10b981 100%);
   color: #ffffff;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(43, 130, 230, 0.24);
+}
+
+.sidebar-menu-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+
+  &.is-verified {
+    color: @verified-color;
+  }
+
+  &.is-danger {
+    color: @danger-color;
+  }
 }
 
 .self-info {

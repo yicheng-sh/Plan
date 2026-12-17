@@ -9,7 +9,7 @@
     <!-- 端对端安全状态总览（人话版） -->
     <section class="setting-section security-panel" data-testid="security-overview-panel">
       <div class="section-head">
-        <ChatIcon name="shield" :size="15" class="verified-icon" />
+        <ChatIcon name="shield-verified" :size="17" class="verified-icon" />
         <span>{{ t('settings.securityPanelTitle') }}</span>
       </div>
 
@@ -54,7 +54,7 @@
           <div class="sec-desc">{{ t('settings.secServerDesc') }}</div>
         </div>
         <span class="sec-ok-dot">
-          <ChatIcon name="lock" :size="12" :stroke-width="2.2" />
+          <ChatIcon name="shield-verified" :size="14" />
         </span>
       </div>
     </section>
@@ -316,9 +316,9 @@ async function handleClearAll(): Promise<void> {
 }
 
 .security-panel {
-  padding: 12px 14px;
-  border-radius: @radius-md;
-  background-color: @verified-bg;
+  padding: 14px 16px;
+  border-radius: @radius-lg;
+  background: linear-gradient(135deg, @verified-bg 0%, rgba(16, 185, 129, 0.05) 100%);
   border: 1px solid @glass-border;
 }
 
@@ -394,10 +394,10 @@ async function handleClearAll(): Promise<void> {
 }
 
 .notify-box {
-  padding: 12px 14px;
+  padding: 14px 16px;
   border: 1px solid @border-color;
-  border-radius: @radius-sm;
-  background-color: @bg-subtle;
+  border-radius: @radius-lg;
+  background-color: @bg-surface;
 }
 
 .toggle-row {
@@ -432,10 +432,10 @@ async function handleClearAll(): Promise<void> {
 }
 
 .storage-box {
-  padding: 14px;
+  padding: 15px 16px;
   border: 1px solid @border-color;
-  border-radius: @radius-sm;
-  background-color: @bg-subtle;
+  border-radius: @radius-lg;
+  background-color: @bg-surface;
   margin-bottom: 0;
 }
 

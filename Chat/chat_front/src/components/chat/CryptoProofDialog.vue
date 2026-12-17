@@ -9,7 +9,7 @@
       <!-- 顶部验真徽章 -->
       <div class="proof-hero">
         <div class="proof-shield">
-          <ChatIcon name="shield" :size="22" :stroke-width="2" />
+          <ChatIcon name="shield-verified" :size="24" />
         </div>
         <div class="proof-hero-meta">
           <div class="proof-title">{{ t('safety.cryptoProofProtected') }}</div>
@@ -65,7 +65,7 @@
 
       <!-- 历史旧消息无快照优雅降级 -->
       <div v-else class="legacy-box">
-        <ChatIcon name="lock" :size="16" />
+        <ChatIcon name="shield-e2ee" :size="17" class="legacy-shield" />
         <span>{{ t('safety.cryptoProofLegacy') }}</span>
       </div>
     </div>
@@ -121,15 +121,16 @@ async function copyText(text: string): Promise<void> {
 }
 
 .proof-shield {
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background-color: @verified-color;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
   color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-shadow: 0 6px 16px @verified-glow;
 }
 
 .proof-hero-meta {

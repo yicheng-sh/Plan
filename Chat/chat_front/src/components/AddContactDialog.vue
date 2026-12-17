@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="t('addContact.title')"
-    width="420px"
+    width="430px"
     @update:model-value="$emit('update:modelValue', $event)"
     @closed="resetState"
   >
@@ -20,14 +20,9 @@
       </el-button>
     </div>
 
-    <el-alert
-      v-if="errorMsg"
-      :title="errorMsg"
-      type="warning"
-      :closable="false"
-      show-icon
-      class="result-alert"
-    />
+    <div v-if="errorMsg" class="result-notice">
+      {{ errorMsg }}
+    </div>
 
     <div v-if="foundUser" class="found-card">
       <div class="found-avatar">{{ avatarInitial }}</div>
@@ -142,10 +137,10 @@ async function handleAddContact(): Promise<void> {
 @import '@/styles/variables.less';
 
 .search-tip {
-  margin: 0 0 12px;
-  font-size: 12px;
+  margin: 0 0 14px;
+  font-size: 12.5px;
   color: @text-secondary;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .search-row {
@@ -153,33 +148,41 @@ async function handleAddContact(): Promise<void> {
   gap: 8px;
 }
 
-.result-alert {
+.result-notice {
   margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: @radius-md;
+  background-color: @burn-bg;
+  color: @burn-color;
+  font-size: 12.5px;
+  font-weight: 500;
 }
 
 .found-card {
-  margin-top: 14px;
-  padding: 12px;
-  border: 1px solid @border-color;
-  border-radius: @radius-sm;
-  background-color: @bg-subtle;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid @glass-border;
+  border-radius: @radius-lg;
+  background: linear-gradient(135deg, @bg-surface 0%, @bg-subtle 100%);
+  box-shadow: @bubble-shadow;
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
 .found-avatar {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background-color: @accent-color;
+  background: linear-gradient(135deg, #2b82e6 0%, #10b981 100%);
   color: #ffffff;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(43, 130, 230, 0.24);
 }
 
 .found-meta {
@@ -188,12 +191,13 @@ async function handleAddContact(): Promise<void> {
 }
 
 .found-name {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 14.5px;
+  font-weight: 700;
   color: @text-primary;
 }
 
 .found-username {
+  margin-top: 1px;
   font-size: 12px;
   color: @text-secondary;
 }
@@ -209,6 +213,10 @@ async function handleAddContact(): Promise<void> {
 
 .self-tag {
   font-size: 12px;
+  font-weight: 600;
   color: @text-muted;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: @bg-subtle;
 }
 </style>
