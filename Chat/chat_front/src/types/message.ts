@@ -82,6 +82,8 @@ export interface MsgReadPayload {
   peer_id: number;
   up_to_msg_id: string;
   read_at: number;
+  force_burn_sync?: boolean;
+  server_msg_id?: string;
 }
 
 export interface MsgRevokePayload {

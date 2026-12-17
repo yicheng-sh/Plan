@@ -21,19 +21,21 @@ var (
 	ErrMediaInvalidSize  = errors.New("文件大小必须大于 0")
 	ErrMediaInvalidKey   = errors.New("无效的媒体对象标识")
 	ErrMediaExpired      = errors.New("该加密媒体文件已超过留存期并被清理")
+	ErrMediaForbidden    = errors.New("无权访问该加密媒体文件")
 
 	safeObjectKeyPattern = regexp.MustCompile(`^[a-zA-Z0-9._-]{8,128}$`)
 )
 
 type MediaService struct {
 	mediaDAO         dao.MediaDAO
+	contactDAO       dao.ContactDAO
 	storage          ObjectStorage
 	maxFileSizeBytes uint64
 	retentionDays    int
 	presignTTL       time.Duration
 }
 
-func NewMediaService(mediaDAO dao.MediaDAO, storage ObjectStorage, cfg config.MediaConfig) *MediaService {
+func NewMediaService(mediaDAO dao.MediaDAO, contactDAO dao.ContactDAO, storage ObjectStorage, cfg config.MediaConfig) *MediaService {
 	maxMB := cfg.MaxFileSizeMB
 	if maxMB <= 0 {
 		maxMB = 50
@@ -48,6 +50,7 @@ func NewMediaService(mediaDAO dao.MediaDAO, storage ObjectStorage, cfg config.Me
 	}
 	return &MediaService{
 		mediaDAO:         mediaDAO,
+		contactDAO:       contactDAO,
 		storage:          storage,
 		maxFileSizeBytes: uint64(maxMB) * 1024 * 1024,
 		retentionDays:    retention,
@@ -135,6 +138,41 @@ func (s *MediaService) PresignDownload(ctx context.Context, requesterID uint64, 
 	}
 	if time.Now().After(obj.ExpiresAt) {
 		return nil, ErrMediaExpired
+	}
+
+	// IDOR guard: requester must be the uploader or a non-blocked contact of the uploader.
+	if requesterID != obj.UploaderID {
+		if s.contactDAO == nil {
+			return nil, ErrMediaForbidden
+		}
+		contact, contactErr := s.contactDAO.FindByPair(ctx, obj.UploaderID, requesterID)
+		if contactErr != nil {
+			if errors.Is(contactErr, dao.ErrContactNotFound) {
+				if global.Logger != nil {
+					global.Logger.Warnw("非联系人尝试下载加密媒体文件，已拦截",
+						"module", "media",
+						"op", "presign_download",
+						"user_id", requesterID,
+						"uploader_id", obj.UploaderID,
+						"object_key", cleanKey,
+					)
+				}
+				return nil, ErrMediaForbidden
+			}
+			return nil, contactErr
+		}
+		if contact.Status != http_model.ContactStatusNormal {
+			if global.Logger != nil {
+				global.Logger.Warnw("已拉黑联系人尝试下载加密媒体文件，已拦截",
+					"module", "media",
+					"op", "presign_download",
+					"user_id", requesterID,
+					"uploader_id", obj.UploaderID,
+					"object_key", cleanKey,
+				)
+			}
+			return nil, ErrMediaForbidden
+		}
 	}
 
 	downloadURL, err := s.storage.PresignGetObject(ctx, cleanKey, s.presignTTL)

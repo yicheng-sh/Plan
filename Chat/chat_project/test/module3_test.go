@@ -268,6 +268,11 @@ func TestWSOnlineDeliveryAndAck(t *testing.T) {
 		t.Fatalf("unexpected deliver payload: %+v", deliverPayload)
 	}
 
+	// V1.0.1 at-least-once guarantee: online send must persist to offline_messages BEFORE client_delivered ACK
+	if got := countOfflineRows(t, env.db); got != 1 {
+		t.Fatalf("expected 1 persisted offline_messages row before client_delivered ACK, got %d", got)
+	}
+
 	// Bob replies client_delivered ACK
 	sendWSFrame(t, connB, webSocket_model.EventMsgAck, "req-ack-1", webSocket_model.MsgAckPayload{
 		ServerMsgID: deliverPayload.ServerMsgID,
@@ -284,6 +289,140 @@ func TestWSOnlineDeliveryAndAck(t *testing.T) {
 	_ = json.Unmarshal(ackClient.Payload, &clientAckPayload)
 	if clientAckPayload.AckType != webSocket_model.AckTypeClientDelivered || clientAckPayload.ClientMsgID != "cmsg-online-1" {
 		t.Fatalf("unexpected client_delivered ack: %+v", clientAckPayload)
+	}
+
+	// After client_delivered ACK, row must be physically deleted from offline_messages
+	if got := countOfflineRows(t, env.db); got != 0 {
+		t.Fatalf("expected 0 offline_messages rows after client_delivered ACK, got %d", got)
+	}
+}
+
+func TestWSOnlineDisconnectBeforeAckRedeliversOnReconnect(t *testing.T) {
+	env := setupModule3Server(t)
+	alice := registerTestUser(t, env.server.Config.Handler, "alice_ws_redeliver", "Alice")
+	bob := registerTestUser(t, env.server.Config.Handler, "bob_ws_redeliver", "Bob")
+
+	connA := dialWS(t, env, alice.Tokens.AccessToken)
+	defer connA.Close()
+	connB1 := dialWS(t, env, bob.Tokens.AccessToken)
+	time.Sleep(50 * time.Millisecond)
+
+	// Alice sends to online Bob
+	sendWSFrame(t, connA, webSocket_model.EventMsgSend, "req-redeliver-1", webSocket_model.MsgSendPayload{
+		ClientMsgID:  "cmsg-redeliver-1",
+		ToUserID:     bob.User.ID,
+		EnvelopeType: webSocket_model.EnvelopeTypeSignal,
+		Ciphertext:   "Y2lwaGVyLXJlZGVsaXZlcg==",
+	})
+	_ = readWSFrame(t, connA, 2*time.Second) // server_received
+
+	// Bob receives the frame but disconnects BEFORE sending client_delivered ACK
+	firstDeliver := readWSFrame(t, connB1, 2*time.Second)
+	if firstDeliver.Type != webSocket_model.EventMsgDeliver {
+		t.Fatalf("expected msg.deliver, got %s", firstDeliver.Type)
+	}
+	_ = connB1.Close()
+	time.Sleep(50 * time.Millisecond)
+
+	// Message must still be persisted in offline_messages
+	if got := countOfflineRows(t, env.db); got != 1 {
+		t.Fatalf("expected unacked online message to remain in offline_messages, got %d", got)
+	}
+
+	// Bob reconnects and receives the exact same message again
+	connB2 := dialWS(t, env, bob.Tokens.AccessToken)
+	defer connB2.Close()
+
+	secondDeliver := readWSFrame(t, connB2, 2*time.Second)
+	if secondDeliver.Type != webSocket_model.EventMsgDeliver {
+		t.Fatalf("expected redelivered msg.deliver, got %s", secondDeliver.Type)
+	}
+	var payload webSocket_model.MsgDeliverPayload
+	_ = json.Unmarshal(secondDeliver.Payload, &payload)
+	if payload.ClientMsgID != "cmsg-redeliver-1" {
+		t.Fatalf("expected client_msg_id cmsg-redeliver-1, got %s", payload.ClientMsgID)
+	}
+
+	// Now Bob sends client_delivered ACK -> Alice is notified and DB is emptied
+	sendWSFrame(t, connB2, webSocket_model.EventMsgAck, "", webSocket_model.MsgAckPayload{
+		ServerMsgID: payload.ServerMsgID,
+		ClientMsgID: payload.ClientMsgID,
+		AckType:     webSocket_model.AckTypeClientDelivered,
+	})
+	ackA := readWSFrame(t, connA, 2*time.Second)
+	var ackAPayload webSocket_model.MsgAckPayload
+	_ = json.Unmarshal(ackA.Payload, &ackAPayload)
+	if ackAPayload.AckType != webSocket_model.AckTypeClientDelivered || ackAPayload.ClientMsgID != "cmsg-redeliver-1" {
+		t.Fatalf("expected alice client_delivered ack after reconnect, got %+v", ackAPayload)
+	}
+	if got := countOfflineRows(t, env.db); got != 0 {
+		t.Fatalf("expected 0 offline_messages rows after reconnect ACK, got %d", got)
+	}
+}
+
+func TestWSOfflineBurnReadControlReplay(t *testing.T) {
+	env := setupModule3Server(t)
+	alice := registerTestUser(t, env.server.Config.Handler, "alice_ws_burn", "Alice")
+	bob := registerTestUser(t, env.server.Config.Handler, "bob_ws_burn", "Bob")
+
+	// Both Alice and Bob enable hide_read_receipt to prove force_burn_sync bypasses it
+	for _, token := range []string{alice.Tokens.AccessToken, bob.Tokens.AccessToken} {
+		w, _ := doJSONRequest(t, env.server.Config.Handler, http.MethodPatch, "/api/v1/users/me", map[string]interface{}{
+			"hide_read_receipt": true,
+		}, token)
+		if w.Code != http.StatusOK {
+			t.Fatalf("failed to set hide_read_receipt: %d", w.Code)
+		}
+	}
+
+	// Only Bob is online; Alice is OFFLINE
+	connB := dialWS(t, env, bob.Tokens.AccessToken)
+	defer connB.Close()
+	time.Sleep(50 * time.Millisecond)
+
+	// Bob sends force_burn_sync read receipt for Alice's burn message
+	sendWSFrame(t, connB, webSocket_model.EventMsgRead, "", webSocket_model.MsgReadPayload{
+		PeerID:        alice.User.ID,
+		UpToMsgID:     "cmsg-burn-sync-1",
+		ReadAt:        time.Now().UnixMilli(),
+		ForceBurnSync: true,
+	})
+
+	// Wait briefly for server handler to persist burn_read control event
+	deadline := time.Now().Add(1 * time.Second)
+	for countOfflineRows(t, env.db) == 0 && time.Now().Before(deadline) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if got := countOfflineRows(t, env.db); got != 1 {
+		t.Fatalf("expected 1 offline burn_read control row for offline sender, got %d", got)
+	}
+
+	// Alice comes online and immediately receives replayed msg.read with force_burn_sync=true & server_msg_id
+	connA := dialWS(t, env, alice.Tokens.AccessToken)
+	defer connA.Close()
+
+	replayed := readWSFrame(t, connA, 2*time.Second)
+	if replayed.Type != webSocket_model.EventMsgRead {
+		t.Fatalf("expected replayed msg.read control frame, got %s", replayed.Type)
+	}
+	var readPayload webSocket_model.MsgReadPayload
+	_ = json.Unmarshal(replayed.Payload, &readPayload)
+	if readPayload.PeerID != bob.User.ID || readPayload.UpToMsgID != "cmsg-burn-sync-1" || !readPayload.ForceBurnSync || readPayload.ServerMsgID == "" {
+		t.Fatalf("unexpected replayed burn_read payload: %+v", readPayload)
+	}
+
+	// Alice ACKs the control event -> offline_messages row is physically deleted
+	sendWSFrame(t, connA, webSocket_model.EventMsgAck, "", webSocket_model.MsgAckPayload{
+		ServerMsgID: readPayload.ServerMsgID,
+		ClientMsgID: "burn_read:" + readPayload.UpToMsgID,
+		AckType:     webSocket_model.AckTypeClientDelivered,
+	})
+	deadline = time.Now().Add(1 * time.Second)
+	for countOfflineRows(t, env.db) > 0 && time.Now().Before(deadline) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if got := countOfflineRows(t, env.db); got != 0 {
+		t.Fatalf("expected 0 offline_messages rows after burn_read ACK, got %d", got)
 	}
 }
 

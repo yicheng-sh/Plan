@@ -8,15 +8,39 @@ export interface BurnDurationOption {
   seconds: number;
   label: string;
   shortLabel: string;
+  compactLabel: string;
 }
 
+export const DEFAULT_QUICK_BURN_SECONDS = 3;
+
 export const BURN_DURATION_OPTIONS: BurnDurationOption[] = [
-  { seconds: 0, label: '关闭阅后即焚', shortLabel: '关闭' },
-  { seconds: 5, label: '5 秒后销毁', shortLabel: '5 秒' },
-  { seconds: 60, label: '1 分钟后销毁', shortLabel: '1 分钟' },
-  { seconds: 3600, label: '1 小时后销毁', shortLabel: '1 小时' },
-  { seconds: 86400, label: '24 小时后销毁', shortLabel: '24 小时' }
+  { seconds: 0, label: '关闭阅后即焚', shortLabel: '关闭', compactLabel: '' },
+  { seconds: 3, label: '3 秒后销毁', shortLabel: '3 秒', compactLabel: '3s' },
+  { seconds: 5, label: '5 秒后销毁', shortLabel: '5 秒', compactLabel: '5s' },
+  { seconds: 10, label: '10 秒后销毁', shortLabel: '10 秒', compactLabel: '10s' },
+  { seconds: 30, label: '30 秒后销毁', shortLabel: '30 秒', compactLabel: '30s' },
+  { seconds: 60, label: '1 分钟后销毁', shortLabel: '1 分钟', compactLabel: '1m' },
+  { seconds: 3600, label: '1 小时后销毁', shortLabel: '1 小时', compactLabel: '1h' },
+  { seconds: 86400, label: '24 小时后销毁', shortLabel: '24 小时', compactLabel: '24h' }
 ];
+
+/**
+ * Always computes expiration strictly against the local device clock (`localNowMs`),
+ * preventing remote clock skew from causing premature or instant expiration.
+ */
+export function computeLocalBurnAt(burnTtlSeconds: number, localNowMs = Date.now()): number | null {
+  if (burnTtlSeconds <= 0) return null;
+  return localNowMs + burnTtlSeconds * 1000;
+}
+
+export function formatBurnCompact(seconds: number): string {
+  const matched = BURN_DURATION_OPTIONS.find((o) => o.seconds === seconds);
+  if (matched) return matched.compactLabel;
+  if (seconds <= 0) return '';
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.ceil(seconds / 60)}m`;
+  return `${Math.ceil(seconds / 3600)}h`;
+}
 
 export function formatBurnDuration(seconds: number): string {
   const matched = BURN_DURATION_OPTIONS.find((o) => o.seconds === seconds);

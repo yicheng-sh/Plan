@@ -1,4 +1,5 @@
 import { getChatLocalDB, type ChatLocalDatabase } from '@/db/index';
+import { computeLocalBurnAt } from '@/composables/useBurnTimer';
 import type { LocalMessage, MessageStatus } from '@/types/message';
 
 export class MessageDAO {
@@ -29,15 +30,24 @@ export class MessageDAO {
     await this.db.messages.update(id, patch);
   }
 
-  async markOutgoingReadUpTo(peerId: number, upToMsgId: string, readAtMs = Date.now()): Promise<string[]> {
+  async markOutgoingReadUpTo(
+    peerId: number,
+    upToMsgId: string,
+    localNowMs = Date.now(),
+    options?: { burnOnly?: boolean }
+  ): Promise<string[]> {
     const list = await this.listByPeer(peerId);
     const target = list.find((m) => m.id === upToMsgId || m.serverMsgId === upToMsgId);
     const cutoffTs = target ? target.createdAt : Number.MAX_SAFE_INTEGER;
+    const burnOnly = Boolean(options?.burnOnly);
     const updatedIds: string[] = [];
 
     await this.db.transaction('rw', this.db.messages, async () => {
       for (const msg of list) {
         if (msg.direction === 'out' && msg.createdAt <= cutoffTs) {
+          if (burnOnly && msg.burnTtlSeconds <= 0) {
+            continue;
+          }
           const patch: Partial<LocalMessage> = {};
           let changed = false;
 
@@ -46,7 +56,7 @@ export class MessageDAO {
             changed = true;
           }
           if (msg.burnTtlSeconds > 0 && msg.burnAt === null) {
-            patch.burnAt = readAtMs + msg.burnTtlSeconds * 1000;
+            patch.burnAt = computeLocalBurnAt(msg.burnTtlSeconds, localNowMs);
             changed = true;
           }
 
@@ -62,18 +72,22 @@ export class MessageDAO {
 
   /**
    * Arms burn countdown timers for incoming messages once the local user reads the conversation.
+   * Strictly computes `burnAt` using the local device clock (`localNowMs`).
    */
-  async armIncomingBurnTimers(peerId: number, readAtMs = Date.now()): Promise<string[]> {
+  async armIncomingBurnTimers(peerId: number, localNowMs = Date.now()): Promise<string[]> {
     const list = await this.listByPeer(peerId);
     const armedIds: string[] = [];
 
     await this.db.transaction('rw', this.db.messages, async () => {
       for (const msg of list) {
         if (msg.direction === 'in' && msg.burnTtlSeconds > 0 && msg.burnAt === null) {
-          await this.db.messages.update(msg.id, {
-            burnAt: readAtMs + msg.burnTtlSeconds * 1000
-          });
-          armedIds.push(msg.id);
+          const nextBurnAt = computeLocalBurnAt(msg.burnTtlSeconds, localNowMs);
+          if (nextBurnAt !== null) {
+            await this.db.messages.update(msg.id, {
+              burnAt: nextBurnAt
+            });
+            armedIds.push(msg.id);
+          }
         }
       }
     });

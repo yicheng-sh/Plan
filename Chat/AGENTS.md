@@ -100,3 +100,9 @@ main.go → src/cmd/cmd.go (启动 / 优雅关闭)
 1. 后端任何模块提交前必须通过：`go vet ./...`、`go build ./...`、`go test -v ./...`（显式列出 PASS/SKIP/FAIL 数量，不得将 SKIP 当成通过）。
 2. 前端任何模块提交前必须通过：`npm run typecheck`、`npm run lint:check`、`npm run test:unit`。
 3. 涉及加解密与阅后即焚的改动，必须补充可复现的单元测试，不得仅靠手动点击页面验收。
+
+## Git 提交与防泄露红线
+
+1. **严禁提交任何真实凭证与本地配置**：`chat_project/src/config/config.yaml`、`deploy/.env`、`*.local`、`*.pem`、`*.key`、本地数据库文件严禁入库；仓库内仅允许提交占位模板（`config.example.yaml`、`.env.example`）。
+2. **禁止 `git add .` / `git add -A`**：必须按文件显式暂存 `Chat/` 内的改动，避免误带外层仓库无关文件或 `.DS_Store`/`.idea/`。
+3. **提交前必检**：`git diff --cached --name-status` 与 `git diff --cached` 必须确认零敏感密码/密钥泄漏，且未经用户明确允许**禁止自动执行 `git push`**。

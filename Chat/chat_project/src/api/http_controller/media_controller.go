@@ -63,6 +63,8 @@ func (ctl *MediaController) PresignDownload(c *gin.Context) {
 		switch {
 		case errors.Is(err, service.ErrMediaInvalidKey):
 			utils.Fail(c, http.StatusBadRequest, 40042, err.Error())
+		case errors.Is(err, service.ErrMediaForbidden):
+			utils.Fail(c, http.StatusForbidden, 40340, err.Error())
 		case errors.Is(err, dao.ErrMediaNotFound):
 			utils.Fail(c, http.StatusNotFound, 40440, "加密媒体文件不存在")
 		case errors.Is(err, service.ErrMediaExpired):

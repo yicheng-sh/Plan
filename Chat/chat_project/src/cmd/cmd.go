@@ -142,7 +142,7 @@ func Start() {
 	contactService := service.NewContactService(contactDAO, userDAO)
 	keyService := service.NewKeyService(keyDAO)
 	mediaStorage := service.NewMinIOObjectStorage(global.MinIO, cfg.MinIO)
-	mediaService := service.NewMediaService(mediaDAO, mediaStorage, cfg.Media)
+	mediaService := service.NewMediaService(mediaDAO, contactDAO, mediaStorage, cfg.Media)
 	wsHub := theWebsocket.NewHub(rdb)
 	wsService := service.NewWebSocketService(wsDAO, wsHub)
 

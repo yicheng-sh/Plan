@@ -252,7 +252,7 @@ export const store = createStore<RootState>({
       const provider = activateSignalCryptoForUser(me.id, (peerId) => {
         void dispatch('insertSystemWarning', {
           peerId,
-          text: '安全码已变更：对方的设备或加密身份密钥发生变化，请点击右上角「安全码」重新核验。'
+          text: '安全码已变更：对方的设备或加密身份密钥发生变化，请点击右上角「⋮」更多菜单中的「安全码」重新核验。'
         });
       });
       await provider.ensureInitialized();
@@ -263,7 +263,7 @@ export const store = createStore<RootState>({
       const provider = activateSignalCryptoForUser(me.id, (peerId) => {
         void dispatch('insertSystemWarning', {
           peerId,
-          text: '安全码已变更：对方的设备或加密身份密钥发生变化，请点击右上角「安全码」重新核验。'
+          text: '安全码已变更：对方的设备或加密身份密钥发生变化，请点击右上角「⋮」更多菜单中的「安全码」重新核验。'
         });
       });
       provider.resetInitCache();
@@ -815,9 +815,9 @@ export const store = createStore<RootState>({
       const me = state.user;
       if (!me) return;
 
-      const now = Date.now();
+      const localNow = Date.now();
       const msgDAO = getMessageDAO(me.id);
-      const armedIds = await msgDAO.armIncomingBurnTimers(peerId, now);
+      const armedIds = await msgDAO.armIncomingBurnTimers(peerId, localNow);
       if (armedIds.length > 0) {
         commit('SET_PEER_MESSAGES', {
           peerId,
@@ -825,28 +825,52 @@ export const store = createStore<RootState>({
         });
       }
 
-      if (me.hide_read_receipt) return;
-      const messages = state.messagesByPeer[peerId] ?? (await msgDAO.listByPeer(peerId));
+      const messages = await msgDAO.listByPeer(peerId);
       let latestIncoming: LocalMessage | null = null;
+      let hasBurnIncoming = armedIds.length > 0;
       for (let i = messages.length - 1; i >= 0; i -= 1) {
-        if (messages[i].direction === 'in' && messages[i].contentType !== 'system') {
-          latestIncoming = messages[i];
-          break;
+        const item = messages[i];
+        if (item.direction === 'in' && item.contentType !== 'system') {
+          if (!latestIncoming) {
+            latestIncoming = item;
+          }
+          if (item.burnTtlSeconds > 0) {
+            hasBurnIncoming = true;
+          }
         }
       }
       if (!latestIncoming) return;
 
+      // Normal read receipts honor hide_read_receipt; burn-after-reading messages always sync via force_burn_sync.
+      if (me.hide_read_receipt && !hasBurnIncoming) return;
+
       chatWSClient.sendRead({
         peer_id: peerId,
         up_to_msg_id: latestIncoming.id,
-        read_at: now
+        read_at: localNow,
+        force_burn_sync: hasBurnIncoming || undefined
       });
     },
     async handleIncomingRead({ commit, state }, payload: MsgReadPayload): Promise<void> {
       const me = state.user;
-      if (!me || me.hide_read_receipt) return;
+      if (!me) return;
+
+      // Acknowledge replayed offline burn_read control event immediately so server removes it.
+      if (payload.server_msg_id) {
+        chatWSClient.sendAck({
+          server_msg_id: payload.server_msg_id,
+          client_msg_id: `burn_read:${payload.up_to_msg_id}`,
+          ack_type: 'client_delivered'
+        });
+      }
+
+      if (me.hide_read_receipt && !payload.force_burn_sync) return;
+
       const msgDAO = getMessageDAO(me.id);
-      await msgDAO.markOutgoingReadUpTo(payload.peer_id, payload.up_to_msg_id, Date.now());
+      // Strictly use local Date.now() instead of remote payload.read_at to prevent clock-skew instant burn.
+      await msgDAO.markOutgoingReadUpTo(payload.peer_id, payload.up_to_msg_id, Date.now(), {
+        burnOnly: Boolean(me.hide_read_receipt && payload.force_burn_sync)
+      });
       commit('SET_PEER_MESSAGES', {
         peerId: payload.peer_id,
         messages: await msgDAO.listByPeer(payload.peer_id)

@@ -54,9 +54,11 @@ type MsgAckPayload struct {
 }
 
 type MsgReadPayload struct {
-	PeerID    uint64 `json:"peer_id"`
-	UpToMsgID string `json:"up_to_msg_id"`
-	ReadAt    int64  `json:"read_at"`
+	PeerID        uint64 `json:"peer_id"`
+	UpToMsgID     string `json:"up_to_msg_id"`
+	ReadAt        int64  `json:"read_at"`
+	ForceBurnSync bool   `json:"force_burn_sync,omitempty"`
+	ServerMsgID   string `json:"server_msg_id,omitempty"`
 }
 
 type MsgRevokePayload struct {

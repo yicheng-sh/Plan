@@ -3,6 +3,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ChatLocalDatabase } from '@/db/index';
 import { MessageDAO } from '@/db/messageDao';
 import {
+  BURN_DURATION_OPTIONS,
+  computeLocalBurnAt,
+  DEFAULT_QUICK_BURN_SECONDS,
+  formatBurnCompact,
   formatBurnDuration,
   formatBurnRemaining,
   sweepExpiredMessages
@@ -126,16 +130,89 @@ describe('Module 5: Burn-After-Reading read-triggered countdown & physical delet
     expect(await senderDao.getById('keep-1')).toBeDefined();
   });
 
-  it('formats burn durations and remaining countdowns cleanly', () => {
+  it('formats all V1.0.1 burn tiers (3s/5s/10s/30s/1m/1h/24h) and defaults quick-burn to 3s', () => {
+    expect(DEFAULT_QUICK_BURN_SECONDS).toBe(3);
+    expect(BURN_DURATION_OPTIONS.map((o) => o.seconds)).toEqual([0, 3, 5, 10, 30, 60, 3600, 86400]);
+
     expect(formatBurnDuration(0)).toBe('关闭');
+    expect(formatBurnDuration(3)).toBe('3 秒');
     expect(formatBurnDuration(5)).toBe('5 秒');
+    expect(formatBurnDuration(10)).toBe('10 秒');
+    expect(formatBurnDuration(30)).toBe('30 秒');
     expect(formatBurnDuration(60)).toBe('1 分钟');
     expect(formatBurnDuration(3600)).toBe('1 小时');
     expect(formatBurnDuration(86400)).toBe('24 小时');
 
-    expect(formatBurnRemaining(null, 5, 1000)).toBe('5 秒');
+    expect(formatBurnCompact(0)).toBe('');
+    expect(formatBurnCompact(3)).toBe('3s');
+    expect(formatBurnCompact(5)).toBe('5s');
+    expect(formatBurnCompact(10)).toBe('10s');
+    expect(formatBurnCompact(30)).toBe('30s');
+    expect(formatBurnCompact(60)).toBe('1m');
+    expect(formatBurnCompact(3600)).toBe('1h');
+    expect(formatBurnCompact(86400)).toBe('24h');
+
+    expect(formatBurnRemaining(null, 3, 1000)).toBe('3 秒');
     expect(formatBurnRemaining(6000, 5, 2500)).toBe('4s');
     expect(formatBurnRemaining(125_000, 120, 0)).toBe('2m5s');
+  });
+
+  it('computes burnAt strictly from local clock, immune to remote clock skew (±1h), and supports burnOnly sync', async () => {
+    const senderDao = new MessageDAO(senderDb);
+    const receiverDao = new MessageDAO(receiverDb);
+
+    const localNow = 1_700_000_000_000;
+    const remoteSkewedPast = localNow - 3_600_000; // remote device clock 1 hour behind
+    const remoteSkewedFuture = localNow + 3_600_000; // remote device clock 1 hour ahead
+
+    expect(computeLocalBurnAt(0, localNow)).toBeNull();
+    expect(computeLocalBurnAt(3, localNow)).toBe(localNow + 3_000);
+
+    // Receiver gets a message whose remote createdAt is 1h in the past; arming MUST use localNow
+    await receiverDao.put(
+      makeBurnMessage({
+        id: 'skew-in-1',
+        peerId: 1,
+        direction: 'in',
+        burnTtlSeconds: 3,
+        createdAt: remoteSkewedPast
+      })
+    );
+    await receiverDao.armIncomingBurnTimers(1, localNow);
+    const armedIn = await receiverDao.getById('skew-in-1');
+    expect(armedIn?.burnAt).toBe(localNow + 3_000);
+    // Must NOT expire immediately despite remote timestamp being 1 hour old
+    expect(await sweepExpiredMessages(receiverDb, localNow + 2_500)).toHaveLength(0);
+    expect(await sweepExpiredMessages(receiverDb, localNow + 3_000)).toHaveLength(1);
+
+    // Sender receives force_burn_sync while hide_read_receipt=true (burnOnly=true) and remote clock is skewed
+    await senderDao.put(
+      makeBurnMessage({
+        id: 'skew-out-normal',
+        peerId: 2,
+        direction: 'out',
+        burnTtlSeconds: 0,
+        createdAt: remoteSkewedFuture - 10
+      })
+    );
+    await senderDao.put(
+      makeBurnMessage({
+        id: 'skew-out-burn',
+        peerId: 2,
+        direction: 'out',
+        burnTtlSeconds: 3,
+        createdAt: remoteSkewedFuture
+      })
+    );
+    await senderDao.markOutgoingReadUpTo(2, 'skew-out-burn', localNow, { burnOnly: true });
+
+    const outBurn = await senderDao.getById('skew-out-burn');
+    const outNormal = await senderDao.getById('skew-out-normal');
+    expect(outBurn?.burnAt).toBe(localNow + 3_000);
+    expect(outBurn?.status).toBe('read');
+    // Non-burn message remains 'delivered' when burnOnly=true
+    expect(outNormal?.status).toBe('delivered');
+    expect(outNormal?.burnAt).toBeNull();
   });
 });
 

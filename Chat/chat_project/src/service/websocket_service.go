@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sync"
 	"time"
 
 	"Chat/src/dao/wsdao"
@@ -25,24 +24,23 @@ type WSGatewaySink interface {
 	GetLastSeen(ctx context.Context, userID uint64) int64
 }
 
-type controlRevokeEnvelope struct {
+type controlEventEnvelope struct {
 	Action            string `json:"action"`
-	TargetClientMsgID string `json:"target_client_msg_id"`
+	TargetClientMsgID string `json:"target_client_msg_id,omitempty"`
+	UpToMsgID         string `json:"up_to_msg_id,omitempty"`
+	ReadAt            int64  `json:"read_at,omitempty"`
+	ForceBurnSync     bool   `json:"force_burn_sync,omitempty"`
 }
 
 type WebSocketService struct {
 	wsDAO wsdao.WSDAO
 	sink  WSGatewaySink
-
-	routeMu        sync.RWMutex
-	deliveryRoutes map[string]uint64 // server_msg_id -> sender_id for online delivery ACK routing
 }
 
 func NewWebSocketService(wsDAO wsdao.WSDAO, sink WSGatewaySink) *WebSocketService {
 	return &WebSocketService{
-		wsDAO:          wsDAO,
-		sink:           sink,
-		deliveryRoutes: make(map[string]uint64),
+		wsDAO: wsDAO,
+		sink:  sink,
 	}
 }
 
@@ -112,15 +110,33 @@ func (s *WebSocketService) OnConnect(ctx context.Context, userID uint64) {
 }
 
 func (s *WebSocketService) deliverOfflineControlEvent(userID uint64, row webSocket_model.OfflineMessage) {
-	var ctrl controlRevokeEnvelope
+	var ctrl controlEventEnvelope
 	if err := json.Unmarshal([]byte(row.Ciphertext), &ctrl); err != nil {
 		return
 	}
-	if ctrl.Action == "revoke" && ctrl.TargetClientMsgID != "" {
+	switch ctrl.Action {
+	case "revoke":
+		if ctrl.TargetClientMsgID == "" {
+			return
+		}
 		frame, err := buildFrame(webSocket_model.EventMsgRevoke, "", webSocket_model.MsgRevokePayload{
 			PeerID:            row.SenderID,
 			TargetClientMsgID: ctrl.TargetClientMsgID,
 			ServerMsgID:       row.ServerMsgID,
+		})
+		if err == nil && s.sink != nil {
+			s.sink.SendToUser(userID, frame)
+		}
+	case "burn_read":
+		if ctrl.UpToMsgID == "" {
+			return
+		}
+		frame, err := buildFrame(webSocket_model.EventMsgRead, "", webSocket_model.MsgReadPayload{
+			PeerID:        row.SenderID,
+			UpToMsgID:     ctrl.UpToMsgID,
+			ReadAt:        ctrl.ReadAt,
+			ForceBurnSync: true,
+			ServerMsgID:   row.ServerMsgID,
 		})
 		if err == nil && s.sink != nil {
 			s.sink.SendToUser(userID, frame)
@@ -205,8 +221,35 @@ func (s *WebSocketService) HandleMsgSend(ctx context.Context, senderID uint64, r
 		return
 	}
 
-	// Try direct online delivery first; fall back to offline_messages table if offline.
-	deliveredOnline := false
+	// At-least-once delivery: persist to offline_messages first regardless of online state,
+	// then attempt immediate push; row is physically deleted only upon client_delivered ACK.
+	saved, _, err := s.wsDAO.SaveOfflineMessage(ctx, &webSocket_model.OfflineMessage{
+		ServerMsgID:  serverMsgID,
+		ClientMsgID:  payload.ClientMsgID,
+		SenderID:     senderID,
+		ReceiverID:   payload.ToUserID,
+		EnvelopeType: envType,
+		Ciphertext:   payload.Ciphertext,
+		CreatedAt:    now,
+	})
+	if err != nil {
+		if global.Logger != nil {
+			global.Logger.Errorw("写入密文暂存队列失败",
+				"module", "ws_service",
+				"op", "save_offline",
+				"err", err,
+				"user_id", senderID,
+				"peer_id", payload.ToUserID,
+				"client_msg_id", payload.ClientMsgID,
+			)
+		}
+		s.sendError(senderID, reqID, 50021, "消息暂存失败")
+		metrics.WSMessagesTotal.WithLabelValues(webSocket_model.EventMsgSend, "error").Inc()
+		return
+	}
+	serverMsgID = saved.ServerMsgID
+	createdAtMs := saved.CreatedAt.UnixMilli()
+
 	if s.sink != nil && s.sink.IsUserOnline(payload.ToUserID) {
 		deliverFrame, err := buildFrame(webSocket_model.EventMsgDeliver, "", webSocket_model.MsgDeliverPayload{
 			ServerMsgID:  serverMsgID,
@@ -214,40 +257,11 @@ func (s *WebSocketService) HandleMsgSend(ctx context.Context, senderID uint64, r
 			FromUserID:   senderID,
 			EnvelopeType: envType,
 			Ciphertext:   payload.Ciphertext,
-			CreatedAt:    now.UnixMilli(),
+			CreatedAt:    createdAtMs,
 		})
-		if err == nil && s.sink.SendToUser(payload.ToUserID, deliverFrame) {
-			deliveredOnline = true
-			s.rememberDeliveryRoute(serverMsgID, senderID)
+		if err == nil {
+			s.sink.SendToUser(payload.ToUserID, deliverFrame)
 		}
-	}
-
-	if !deliveredOnline {
-		saved, _, err := s.wsDAO.SaveOfflineMessage(ctx, &webSocket_model.OfflineMessage{
-			ServerMsgID:  serverMsgID,
-			ClientMsgID:  payload.ClientMsgID,
-			SenderID:     senderID,
-			ReceiverID:   payload.ToUserID,
-			EnvelopeType: envType,
-			Ciphertext:   payload.Ciphertext,
-			CreatedAt:    now,
-		})
-		if err != nil {
-			if global.Logger != nil {
-				global.Logger.Errorw("写入离线密文队列失败",
-					"module", "ws_service",
-					"op", "save_offline",
-					"err", err,
-					"user_id", senderID,
-					"peer_id", payload.ToUserID,
-					"client_msg_id", payload.ClientMsgID,
-				)
-			}
-			s.sendError(senderID, reqID, 50021, "离线消息暂存失败")
-			metrics.WSMessagesTotal.WithLabelValues(webSocket_model.EventMsgSend, "error").Inc()
-			return
-		}
-		serverMsgID = saved.ServerMsgID
 	}
 
 	s.sendAck(senderID, reqID, webSocket_model.MsgAckPayload{
@@ -267,21 +281,11 @@ func (s *WebSocketService) HandleMsgAck(ctx context.Context, receiverID uint64, 
 		return
 	}
 
-	var senderID uint64
-	var clientMsgID = payload.ClientMsgID
-	var serverMsgID = payload.ServerMsgID
-	var isControl bool
-
-	// Attempt atomic physical deletion from offline_messages first
+	// Atomically locate and physically delete the persisted envelope; derive sender from DB row.
 	deletedRow, err := s.wsDAO.AckAndDeleteOfflineMessage(ctx, receiverID, payload.ServerMsgID, payload.ClientMsgID)
-	if err == nil && deletedRow != nil {
-		senderID = deletedRow.SenderID
-		clientMsgID = deletedRow.ClientMsgID
-		serverMsgID = deletedRow.ServerMsgID
-		isControl = deletedRow.EnvelopeType == webSocket_model.EnvelopeTypeControl
-	} else if err != nil && !errors.Is(err, wsdao.ErrOfflineMessageNotFound) {
-		if global.Logger != nil {
-			global.Logger.Errorw("ACK 物理删除离线密文失败",
+	if err != nil {
+		if !errors.Is(err, wsdao.ErrOfflineMessageNotFound) && global.Logger != nil {
+			global.Logger.Errorw("ACK 物理删除密文暂存记录失败",
 				"module", "ws_service",
 				"op", "msg_ack",
 				"err", err,
@@ -289,20 +293,14 @@ func (s *WebSocketService) HandleMsgAck(ctx context.Context, receiverID uint64, 
 				"server_msg_id", payload.ServerMsgID,
 			)
 		}
+		return
 	}
 
-	// If not from offline queue, look up sender in online delivery route map
-	if senderID == 0 && serverMsgID != "" {
-		senderID = s.popDeliveryRoute(serverMsgID)
-	}
-	if senderID == 0 && payload.PeerID > 0 {
-		senderID = payload.PeerID
-	}
-
-	if !isControl && senderID > 0 && s.sink != nil {
-		s.sendAck(senderID, "", webSocket_model.MsgAckPayload{
-			ServerMsgID: serverMsgID,
-			ClientMsgID: clientMsgID,
+	isControl := deletedRow.EnvelopeType == webSocket_model.EnvelopeTypeControl
+	if !isControl && deletedRow.SenderID > 0 && s.sink != nil {
+		s.sendAck(deletedRow.SenderID, "", webSocket_model.MsgAckPayload{
+			ServerMsgID: deletedRow.ServerMsgID,
+			ClientMsgID: deletedRow.ClientMsgID,
 			AckType:     webSocket_model.AckTypeClientDelivered,
 			PeerID:      receiverID,
 		})
@@ -315,14 +313,22 @@ func (s *WebSocketService) HandleMsgRead(ctx context.Context, readerID uint64, p
 		return
 	}
 
-	// Respect hide_read_receipt bidirectionally per PRD ("关闭后双向不可见")
-	readerPrivacy, _ := s.wsDAO.GetUserPrivacy(ctx, readerID)
-	if readerPrivacy.HideReadReceipt {
+	blocked, err := s.wsDAO.IsBlockedByReceiver(ctx, payload.PeerID, readerID)
+	if err != nil || blocked {
 		return
 	}
-	peerPrivacy, _ := s.wsDAO.GetUserPrivacy(ctx, payload.PeerID)
-	if peerPrivacy.HideReadReceipt {
-		return
+
+	// Normal read receipts respect hide_read_receipt bidirectionally;
+	// force_burn_sync (burn-after-reading) bypasses hide_read_receipt so both sides burn reliably.
+	if !payload.ForceBurnSync {
+		readerPrivacy, _ := s.wsDAO.GetUserPrivacy(ctx, readerID)
+		if readerPrivacy.HideReadReceipt {
+			return
+		}
+		peerPrivacy, _ := s.wsDAO.GetUserPrivacy(ctx, payload.PeerID)
+		if peerPrivacy.HideReadReceipt {
+			return
+		}
 	}
 
 	readAt := payload.ReadAt
@@ -330,13 +336,45 @@ func (s *WebSocketService) HandleMsgRead(ctx context.Context, readerID uint64, p
 		readAt = time.Now().UnixMilli()
 	}
 
+	delivered := false
 	if s.sink != nil && s.sink.IsUserOnline(payload.PeerID) {
 		if frame, err := buildFrame(webSocket_model.EventMsgRead, "", webSocket_model.MsgReadPayload{
-			PeerID:    readerID,
-			UpToMsgID: payload.UpToMsgID,
-			ReadAt:    readAt,
+			PeerID:        readerID,
+			UpToMsgID:     payload.UpToMsgID,
+			ReadAt:        readAt,
+			ForceBurnSync: payload.ForceBurnSync,
 		}); err == nil {
-			s.sink.SendToUser(payload.PeerID, frame)
+			delivered = s.sink.SendToUser(payload.PeerID, frame)
+		}
+	}
+
+	// When sender is offline and burn sync is required, persist burn_read control event for replay on reconnect.
+	if payload.ForceBurnSync && !delivered {
+		rawCtrl, err := json.Marshal(controlEventEnvelope{
+			Action:        "burn_read",
+			UpToMsgID:     payload.UpToMsgID,
+			ReadAt:        readAt,
+			ForceBurnSync: true,
+		})
+		if err == nil {
+			_, _, saveErr := s.wsDAO.SaveOfflineMessage(ctx, &webSocket_model.OfflineMessage{
+				ServerMsgID:  generateServerMsgID(),
+				ClientMsgID:  "burn_read:" + payload.UpToMsgID,
+				SenderID:     readerID,
+				ReceiverID:   payload.PeerID,
+				EnvelopeType: webSocket_model.EnvelopeTypeControl,
+				Ciphertext:   string(rawCtrl),
+				CreatedAt:    time.Now(),
+			})
+			if saveErr != nil && global.Logger != nil {
+				global.Logger.Errorw("离线阅后即焚已读控制事件入库失败",
+					"module", "ws_service",
+					"op", "msg_read",
+					"err", saveErr,
+					"user_id", readerID,
+					"peer_id", payload.PeerID,
+				)
+			}
 		}
 	}
 	metrics.WSMessagesTotal.WithLabelValues(webSocket_model.EventMsgRead, "ok").Inc()
@@ -368,7 +406,7 @@ func (s *WebSocketService) HandleMsgRevoke(ctx context.Context, senderID uint64,
 
 	// If peer is offline, persist control event so peer revokes locally upon reconnect
 	if !delivered {
-		rawCtrl, err := json.Marshal(controlRevokeEnvelope{
+		rawCtrl, err := json.Marshal(controlEventEnvelope{
 			Action:            "revoke",
 			TargetClientMsgID: payload.TargetClientMsgID,
 		})
@@ -462,23 +500,6 @@ func (s *WebSocketService) CleanupExpiredOfflineMessages(ctx context.Context, re
 		)
 	}
 	return deleted, nil
-}
-
-func (s *WebSocketService) rememberDeliveryRoute(serverMsgID string, senderID uint64) {
-	s.routeMu.Lock()
-	defer s.routeMu.Unlock()
-	if len(s.deliveryRoutes) > 20000 {
-		s.deliveryRoutes = make(map[string]uint64)
-	}
-	s.deliveryRoutes[serverMsgID] = senderID
-}
-
-func (s *WebSocketService) popDeliveryRoute(serverMsgID string) uint64 {
-	s.routeMu.Lock()
-	defer s.routeMu.Unlock()
-	senderID := s.deliveryRoutes[serverMsgID]
-	delete(s.deliveryRoutes, serverMsgID)
-	return senderID
 }
 
 func (s *WebSocketService) sendAck(targetUserID uint64, reqID string, payload webSocket_model.MsgAckPayload) {

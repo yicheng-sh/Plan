@@ -15,12 +15,13 @@
 
 | 版本 | 状态 | 核心目标 | 目录 |
 | :--- | :--- | :--- | :--- |
-| **V1.0** | 规划已冻结，待开发 | 极简 1v1 真端对端加密（E2EE）+ 阅后即焚 + 加密媒体 + 一键 Docker 自托管（Web/PWA） | [`v1.0/`](./v1.0/) |
+| **V1.0** | 7/7 模块已落盘 | 极简 1v1 真端对端加密（E2EE）+ 阅后即焚 + 加密媒体 + 一键 Docker 自托管（Web/PWA） | [`v1.0/`](./v1.0/) |
+| **V1.0.1** | 指令已就绪，待执行 | Telegram 级极简 UI 重构、阅后即焚（默认 3s + 多档位 + 离线可靠销毁）、后端消息可靠性与安全修复 | [`v1.0/04-V1.0.1-FIXES-AND-UI-POLISH.md`](./v1.0/04-V1.0.1-FIXES-AND-UI-POLISH.md) |
 | **V1.1** | 待规划 | 本地全文搜索、消息编辑、语音条、离线推送优化、PWA 移动端体验打磨 | 预留 |
-| **V2.0** | 待规划 | 加密群聊（Sender Keys / MLS）、多设备扫码同步、Capacitor 移动端打包 | 预留 |
+| **V2.0** | 待规划 | 加密群聊（Sender Keys / MLS）、多设备扫码同步、Capacitor 打包 Android APK、可选 Web3 防垃圾插件 | 预留 |
 
 ## 使用流程（配合 Antigravity）
 
 1. 将根目录 `AGENTS.md` 与当前版本的 `01-PRD.md`、`02-ARCHITECTURE-AND-PROTOCOL.md` 作为项目上下文提供给 Antigravity。
-2. 打开 `03-ANTIGRAVITY-PROMPTS.md`，严格按 **模块 1 → 模块 7** 的顺序，每次复制 1 个模块的指令交给 Antigravity 生成代码。
-3. 每个模块完成后，对照文末的 **验收标准（DoD）** 检查代码、测试与日志规范，全部通过后再继续下一个模块。
+2. 打开 `03-ANTIGRAVITY-PROMPTS.md`（或补丁指令 `04-V1.0.1-FIXES-AND-UI-POLISH.md`），每次复制 1 个阶段指令交给 Antigravity 生成代码。
+3. 每个阶段完成后，对照文末的 **验收标准（DoD）** 检查代码、测试与日志规范，全部通过后再继续下一阶段。

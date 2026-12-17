@@ -57,7 +57,7 @@ func setupModule6TestEnv(t *testing.T) (*gin.Engine, *gorm.DB, *service.MediaSer
 	if sqlDB, err := db.DB(); err == nil {
 		sqlDB.SetMaxOpenConns(1)
 	}
-	if err := db.AutoMigrate(&http_model.User{}, &http_model.MediaObject{}); err != nil {
+	if err := db.AutoMigrate(&http_model.User{}, &http_model.Contact{}, &http_model.MediaObject{}); err != nil {
 		t.Fatalf("failed to migrate tables: %v", err)
 	}
 
@@ -90,21 +90,24 @@ func setupModule6TestEnv(t *testing.T) (*gin.Engine, *gorm.DB, *service.MediaSer
 	}
 
 	userDAO := dao.NewGormUserDAO(db)
+	contactDAO := dao.NewGormContactDAO(db)
 	mediaDAO := dao.NewGormMediaDAO(db)
 	storage := &fakeObjectStorage{}
 	jwtManager := utils.NewJWTManager(cfg.JWT.Secret, cfg.JWT.AccessTTLMinutes, cfg.JWT.RefreshTTLHours)
 	rateLimiter := middleware.NewRateLimiter(nil)
 	authService := service.NewAuthService(userDAO, jwtManager)
 	userService := service.NewUserService(userDAO)
-	mediaService := service.NewMediaService(mediaDAO, storage, cfg.Media)
+	contactService := service.NewContactService(contactDAO, userDAO)
+	mediaService := service.NewMediaService(mediaDAO, contactDAO, storage, cfg.Media)
 
 	engine, err := router.SetupRouter(router.Dependencies{
-		Config:       cfg,
-		JWTManager:   jwtManager,
-		RateLimiter:  rateLimiter,
-		AuthService:  authService,
-		UserService:  userService,
-		MediaService: mediaService,
+		Config:         cfg,
+		JWTManager:     jwtManager,
+		RateLimiter:    rateLimiter,
+		AuthService:    authService,
+		UserService:    userService,
+		ContactService: contactService,
+		MediaService:   mediaService,
 	})
 	if err != nil {
 		t.Fatalf("SetupRouter failed: %v", err)
@@ -116,6 +119,7 @@ func TestMediaPresignUploadDownloadAndLimit(t *testing.T) {
 	r, _, _, _ := setupModule6TestEnv(t)
 	alice := registerTestUser(t, r, "alice_m6", "Alice")
 	bob := registerTestUser(t, r, "bob_m6", "Bob")
+	carol := registerTestUser(t, r, "carol_m6", "Carol")
 
 	// Reject 0 bytes
 	w, _ := doJSONRequest(t, r, http.MethodPost, "/api/v1/media/presign-upload", map[string]uint64{
@@ -133,7 +137,7 @@ func TestMediaPresignUploadDownloadAndLimit(t *testing.T) {
 		t.Fatalf("expected 400 for > 50MB upload, got %d", w.Code)
 	}
 
-	// Valid upload presign (1 MB)
+	// Valid upload presign (1 MB) by Alice
 	w, env := doJSONRequest(t, r, http.MethodPost, "/api/v1/media/presign-upload", map[string]uint64{
 		"size_bytes": 1024 * 1024,
 	}, alice.Tokens.AccessToken)
@@ -148,15 +152,46 @@ func TestMediaPresignUploadDownloadAndLimit(t *testing.T) {
 		t.Fatalf("unexpected presign upload response: %+v", upResp)
 	}
 
-	// Bob downloads presigned URL with valid auth
+	// Uploader Alice can download her own encrypted media
+	w, _ = doJSONRequest(t, r, http.MethodGet, fmt.Sprintf("/api/v1/media/presign-download/%s", upResp.ObjectKey), nil, alice.Tokens.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for uploader own download, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// Non-contact Carol is rejected with 403 Forbidden (IDOR protection)
+	w, _ = doJSONRequest(t, r, http.MethodGet, fmt.Sprintf("/api/v1/media/presign-download/%s", upResp.ObjectKey), nil, carol.Tokens.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-contact download, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// Alice adds Bob as a normal contact -> Bob can download Alice's encrypted media
+	w, _ = doJSONRequest(t, r, http.MethodPost, "/api/v1/contacts", map[string]uint64{
+		"peer_id": bob.User.ID,
+	}, alice.Tokens.AccessToken)
+	if w.Code != http.StatusCreated && w.Code != http.StatusOK {
+		t.Fatalf("failed to add bob contact: %d (%s)", w.Code, w.Body.String())
+	}
+
 	w, env = doJSONRequest(t, r, http.MethodGet, fmt.Sprintf("/api/v1/media/presign-download/%s", upResp.ObjectKey), nil, bob.Tokens.AccessToken)
 	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 for presign download, got %d (%s)", w.Code, w.Body.String())
+		t.Fatalf("expected 200 for contact presign download, got %d (%s)", w.Code, w.Body.String())
 	}
 	var dlResp http_model.PresignDownloadResponse
 	_ = json.Unmarshal(env.Data, &dlResp)
 	if dlResp.ObjectKey != upResp.ObjectKey || dlResp.SizeBytes != 1024*1024 || !strings.Contains(dlResp.DownloadURL, "op=get") {
 		t.Fatalf("unexpected presign download response: %+v", dlResp)
+	}
+
+	// Alice blocks Bob -> Bob is now rejected with 403 Forbidden
+	w, _ = doJSONRequest(t, r, http.MethodPatch, fmt.Sprintf("/api/v1/contacts/%d", bob.User.ID), map[string]int8{
+		"status": http_model.ContactStatusBlocked,
+	}, alice.Tokens.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("failed to block bob: %d (%s)", w.Code, w.Body.String())
+	}
+	w, _ = doJSONRequest(t, r, http.MethodGet, fmt.Sprintf("/api/v1/media/presign-download/%s", upResp.ObjectKey), nil, bob.Tokens.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for blocked contact download, got %d (%s)", w.Code, w.Body.String())
 	}
 
 	// Unknown object key returns 404

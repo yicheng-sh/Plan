@@ -10,7 +10,7 @@ mysql:
   host: "127.0.0.1"
   port: 3306
   user: "chat_user"
-  password: "chat_password"
+  password: "change_me_mysql_password"
   database: "chat_db"
   charset: "utf8mb4"
   max_idle_conns: 10
@@ -25,7 +25,7 @@ redis:
 minio:
   endpoint: "127.0.0.1:9000"
   access_key: "minioadmin"
-  secret_key: "minioadmin"
+  secret_key: "minioadmin123"
   bucket: "chat-media"
   use_ssl: false
   public_endpoint: ""

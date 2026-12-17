@@ -2,42 +2,50 @@
 
 :root,
 html[data-theme='light'] {
-  --chat-bg-page: #f4f6f9;
+  --chat-bg-page: #edf1f5;
   --chat-bg-surface: #ffffff;
-  --chat-bg-subtle: #eff2f6;
-  --chat-bg-hover: #f1f5f9;
-  --chat-bg-active: #e8f0fe;
-  --chat-bg-pinned: #fafbfd;
+  --chat-bg-subtle: #f2f4f7;
+  --chat-bg-hover: #f3f5f8;
+  --chat-bg-active: #e8f2ff;
+  --chat-bg-pinned: #f8fafc;
   --chat-bubble-in-bg: #ffffff;
-  --chat-bubble-out-bg: #dbeafe;
-  --chat-bubble-out-border: #bfdbfe;
-  --chat-text-primary: #111827;
-  --chat-text-secondary: #4b5563;
-  --chat-text-muted: #6b7280;
-  --chat-border-color: #e5e7eb;
-  --chat-border-subtle: #f1f5f9;
-  --chat-accent-color: #2563eb;
-  --chat-accent-hover: #1d4ed8;
+  --chat-bubble-out-bg: #dff0ff;
+  --chat-bubble-out-border: transparent;
+  --chat-bubble-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --chat-composer-bg: #f3f5f8;
+  --chat-burn-bg: rgba(234, 88, 12, 0.12);
+  --chat-burn-color: #ea580c;
+  --chat-text-primary: #14181f;
+  --chat-text-secondary: #4e5969;
+  --chat-text-muted: #86909c;
+  --chat-border-color: #e6eaf0;
+  --chat-border-subtle: #f1f3f6;
+  --chat-accent-color: #2b82e6;
+  --chat-accent-hover: #1d6fd1;
   color-scheme: light;
 }
 
 html[data-theme='dark'] {
-  --chat-bg-page: #0f1419;
-  --chat-bg-surface: #171e26;
-  --chat-bg-subtle: #1f2933;
-  --chat-bg-hover: #222e3a;
-  --chat-bg-active: #1e324a;
-  --chat-bg-pinned: #1a232d;
-  --chat-bubble-in-bg: #1e2732;
-  --chat-bubble-out-bg: #1d3a5f;
-  --chat-bubble-out-border: #274c77;
-  --chat-text-primary: #f3f4f6;
-  --chat-text-secondary: #cbd5e1;
-  --chat-text-muted: #94a3b8;
-  --chat-border-color: #293544;
-  --chat-border-subtle: #1f2937;
-  --chat-accent-color: #3b82f6;
-  --chat-accent-hover: #60a5fa;
+  --chat-bg-page: #0e1621;
+  --chat-bg-surface: #17212b;
+  --chat-bg-subtle: #202b36;
+  --chat-bg-hover: #202b36;
+  --chat-bg-active: #2b5278;
+  --chat-bg-pinned: #1b2633;
+  --chat-bubble-in-bg: #182533;
+  --chat-bubble-out-bg: #2b5278;
+  --chat-bubble-out-border: transparent;
+  --chat-bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --chat-composer-bg: #202b36;
+  --chat-burn-bg: rgba(251, 146, 60, 0.18);
+  --chat-burn-color: #fb923c;
+  --chat-text-primary: #f5f7fa;
+  --chat-text-secondary: #b9c5d3;
+  --chat-text-muted: #7f91a4;
+  --chat-border-color: #22303e;
+  --chat-border-subtle: #1c2733;
+  --chat-accent-color: #5288c1;
+  --chat-accent-hover: #649bd4;
   color-scheme: dark;
 }
 
@@ -56,4 +64,22 @@ body,
   background-color: @bg-page;
   color: @text-primary;
   -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(134, 144, 156, 0.3);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(134, 144, 156, 0.5);
 }

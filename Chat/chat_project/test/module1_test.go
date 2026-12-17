@@ -364,14 +364,17 @@ func TestLoginRateLimit(t *testing.T) {
 }
 
 func TestLoadDefaultConfigYAML(t *testing.T) {
-	cfg, err := config.Load("../src/config/config.yaml")
+	cfg, err := config.Load("../src/config/config.example.yaml")
 	if err != nil {
-		t.Fatalf("failed to load default config.yaml: %v", err)
+		t.Fatalf("failed to load default config.example.yaml: %v", err)
 	}
 	if cfg.Server.Port != 8090 {
 		t.Fatalf("expected default server port 8090, got %d", cfg.Server.Port)
 	}
+	if cfg.MinIO.SecretKey != "minioadmin123" {
+		t.Fatalf("expected default MinIO secret_key minioadmin123, got %s", cfg.MinIO.SecretKey)
+	}
 	if len(cfg.JWT.Whitelist) < 4 {
-		t.Fatalf("expected jwt.whitelist entries in config.yaml, got %v", cfg.JWT.Whitelist)
+		t.Fatalf("expected jwt.whitelist entries in config.example.yaml, got %v", cfg.JWT.Whitelist)
 	}
 }

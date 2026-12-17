@@ -10,6 +10,9 @@
     </div>
     <div v-if="!conversation" class="pane-empty">
       <div class="empty-card">
+        <div class="empty-icon">
+          <ChatIcon name="shield" :size="28" :stroke-width="1.6" />
+        </div>
         <h2>{{ t('common.appName') }}</h2>
         <p>{{ t('chat.emptyHint') }}</p>
       </div>
@@ -20,16 +23,16 @@
         <div class="header-left">
           <button
             type="button"
-            class="mobile-back-btn"
+            class="icon-btn mobile-back-btn"
             aria-label="Back"
             @click="$emit('back')"
           >
-            ←
+            <ChatIcon name="arrow-left" :size="20" />
           </button>
           <div class="peer-avatar">{{ peerInitial }}</div>
           <div class="peer-meta">
             <div class="peer-name">{{ conversation.peerNickname || conversation.peerUsername }}</div>
-            <div class="peer-status" :class="{ typing: isPeerTyping }">
+            <div class="peer-status" :class="{ typing: isPeerTyping, online: isPeerOnline }">
               {{ statusSubtitle }}
             </div>
           </div>
@@ -37,13 +40,23 @@
 
         <div class="header-actions">
           <el-dropdown trigger="click" @command="handleBurnSelect">
-            <el-button
-              size="small"
-              :type="conversation.burnTtlSeconds > 0 ? 'warning' : 'default'"
-              plain
+            <button
+              type="button"
+              class="icon-btn burn-trigger-btn"
+              :class="{ active: conversation.burnTtlSeconds > 0 }"
+              data-testid="burn-header-btn"
+              :aria-label="t('chat.burnBtn')"
+              :title="
+                conversation.burnTtlSeconds > 0
+                  ? `${t('chat.burnBtn')}: ${burnShortLabel(conversation.burnTtlSeconds)}`
+                  : t('chat.burnBtn')
+              "
             >
-              🔥 {{ conversation.burnTtlSeconds > 0 ? burnShortLabel(conversation.burnTtlSeconds) : t('chat.burnBtn') }}
-            </el-button>
+              <ChatIcon name="flame" :size="20" />
+              <span v-if="conversation.burnTtlSeconds > 0" class="burn-badge">
+                {{ formatBurnCompact(conversation.burnTtlSeconds) }}
+              </span>
+            </button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item
@@ -52,28 +65,56 @@
                   :command="opt.seconds"
                   :class="{ 'is-active-burn': conversation.burnTtlSeconds === opt.seconds }"
                 >
-                  {{ burnOptionLabel(opt.seconds) }}
+                  <span class="burn-menu-row">
+                    <span>{{ burnOptionLabel(opt.seconds) }}</span>
+                    <span v-if="opt.seconds === DEFAULT_QUICK_BURN_SECONDS" class="burn-default-tag">
+                      {{ t('burn.defaultTag') }}
+                    </span>
+                  </span>
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <el-button size="small" plain @click="safetyDrawerVisible = true">
-            {{ t('chat.safetyNumberBtn') }}
-          </el-button>
-          <el-button size="small" plain @click="handleTogglePin">
-            {{ conversation.pinned ? t('chat.unpinShort') : t('chat.pinShort') }}
-          </el-button>
-          <el-button size="small" plain @click="handleToggleMute">
-            {{ conversation.muted ? t('chat.unmuteShort') : t('chat.muteShort') }}
-          </el-button>
-          <el-button
-            size="small"
-            :type="blocked ? 'success' : 'danger'"
-            plain
-            @click="handleToggleBlock"
-          >
-            {{ blocked ? t('chat.unblockShort') : t('chat.blockShort') }}
-          </el-button>
+
+          <el-dropdown trigger="click" @command="handleMoreCommand">
+            <button
+              type="button"
+              class="icon-btn"
+              data-testid="more-menu-btn"
+              :aria-label="t('chat.moreActions')"
+              :title="t('chat.moreActions')"
+            >
+              <ChatIcon name="more-vertical" :size="20" />
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="pin">
+                  <span class="dropdown-item-row">
+                    <ChatIcon name="pin" :size="15" />
+                    <span>{{ conversation.pinned ? t('chat.unpinShort') : t('chat.pinShort') }}</span>
+                  </span>
+                </el-dropdown-item>
+                <el-dropdown-item command="mute">
+                  <span class="dropdown-item-row">
+                    <ChatIcon name="bell-off" :size="15" />
+                    <span>{{ conversation.muted ? t('chat.unmuteShort') : t('chat.muteShort') }}</span>
+                  </span>
+                </el-dropdown-item>
+                <el-dropdown-item command="safety">
+                  <span class="dropdown-item-row">
+                    <ChatIcon name="shield" :size="15" />
+                    <span>{{ t('chat.safetyNumberBtn') }}</span>
+                  </span>
+                </el-dropdown-item>
+                <el-dropdown-item divided command="block">
+                  <span class="dropdown-item-row" :class="{ 'is-danger': !blocked }">
+                    <ChatIcon name="ban" :size="15" />
+                    <span>{{ blocked ? t('chat.unblockShort') : t('chat.blockShort') }}</span>
+                  </span>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </div>
       </header>
 
@@ -144,7 +185,8 @@
                   :class="{ armed: msg.burnAt !== null }"
                   :title="msg.burnAt !== null ? t('burn.armedTip') : t('burn.waitingReadTip')"
                 >
-                  🔥 {{ formatBurnRemaining(msg.burnAt, msg.burnTtlSeconds, burnNowTick) }}
+                  <ChatIcon name="flame" :size="11" :stroke-width="2" />
+                  <span>{{ formatBurnRemaining(msg.burnAt, msg.burnTtlSeconds, burnNowTick) }}</span>
                 </span>
                 <span class="msg-time">{{ formatMsgTime(msg.createdAt) }}</span>
                 <span v-if="msg.direction === 'out'" class="msg-status" :class="`st-${msg.status}`">
@@ -156,7 +198,24 @@
                   >
                     {{ t('chat.statusFailedRetry') }}
                   </button>
-                  <template v-else>{{ statusText(msg.status) }}</template>
+                  <ChatIcon
+                    v-else-if="msg.status === 'sending'"
+                    name="clock"
+                    :size="13"
+                    :stroke-width="1.9"
+                  />
+                  <ChatIcon
+                    v-else-if="msg.status === 'sent'"
+                    name="check"
+                    :size="14"
+                    :stroke-width="2"
+                  />
+                  <ChatIcon
+                    v-else-if="msg.status === 'delivered' || msg.status === 'read'"
+                    name="check-double"
+                    :size="14"
+                    :stroke-width="2"
+                  />
                 </span>
               </div>
             </div>
@@ -203,14 +262,17 @@
           </span>
           <span class="reply-bar-text">{{ replyTarget.plaintextPayload.text }}</span>
         </div>
-        <button type="button" class="reply-cancel" @click="replyTarget = null">✕</button>
+        <button type="button" class="icon-btn-sm" :aria-label="t('common.close')" @click="replyTarget = null">
+          <ChatIcon name="x" :size="16" />
+        </button>
       </div>
 
       <!-- 待发送加密附件预览条 -->
       <div v-if="pendingFile" class="attachment-bar">
         <div class="attachment-info">
           <span class="attachment-name">
-            {{ isPendingImage ? '🖼️' : '📄' }} {{ pendingFile.name }}（{{ formatFileSize(pendingFile.size) }}）
+            <ChatIcon name="paperclip" :size="14" />
+            <span>{{ pendingFile.name }} ({{ formatFileSize(pendingFile.size) }})</span>
           </span>
           <div v-if="isPendingImage" class="attachment-options">
             <el-checkbox v-model="pendingViewOnce" size="small">{{ t('chat.viewOnceCheckbox') }}</el-checkbox>
@@ -228,7 +290,7 @@
         </div>
       </div>
 
-      <!-- 输入区 -->
+      <!-- 胶囊式一体输入区 -->
       <footer class="composer">
         <input
           ref="fileInputRef"
@@ -236,58 +298,89 @@
           class="hidden-file-input"
           @change="handleFileInputChange"
         >
-        <button
-          type="button"
-          class="emoji-trigger"
-          aria-label="Attach"
-          @click="triggerFilePicker"
-        >
-          📎
-        </button>
+        <div class="composer-capsule">
+          <button
+            type="button"
+            class="capsule-icon-btn"
+            :aria-label="t('chat.attachFile')"
+            :title="t('chat.attachFile')"
+            @click="triggerFilePicker"
+          >
+            <ChatIcon name="paperclip" :size="20" />
+          </button>
 
-        <el-popover placement="top-start" :width="280" trigger="click">
-          <template #reference>
-            <button type="button" class="emoji-trigger" aria-label="Emoji">
-              😊
-            </button>
-          </template>
-          <div class="emoji-grid">
-            <button
-              v-for="emoji in EMOJI_LIST"
-              :key="emoji"
-              type="button"
-              class="emoji-cell"
-              @click="appendEmoji(emoji)"
-            >
-              {{ emoji }}
-            </button>
+          <div class="composer-input-wrap">
+            <textarea
+              ref="textareaRef"
+              v-model="draftText"
+              class="composer-textarea"
+              rows="1"
+              :maxlength="MAX_TEXT_LEN"
+              :placeholder="t('chat.composerPlaceholder')"
+              @input="handleDraftInput"
+              @keydown="handleKeydown"
+              @paste="handlePaste"
+            />
+            <span v-if="draftText.length > 3500" class="char-counter">
+              {{ draftText.length }} / {{ MAX_TEXT_LEN }}
+            </span>
           </div>
-        </el-popover>
 
-        <div class="composer-input-wrap">
-          <textarea
-            ref="textareaRef"
-            v-model="draftText"
-            class="composer-textarea"
-            rows="2"
-            :maxlength="MAX_TEXT_LEN"
-            :placeholder="t('chat.composerPlaceholder')"
-            @input="handleDraftInput"
-            @keydown="handleKeydown"
-            @paste="handlePaste"
-          />
-          <span v-if="draftText.length > 3500" class="char-counter">
-            {{ draftText.length }} / {{ MAX_TEXT_LEN }}
-          </span>
+          <el-popover placement="top-end" :width="280" trigger="click">
+            <template #reference>
+              <button
+                type="button"
+                class="capsule-icon-btn"
+                :aria-label="t('chat.emoji')"
+                :title="t('chat.emoji')"
+              >
+                <ChatIcon name="smile" :size="20" />
+              </button>
+            </template>
+            <div class="emoji-grid">
+              <button
+                v-for="emoji in EMOJI_LIST"
+                :key="emoji"
+                type="button"
+                class="emoji-cell"
+                @click="appendEmoji(emoji)"
+              >
+                {{ emoji }}
+              </button>
+            </div>
+          </el-popover>
+
+          <button
+            type="button"
+            class="capsule-icon-btn quick-burn-btn"
+            :class="{ active: conversation.burnTtlSeconds > 0 }"
+            data-testid="quick-burn-btn"
+            :aria-label="
+              conversation.burnTtlSeconds > 0
+                ? t('chat.quickBurnOff', { duration: burnShortLabel(conversation.burnTtlSeconds) })
+                : t('chat.quickBurnOn')
+            "
+            :title="
+              conversation.burnTtlSeconds > 0
+                ? t('chat.quickBurnOff', { duration: burnShortLabel(conversation.burnTtlSeconds) })
+                : t('chat.quickBurnOn')
+            "
+            @click="handleQuickBurnToggle"
+          >
+            <ChatIcon name="flame" :size="20" />
+          </button>
         </div>
 
-        <el-button
-          type="primary"
+        <button
+          type="button"
+          class="send-circle-btn"
           :disabled="!canSend"
+          :aria-label="t('chat.sendBtn')"
+          :title="t('chat.sendBtn')"
           @click="handleSend"
         >
-          {{ t('chat.sendBtn') }}
-        </el-button>
+          <ChatIcon name="send" :size="18" />
+        </button>
       </footer>
 
       <!-- 消息右键菜单 -->
@@ -332,6 +425,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import ChatIcon from '@/components/ChatIcon.vue';
 import ForwardDialog from '@/components/ForwardDialog.vue';
 import SessionDetailsDrawer from '@/components/SessionDetailsDrawer.vue';
 import MediaMessageBubble from '@/components/MediaMessageBubble.vue';
@@ -343,13 +437,15 @@ import {
 } from '@/crypto/mediaCrypto';
 import {
   BURN_DURATION_OPTIONS,
+  DEFAULT_QUICK_BURN_SECONDS,
+  formatBurnCompact,
   formatBurnDuration,
   formatBurnRemaining,
   useBurnNowTick
 } from '@/composables/useBurnTimer';
 import { extractApiErrorMessage } from '@/api/http';
 import type { ContactItem, LocalConversation } from '@/types/contact';
-import type { LocalMessage, MessageStatus, PeerPresence, WSConnectionState } from '@/types/message';
+import type { LocalMessage, PeerPresence, WSConnectionState } from '@/types/message';
 
 const MAX_TEXT_LEN = 4000;
 const TYPING_THROTTLE_MS = 3000;
@@ -376,8 +472,14 @@ function burnOptionLabel(seconds: number): string {
   switch (seconds) {
     case 0:
       return t('burn.off');
+    case 3:
+      return t('burn.s3');
     case 5:
       return t('burn.s5');
+    case 10:
+      return t('burn.s10');
+    case 30:
+      return t('burn.s30');
     case 60:
       return t('burn.m1');
     case 3600:
@@ -393,8 +495,14 @@ function burnShortLabel(seconds: number): string {
   switch (seconds) {
     case 0:
       return t('burn.offShort');
+    case 3:
+      return t('burn.s3Short');
     case 5:
       return t('burn.s5Short');
+    case 10:
+      return t('burn.s10Short');
+    case 30:
+      return t('burn.s30Short');
     case 60:
       return t('burn.m1Short');
     case 3600:
@@ -485,6 +593,11 @@ const peerPresence = computed((): PeerPresence | undefined => {
   return getter(props.conversation.peerId);
 });
 
+const isPeerOnline = computed(() => {
+  const presence = peerPresence.value;
+  return Boolean(presence && !presence.hidden && presence.online);
+});
+
 const statusSubtitle = computed(() => {
   if (!props.conversation) return '';
   if (isPeerTyping.value) return t('chat.typing');
@@ -515,21 +628,6 @@ function setMessageEl(id: string, el: HTMLElement | null): void {
 function formatMsgTime(ms: number): string {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-function statusText(status: MessageStatus): string {
-  switch (status) {
-    case 'sending':
-      return t('chat.statusSending');
-    case 'sent':
-      return '✓';
-    case 'delivered':
-      return '✓✓';
-    case 'read':
-      return t('chat.statusRead');
-    default:
-      return '';
-  }
 }
 
 function findMessageById(id: string): LocalMessage | undefined {
@@ -573,7 +671,15 @@ function scrollToBottom(): void {
   });
 }
 
+function autoResizeTextarea(): void {
+  const el = textareaRef.value;
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+}
+
 function handleDraftInput(): void {
+  autoResizeTextarea();
   if (!props.conversation) return;
   const now = Date.now();
   if (now - lastTypingSentAt >= TYPING_THROTTLE_MS) {
@@ -599,7 +705,10 @@ function handleKeydown(event: KeyboardEvent): void {
 
 function appendEmoji(emoji: string): void {
   draftText.value += emoji;
-  textareaRef.value?.focus();
+  void nextTick(() => {
+    autoResizeTextarea();
+    textareaRef.value?.focus();
+  });
 }
 
 function stageAttachmentFile(file: File): void {
@@ -738,6 +847,7 @@ async function handleSend(): Promise<void> {
 
   draftText.value = '';
   replyTarget.value = null;
+  void nextTick(() => autoResizeTextarea());
 
   if (typingStopTimer) {
     clearTimeout(typingStopTimer);
@@ -842,6 +952,24 @@ async function handleBurnSelect(seconds: number): Promise<void> {
   });
 }
 
+async function handleQuickBurnToggle(): Promise<void> {
+  if (!props.conversation) return;
+  const nextSeconds = props.conversation.burnTtlSeconds > 0 ? 0 : DEFAULT_QUICK_BURN_SECONDS;
+  await handleBurnSelect(nextSeconds);
+}
+
+async function handleMoreCommand(command: string): Promise<void> {
+  if (command === 'pin') {
+    await handleTogglePin();
+  } else if (command === 'mute') {
+    await handleToggleMute();
+  } else if (command === 'safety') {
+    safetyDrawerVisible.value = true;
+  } else if (command === 'block') {
+    await handleToggleBlock();
+  }
+}
+
 async function handleTogglePin(): Promise<void> {
   if (!props.conversation) return;
   await store.dispatch('togglePinConversation', props.conversation.peerId);
@@ -915,26 +1043,40 @@ onBeforeUnmount(() => {
 }
 
 .empty-card {
-  max-width: 380px;
+  max-width: 360px;
   text-align: center;
   color: @text-secondary;
 
+  .empty-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 14px;
+    border-radius: 50%;
+    background-color: @bg-surface;
+    color: @accent-color;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: @bubble-shadow;
+  }
+
   h2 {
     margin: 0 0 8px;
-    font-size: 20px;
+    font-size: 19px;
+    font-weight: 600;
     color: @text-primary;
   }
 
   p {
     margin: 0;
     font-size: 13px;
-    line-height: 1.6;
+    line-height: 1.65;
   }
 }
 
 .chat-header {
   height: 60px;
-  padding: 0 16px;
+  padding: 0 18px;
   background-color: @bg-surface;
   border-bottom: 1px solid @border-color;
   display: flex;
@@ -947,28 +1089,62 @@ onBeforeUnmount(() => {
 .header-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: @text-secondary;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+
+  &:hover {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
+}
+
+.icon-btn-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: @text-muted;
+  cursor: pointer;
+
+  &:hover {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
 }
 
 .mobile-back-btn {
   display: none;
-  border: 1px solid @border-color;
-  background: transparent;
-  border-radius: @radius-sm;
-  padding: 4px 10px;
-  cursor: pointer;
-  color: @text-primary;
-  font-size: 15px;
+  padding: 0;
+  width: 36px;
 }
 
 .peer-avatar {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
-  background-color: #334155;
+  background-color: @accent-color;
   color: #ffffff;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -984,15 +1160,19 @@ onBeforeUnmount(() => {
   font-size: 15px;
   font-weight: 600;
   color: @text-primary;
+  line-height: 1.25;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .peer-status {
+  margin-top: 2px;
   font-size: 12px;
   color: @text-muted;
+  line-height: 1.2;
 
+  &.online,
   &.typing {
     color: @accent-color;
     font-weight: 500;
@@ -1002,17 +1182,60 @@ onBeforeUnmount(() => {
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
+.burn-trigger-btn.active {
+  color: @burn-color;
+  background-color: @burn-bg;
+  padding: 0 10px;
+
+  &:hover {
+    color: @burn-color;
+    background-color: @burn-bg;
+  }
+}
+
+.burn-badge {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.burn-menu-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 124px;
+}
+
+.burn-default-tag {
+  font-size: 11px;
+  color: @burn-color;
+  background-color: @burn-bg;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.dropdown-item-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+
+  &.is-danger {
+    color: @danger-color;
+  }
+}
+
 .ws-banner {
-  background-color: #fef3c7;
-  color: #92400e;
+  background-color: rgba(245, 158, 11, 0.14);
+  color: #b45309;
   font-size: 12px;
   text-align: center;
-  padding: 5px 12px;
-  border-bottom: 1px solid #fde68a;
+  padding: 6px 12px;
+  border-bottom: 1px solid rgba(245, 158, 11, 0.25);
 }
 
 .blocked-banner {
@@ -1022,14 +1245,18 @@ onBeforeUnmount(() => {
 .message-list {
   flex: 1;
   overflow-y: auto;
-  padding: 16px 20px;
+  padding: 18px 24px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .empty-messages {
   margin: auto;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background-color: @bg-surface;
+  box-shadow: @bubble-shadow;
   font-size: 13px;
   color: @text-muted;
 }
@@ -1039,7 +1266,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   transition: background-color 0.25s ease;
   border-radius: @radius-sm;
-  padding: 2px 4px;
+  padding: 1px 4px;
 
   &.is-out {
     align-items: flex-end;
@@ -1050,21 +1277,22 @@ onBeforeUnmount(() => {
   }
 
   &.is-highlighted {
-    background-color: #fef08a;
+    background-color: rgba(250, 204, 21, 0.26);
   }
 }
 
 .system-warning-pill {
   align-self: center;
-  max-width: 85%;
+  max-width: 82%;
   font-size: 12px;
   line-height: 1.5;
-  color: #92400e;
-  background-color: #fef3c7;
-  border: 1px solid #fcd34d;
-  padding: 6px 12px;
-  border-radius: @radius-sm;
+  color: @text-secondary;
+  background-color: @bg-surface;
+  box-shadow: @bubble-shadow;
+  padding: 5px 14px;
+  border-radius: 999px;
   text-align: center;
+  margin: 4px 0;
 }
 
 .revoked-pill {
@@ -1072,15 +1300,16 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: @text-muted;
   background-color: @bg-subtle;
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: 999px;
+  margin: 2px 0;
 }
 
 .bubble-wrap {
-  max-width: min(72%, 560px);
+  max-width: min(70%, 540px);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 
   &:hover .hover-actions {
     opacity: 1;
@@ -1093,17 +1322,20 @@ onBeforeUnmount(() => {
 }
 
 .msg-bubble {
-  padding: 9px 12px;
-  border-radius: 12px;
+  padding: 8px 12px 7px;
+  border-radius: 16px;
+  border-bottom-left-radius: 4px;
   background-color: @bubble-in-bg;
-  border: 1px solid @border-color;
+  box-shadow: @bubble-shadow;
   color: @text-primary;
   word-break: break-word;
+  min-width: 72px;
 }
 
 .is-out .msg-bubble {
   background-color: @bubble-out-bg;
-  border-color: @bubble-out-border;
+  border-bottom-left-radius: 16px;
+  border-bottom-right-radius: 4px;
 }
 
 .reply-quote {
@@ -1112,9 +1344,9 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   width: 100%;
   border: none;
-  border-left: 3px solid @accent-color;
-  background-color: rgba(255, 255, 255, 0.65);
-  border-radius: 4px;
+  border-left: 2.5px solid @accent-color;
+  background-color: rgba(43, 130, 230, 0.08);
+  border-radius: 6px;
   padding: 4px 8px;
   margin-bottom: 6px;
   cursor: pointer;
@@ -1137,38 +1369,47 @@ onBeforeUnmount(() => {
 }
 
 .msg-text {
-  font-size: 14px;
+  font-size: 14.5px;
   line-height: 1.5;
   white-space: pre-wrap;
 }
 
 .msg-meta {
-  margin-top: 4px;
+  margin-top: 3px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 5px;
   font-size: 11px;
+  line-height: 1;
   color: @text-muted;
 }
 
 .burn-pill {
-  font-size: 11px;
-  color: #b45309;
-  background-color: #fef3c7;
-  padding: 1px 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 10.5px;
+  color: @burn-color;
+  background-color: @burn-bg;
+  padding: 2px 6px;
   border-radius: 999px;
 
   &.armed {
     color: @danger-color;
-    background-color: #fee2e2;
+    background-color: rgba(220, 38, 38, 0.14);
     font-weight: 600;
   }
 }
 
-.msg-status.st-read {
-  color: @accent-color;
-  font-weight: 500;
+.msg-status {
+  display: inline-flex;
+  align-items: center;
+  color: @text-muted;
+
+  &.st-read {
+    color: @accent-color;
+  }
 }
 
 .retry-btn {
@@ -1190,22 +1431,22 @@ onBeforeUnmount(() => {
 }
 
 .action-chip {
-  border: 1px solid @border-color;
+  border: none;
   background-color: @bg-surface;
+  box-shadow: @bubble-shadow;
   color: @text-secondary;
   font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
   cursor: pointer;
 
   &:hover {
-    background-color: @bg-subtle;
+    background-color: @bg-hover;
     color: @text-primary;
   }
 
   &.danger:hover {
     color: @danger-color;
-    border-color: #fecaca;
   }
 }
 
@@ -1214,7 +1455,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 16px;
+  padding: 8px 18px;
   background-color: @bg-surface;
   border-top: 1px solid @border-color;
   border-left: 3px solid @accent-color;
@@ -1237,19 +1478,11 @@ onBeforeUnmount(() => {
   color: @text-secondary;
 }
 
-.reply-cancel {
-  border: none;
-  background: transparent;
-  color: @text-muted;
-  cursor: pointer;
-  font-size: 14px;
-}
-
 .drop-overlay {
   position: absolute;
   inset: 0;
   z-index: 50;
-  background-color: rgba(37, 99, 235, 0.14);
+  background-color: rgba(43, 130, 230, 0.12);
   border: 2px dashed @accent-color;
   display: flex;
   align-items: center;
@@ -1269,7 +1502,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 16px;
+  padding: 10px 18px;
   background-color: @bg-surface;
   border-top: 1px solid @border-color;
 }
@@ -1283,6 +1516,9 @@ onBeforeUnmount(() => {
 }
 
 .attachment-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 13px;
   font-weight: 500;
   color: @text-primary;
@@ -1307,21 +1543,53 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: flex-end;
   gap: 10px;
-  padding: 10px 16px;
+  padding: 10px 18px 14px;
   background-color: @bg-surface;
   border-top: 1px solid @border-color;
   flex-shrink: 0;
 }
 
-.emoji-trigger {
-  width: 36px;
-  height: 36px;
-  border: 1px solid @border-color;
-  border-radius: @radius-sm;
-  background-color: @bg-subtle;
-  font-size: 18px;
+.composer-capsule {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 24px;
+  background-color: @composer-bg;
+  border: 1px solid transparent;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+
+  &:focus-within {
+    border-color: @accent-color;
+    background-color: @bg-surface;
+  }
+}
+
+.capsule-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: @text-secondary;
   cursor: pointer;
   flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease;
+
+  &:hover {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
+
+  &.quick-burn-btn.active {
+    color: @burn-color;
+    background-color: @burn-bg;
+  }
 }
 
 .emoji-grid {
@@ -1345,45 +1613,76 @@ onBeforeUnmount(() => {
 
 .composer-input-wrap {
   flex: 1;
+  min-width: 0;
   position: relative;
+  display: flex;
+  align-items: center;
 }
 
 .composer-textarea {
   width: 100%;
   resize: none;
-  border: 1px solid @border-color;
-  border-radius: @radius-sm;
-  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  padding: 7px 6px;
   font-family: inherit;
   font-size: 14px;
   line-height: 1.45;
+  max-height: 132px;
+  overflow-y: auto;
   color: @text-primary;
-  background-color: @bg-page;
   outline: none;
 
-  &:focus {
-    border-color: @accent-color;
-    background-color: @bg-surface;
+  &::placeholder {
+    color: @text-muted;
   }
 }
 
 .char-counter {
   position: absolute;
-  right: 8px;
-  bottom: 6px;
-  font-size: 11px;
+  right: 6px;
+  bottom: 2px;
+  font-size: 10.5px;
   color: @text-muted;
+}
+
+.send-circle-btn {
+  width: 42px;
+  height: 42px;
+  border: none;
+  border-radius: 50%;
+  background-color: @accent-color;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+
+  &:hover:not(:disabled) {
+    background-color: @accent-hover;
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
 }
 
 .context-menu {
   position: fixed;
   z-index: 2000;
-  min-width: 140px;
+  min-width: 148px;
   background-color: @bg-surface;
   border: 1px solid @border-color;
-  border-radius: @radius-sm;
-  padding: 4px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+  border-radius: @radius-md;
+  padding: 5px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
   display: flex;
   flex-direction: column;
 }
@@ -1392,14 +1691,14 @@ onBeforeUnmount(() => {
   border: none;
   background: transparent;
   text-align: left;
-  padding: 8px 10px;
+  padding: 8px 12px;
   font-size: 13px;
   color: @text-primary;
-  border-radius: 4px;
+  border-radius: @radius-sm;
   cursor: pointer;
 
   &:hover {
-    background-color: @bg-subtle;
+    background-color: @bg-hover;
   }
 
   &.danger {
@@ -1410,8 +1709,6 @@ onBeforeUnmount(() => {
 @media (max-width: 767px) {
   .mobile-back-btn {
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 
   .chat-header {
@@ -1419,7 +1716,11 @@ onBeforeUnmount(() => {
   }
 
   .message-list {
-    padding: 12px;
+    padding: 12px 12px 8px;
+  }
+
+  .composer {
+    padding: 8px 10px 10px;
   }
 
   .bubble-wrap {

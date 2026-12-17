@@ -14,7 +14,7 @@ RUN apk add --no-cache ca-certificates tzdata wget
 WORKDIR /app
 
 COPY --from=builder /app/chat-server /app/chat-server
-COPY src/config/config.yaml /app/src/config/config.yaml
+COPY src/config/config.example.yaml /app/src/config/config.yaml
 
 EXPOSE 8090
 

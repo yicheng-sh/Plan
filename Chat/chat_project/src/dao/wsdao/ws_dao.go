@@ -77,7 +77,7 @@ func (d *GormWSDAO) SaveOfflineMessage(ctx context.Context, msg *webSocket_model
 	var inserted bool
 
 	err := d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if msg.ClientMsgID != "" && msg.EnvelopeType != webSocket_model.EnvelopeTypeControl {
+		if msg.ClientMsgID != "" {
 			err := tx.Where("sender_id = ? AND receiver_id = ? AND client_msg_id = ? AND envelope_type = ?",
 				msg.SenderID, msg.ReceiverID, msg.ClientMsgID, msg.EnvelopeType).
 				First(&saved).Error

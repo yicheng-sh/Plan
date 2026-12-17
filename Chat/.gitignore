@@ -3,9 +3,12 @@
 .idea/
 .vscode/
 
-# Env secrets
+# Env secrets & local backend config
 deploy/.env
 *.local
+*.pem
+*.key
+chat_project/src/config/config.yaml
 
 # Go build outputs
 chat_project/chat-server
