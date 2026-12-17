@@ -8,6 +8,13 @@ export interface MessageSearchOptions {
   nowMs?: number;
 }
 
+export interface MessagePageResult {
+  messages: LocalMessage[];
+  hasMore: boolean;
+}
+
+export type SharedMediaCategory = 'image' | 'file' | 'audio';
+
 export class MessageDAO {
   private readonly db: ChatLocalDatabase;
 
@@ -25,7 +32,103 @@ export class MessageDAO {
 
   async listByPeer(peerId: number): Promise<LocalMessage[]> {
     const rows = await this.db.messages.where('peerId').equals(peerId).toArray();
-    return rows.sort((a, b) => a.createdAt - b.createdAt);
+    return rows.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  }
+
+  /**
+   * Returns the latest `limit` messages for a conversation ordered chronologically (ASC),
+   * along with `hasMore` indicating whether older messages exist in IndexedDB.
+   */
+  async listByPeerLatest(peerId: number, limit = 50): Promise<MessagePageResult> {
+    const all = await this.listByPeer(peerId);
+    const safeLimit = Math.max(1, limit);
+    if (all.length <= safeLimit) {
+      return { messages: all, hasMore: false };
+    }
+    return {
+      messages: all.slice(all.length - safeLimit),
+      hasMore: true
+    };
+  }
+
+  /**
+   * Paginates older messages strictly before `beforeCreatedAt` (or same timestamp excluding already loaded IDs).
+   */
+  async listByPeerBefore(
+    peerId: number,
+    beforeCreatedAt: number,
+    limit = 50,
+    excludeIds?: ReadonlySet<string>
+  ): Promise<MessagePageResult> {
+    const all = await this.listByPeer(peerId);
+    const safeLimit = Math.max(1, limit);
+    const older = all.filter((m) => {
+      if (excludeIds?.has(m.id)) return false;
+      return m.createdAt <= beforeCreatedAt;
+    });
+    if (older.length <= safeLimit) {
+      return { messages: older, hasMore: false };
+    }
+    return {
+      messages: older.slice(older.length - safeLimit),
+      hasMore: true
+    };
+  }
+
+  /**
+   * Loads a contiguous tail window that guarantees `targetMsgId` is included (plus a small older buffer).
+   */
+  async listByPeerIncludingMessage(
+    peerId: number,
+    targetMsgId: string,
+    minWindow = 50
+  ): Promise<MessagePageResult & { found: boolean }> {
+    const all = await this.listByPeer(peerId);
+    const idx = all.findIndex((m) => m.id === targetMsgId || m.serverMsgId === targetMsgId);
+    if (idx < 0) {
+      const latest = await this.listByPeerLatest(peerId, minWindow);
+      return { ...latest, found: false };
+    }
+    const startIdx = Math.max(0, Math.min(idx - 10, all.length - Math.max(1, minWindow)));
+    return {
+      messages: all.slice(startIdx),
+      hasMore: startIdx > 0,
+      found: true
+    };
+  }
+
+  /**
+   * Local zero-knowledge Shared Media query by category ('image' | 'file' | 'audio').
+   * Strictly excludes revoked messages, expired burn messages, and consumed view-once images.
+   */
+  async listMediaByPeer(
+    peerId: number,
+    category: SharedMediaCategory,
+    options?: { limit?: number; nowMs?: number }
+  ): Promise<LocalMessage[]> {
+    const limit = Math.max(1, options?.limit ?? 100);
+    const nowMs = options?.nowMs ?? Date.now();
+    const rows = await this.db.messages.where('peerId').equals(peerId).toArray();
+
+    return rows
+      .filter((msg) => {
+        if (msg.contentType !== category) return false;
+        if (!msg.plaintextPayload.media) return false;
+        if (msg.status === 'revoked') return false;
+        if (msg.isViewOnce && msg.viewOnceConsumed) return false;
+        if (
+          msg.burnTtlSeconds > 0 &&
+          typeof msg.burnAt === 'number' &&
+          Number.isFinite(msg.burnAt) &&
+          msg.burnAt > 0 &&
+          msg.burnAt <= nowMs
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, limit);
   }
 
   async updateStatus(id: string, status: MessageStatus, serverMsgId?: string): Promise<void> {
@@ -176,6 +279,11 @@ export class MessageDAO {
     await this.db.messages.delete(id);
   }
 
+  async deleteLocalBatch(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.db.messages.bulkDelete(ids);
+  }
+
   async deleteAllForPeer(peerId: number): Promise<void> {
     await this.db.messages.where('peerId').equals(peerId).delete();
   }
@@ -202,7 +310,8 @@ export class MessageDAO {
         if (
           msg.contentType === 'system' ||
           msg.contentType === 'burn_timer_update' ||
-          msg.contentType === 'edit'
+          msg.contentType === 'edit' ||
+          msg.contentType === 'reaction'
         ) {
           return false;
         }
@@ -255,6 +364,60 @@ export class MessageDAO {
         text: trimmed
       },
       editedAt
+    };
+    await this.db.messages.put(updated);
+    return updated;
+  }
+
+  /**
+   * Adds or removes a userId's emoji reaction on a non-revoked, non-system message.
+   * Deduplicates user IDs, removes empty emoji keys, and preserves burn timers intact.
+   */
+  async applyMessageReaction(
+    messageId: string,
+    emoji: string,
+    userId: number,
+    action: 'add' | 'remove'
+  ): Promise<LocalMessage | undefined> {
+    const cleanEmoji = emoji.trim();
+    if (!cleanEmoji || userId <= 0) return undefined;
+
+    const existing = await this.db.messages.get(messageId);
+    if (!existing) return undefined;
+    if (
+      existing.status === 'revoked' ||
+      existing.contentType === 'system' ||
+      existing.contentType === 'burn_timer_update' ||
+      existing.contentType === 'edit' ||
+      existing.contentType === 'reaction'
+    ) {
+      return undefined;
+    }
+
+    const nextReactions: Record<string, number[]> = {};
+    for (const [k, v] of Object.entries(existing.reactions ?? {})) {
+      if (Array.isArray(v) && v.length > 0) {
+        nextReactions[k] = [...v];
+      }
+    }
+
+    const currentUsers = nextReactions[cleanEmoji] ?? [];
+    if (action === 'add') {
+      if (!currentUsers.includes(userId)) {
+        nextReactions[cleanEmoji] = [...currentUsers, userId];
+      }
+    } else {
+      const filtered = currentUsers.filter((uid) => uid !== userId);
+      if (filtered.length > 0) {
+        nextReactions[cleanEmoji] = filtered;
+      } else {
+        delete nextReactions[cleanEmoji];
+      }
+    }
+
+    const updated: LocalMessage = {
+      ...existing,
+      reactions: Object.keys(nextReactions).length > 0 ? nextReactions : undefined
     };
     await this.db.messages.put(updated);
     return updated;

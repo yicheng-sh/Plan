@@ -88,7 +88,8 @@ export default {
     removeContactSuccess: '已移除联系人',
     searchPlaceholder: '搜索本地消息或文件名...',
     searchEmpty: '未找到匹配的本地记录',
-    searchZeroKnowledgeHint: '仅在本地 IndexedDB 检索，不上传关键词'
+    searchZeroKnowledgeHint: '仅在本地 IndexedDB 检索，不上传关键词',
+    draftTag: '[草稿]'
   },
   addContact: {
     title: '添加联系人',
@@ -180,7 +181,26 @@ export default {
     voiceTooShort: '语音时长不足 1 秒，已取消',
     voiceMaxReached: '已达最长 120 秒录制上限',
     voiceUnsupported: '当前浏览器不支持语音录制',
-    voicePermissionDenied: '无法访问麦克风，请检查浏览器录音权限'
+    voicePermissionDenied: '无法访问麦克风，请检查浏览器录音权限',
+    dateToday: '今天',
+    dateYesterday: '昨天',
+    loadOlder: '加载更早消息',
+    loadingOlder: '正在加载历史消息...',
+    noMoreHistory: '已显示全部本地历史消息',
+    selectMessages: '多选',
+    selectedCount: '已选 {count} 条',
+    batchForward: '批量转发',
+    batchDelete: '批量删除',
+    exitSelect: '取消多选',
+    batchDeleteConfirmTitle: '批量删除本地消息',
+    batchDeleteConfirmBody: '确定删除选中的 {count} 条本地消息吗？仅清除本机记录，不影响对方。',
+    batchDeleteSuccess: '已删除 {count} 条本地消息',
+    forwardViewOnceSkipped: '已跳过 {count} 条不可转发的单次查看图片',
+    forwardNoValidMsg: '单次查看图片不可转发，当前没有可转发的消息',
+    forwardingProgress: '正在重新加密并转发...',
+    forwardFailed: '转发消息失败',
+    forwardedBatchSuccess: '已转发 {count} 条消息给 {name}',
+    sharedMediaBtn: '安全码与媒体库'
   },
   system: {
     identityChanged: '安全码已变更：对方的设备或加密身份密钥发生变化，请点击右上角「⋮」更多菜单中的「安全码」重新核验。',
@@ -247,7 +267,15 @@ export default {
     loadFailed: '暂无法获取对方公钥，请确认对方已登录初始化密钥',
     cryptoNotReady: '加密模块尚未初始化',
     safetyCopied: '安全码已复制到剪贴板',
-    verifyTip: '请通过当面或可信渠道核对以上 60 位数字（或扫描二维码）。若双方完全一致，说明当前加密通道不存在中间人攻击。'
+    verifyTip: '请通过当面或可信渠道核对以上 60 位数字（或扫描二维码）。若双方完全一致，说明当前加密通道不存在中间人攻击。',
+    tabSecurity: '安全与验证',
+    tabMedia: '媒体与文件',
+    mediaTabImages: '图片',
+    mediaTabFiles: '文件',
+    mediaTabAudio: '语音',
+    mediaEmpty: '当前会话暂无本地加密媒体记录',
+    mediaLocate: '定位消息',
+    mediaDecryptPreview: '解密预览'
   },
   backup: {
     title: '端对端密钥备份与恢复',

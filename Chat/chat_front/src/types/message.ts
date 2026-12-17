@@ -5,7 +5,16 @@ export type MessageContentType =
   | 'audio'
   | 'system'
   | 'burn_timer_update'
-  | 'edit';
+  | 'edit'
+  | 'reaction';
+
+export const PRESET_REACTION_EMOJIS = ['👍', '❤️', '😂', '🔥', '👀', '🙏'] as const;
+
+export interface MessageReactionPayload {
+  target_msg_id: string;
+  emoji: string;
+  action: 'add' | 'remove';
+}
 
 export type MessageDirection = 'in' | 'out';
 
@@ -34,6 +43,7 @@ export interface MessagePlaintext {
   view_once: boolean;
   media?: MediaAttachmentMeta;
   edit_target_id?: string;
+  reaction?: MessageReactionPayload;
 }
 
 /**
@@ -54,6 +64,7 @@ export interface LocalMessage {
   isViewOnce: boolean;
   viewOnceConsumed: boolean;
   editedAt?: number | null;
+  reactions?: Record<string, number[]>;
   createdAt: number;
 }
 

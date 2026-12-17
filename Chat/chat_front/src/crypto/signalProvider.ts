@@ -19,6 +19,7 @@ import {
   utf8ToArrayBuffer
 } from '@/crypto/encoding';
 import { computeSafetyNumber } from '@/crypto/safetyNumber';
+import { parseDecryptedPlaintext } from '@/crypto/plaintextParser';
 import {
   fetchPeerKeyBundle,
   fetchPreKeyCount,
@@ -238,19 +239,7 @@ export class SignalCryptoProvider implements CryptoProvider {
       }
 
       const json = arrayBufferToUtf8(decryptedBuf);
-      const parsed = JSON.parse(json) as Partial<MessagePlaintext>;
-      if (!parsed || parsed.v !== 1 || typeof parsed.type !== 'string') {
-        throw new Error('解密后的消息结构不合法');
-      }
-      return {
-        v: 1,
-        type: parsed.type,
-        text: typeof parsed.text === 'string' ? parsed.text : '',
-        reply_to: typeof parsed.reply_to === 'string' ? parsed.reply_to : null,
-        burn_ttl: typeof parsed.burn_ttl === 'number' ? parsed.burn_ttl : 0,
-        view_once: Boolean(parsed.view_once),
-        media: parsed.media
-      };
+      return parseDecryptedPlaintext(json);
     });
   }
 

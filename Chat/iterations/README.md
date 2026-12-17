@@ -17,7 +17,8 @@
 | :--- | :--- | :--- | :--- |
 | **V1.0** | 7/7 模块已落盘 | 极简 1v1 真端对端加密（E2EE）+ 阅后即焚 + 加密媒体 + 一键 Docker 自托管（Web/PWA） | [`v1.0/`](./v1.0/) |
 | **V1.0.1** | 已落盘（含热修补丁） | Telegram 级极简 UI 重构、阅后即焚（默认 3s + 8 档 + 离线可靠销毁）、后端消息可靠性与安全修复 | [`v1.0/04-V1.0.1-FIXES-AND-UI-POLISH.md`](./v1.0/04-V1.0.1-FIXES-AND-UI-POLISH.md) |
-| **V1.1** | 已落盘（5/5 模块 + 热修收口） | V1.0.1 遗留收口、本地零知识全文搜索、端对端加密消息编辑、加密语音条、隐私桌面通知与 PWA 打磨 | [`v1.1/01-V1.1-FEATURES-AND-POLISH.md`](./v1.1/01-V1.1-FEATURES-AND-POLISH.md) |
+| **V1.1** | 已落盘（待 V1.2 首模块修 2 处回归） | V1.0.1 遗留收口、本地零知识全文搜索、端对端加密消息编辑、加密语音条、隐私桌面通知与 PWA 打磨 | [`v1.1/01-V1.1-FEATURES-AND-POLISH.md`](./v1.1/01-V1.1-FEATURES-AND-POLISH.md) |
+| **V1.2** | 已落盘（6/6 模块） | V1.1 缺陷修复（`edit_target_id` 透传、草稿隔离）、E2EE 表情回应、日期分隔与分页跳转、会话本地媒体库、多选与媒体转发、`ChatWindow` 解耦 | [`v1.2/01-V1.2-FIXES-AND-EXPERIENCE.md`](./v1.2/01-V1.2-FIXES-AND-EXPERIENCE.md) |
 | **V2.0** | 待规划 | 加密群聊（Sender Keys / MLS）、多设备扫码同步、Capacitor 打包 Android APK、可选 Web3 防垃圾插件 | 预留 |
 
 ## 使用流程（配合 Antigravity）

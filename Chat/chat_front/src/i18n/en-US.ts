@@ -88,7 +88,8 @@ export default {
     removeContactSuccess: 'Contact removed',
     searchPlaceholder: 'Search local messages or files...',
     searchEmpty: 'No local matches found',
-    searchZeroKnowledgeHint: 'Searched strictly in local IndexedDB — never sent to server'
+    searchZeroKnowledgeHint: 'Searched strictly in local IndexedDB — never sent to server',
+    draftTag: '[Draft]'
   },
   addContact: {
     title: 'Add Contact',
@@ -180,7 +181,26 @@ export default {
     voiceTooShort: 'Voice note must be at least 1 second',
     voiceMaxReached: 'Reached 120s maximum recording length',
     voiceUnsupported: 'Voice recording is not supported in this browser',
-    voicePermissionDenied: 'Microphone access denied. Please check browser permissions.'
+    voicePermissionDenied: 'Microphone access denied. Please check browser permissions.',
+    dateToday: 'Today',
+    dateYesterday: 'Yesterday',
+    loadOlder: 'Load earlier messages',
+    loadingOlder: 'Loading history...',
+    noMoreHistory: 'Beginning of local chat history',
+    selectMessages: 'Select',
+    selectedCount: '{count} selected',
+    batchForward: 'Forward',
+    batchDelete: 'Delete',
+    exitSelect: 'Cancel',
+    batchDeleteConfirmTitle: 'Delete Selected Messages',
+    batchDeleteConfirmBody: 'Delete {count} selected local messages? This only removes records on your device.',
+    batchDeleteSuccess: 'Deleted {count} local messages',
+    forwardViewOnceSkipped: 'Skipped {count} view-once photo(s) which cannot be forwarded',
+    forwardNoValidMsg: 'View-once photos cannot be forwarded. No forwardable messages selected.',
+    forwardingProgress: 'Re-encrypting and forwarding...',
+    forwardFailed: 'Failed to forward messages',
+    forwardedBatchSuccess: 'Forwarded {count} message(s) to {name}',
+    sharedMediaBtn: 'Safety & Media'
   },
   system: {
     identityChanged: 'Safety number changed: peer device or encryption identity key changed. Open "⋮" → "Safety No." to re-verify.',
@@ -247,7 +267,15 @@ export default {
     loadFailed: 'Unable to fetch peer public key bundle yet.',
     cryptoNotReady: 'Encryption module is not initialized yet',
     safetyCopied: 'Safety number copied to clipboard',
-    verifyTip: 'Compare these 60 digits or scan the QR code out-of-band. Matching numbers confirm there is no man-in-the-middle attack.'
+    verifyTip: 'Compare these 60 digits or scan the QR code out-of-band. Matching numbers confirm there is no man-in-the-middle attack.',
+    tabSecurity: 'Security',
+    tabMedia: 'Shared Media',
+    mediaTabImages: 'Photos',
+    mediaTabFiles: 'Files',
+    mediaTabAudio: 'Voice',
+    mediaEmpty: 'No local encrypted media in this conversation',
+    mediaLocate: 'Jump to message',
+    mediaDecryptPreview: 'Decrypt'
   },
   backup: {
     title: 'Encrypted Key Backup & Restore',

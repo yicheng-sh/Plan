@@ -2,7 +2,7 @@
   <el-drawer
     :model-value="modelValue"
     :title="t('safety.title')"
-    size="360px"
+    size="380px"
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div v-if="conversation" class="drawer-content">
@@ -14,55 +14,197 @@
         </div>
       </div>
 
-      <div class="e2ee-badge">
-        <strong>{{ t('safety.e2eeEnabled') }}</strong>
-        <p>{{ t('safety.e2eeDesc') }}</p>
+      <div class="drawer-tabs">
+        <button
+          type="button"
+          class="drawer-tab-btn"
+          :class="{ active: activeTab === 'security' }"
+          data-testid="drawer-tab-security"
+          @click="activeTab = 'security'"
+        >
+          {{ t('safety.tabSecurity') }}
+        </button>
+        <button
+          type="button"
+          class="drawer-tab-btn"
+          :class="{ active: activeTab === 'media' }"
+          data-testid="drawer-tab-media"
+          @click="switchToMediaTab"
+        >
+          {{ t('safety.tabMedia') }}
+        </button>
       </div>
 
-      <section class="safety-section">
-        <div class="section-header">
-          <span>{{ t('safety.safetyNumberLabel') }}</span>
-          <el-button v-if="safetyInfo" link type="primary" size="small" @click="copyDigits">
-            {{ t('safety.copyDigits') }}
-          </el-button>
+      <!-- 标签 1：安全与验证（保留现有 60 位安全码与二维码） -->
+      <template v-if="activeTab === 'security'">
+        <div class="e2ee-badge">
+          <strong>{{ t('safety.e2eeEnabled') }}</strong>
+          <p>{{ t('safety.e2eeDesc') }}</p>
         </div>
 
-        <div v-if="loading" class="loading-box">{{ t('safety.computing') }}</div>
-
-        <el-alert
-          v-else-if="errorMsg"
-          :title="errorMsg"
-          type="warning"
-          :closable="false"
-          show-icon
-        />
-
-        <template v-else-if="safetyInfo">
-          <div class="qr-wrap">
-            <img :src="safetyInfo.qrDataUrl" :alt="t('safety.safetyNumberLabel')" class="qr-img">
+        <section class="safety-section">
+          <div class="section-header">
+            <span>{{ t('safety.safetyNumberLabel') }}</span>
+            <el-button v-if="safetyInfo" link type="primary" size="small" @click="copyDigits">
+              {{ t('safety.copyDigits') }}
+            </el-button>
           </div>
 
-          <div class="digits-grid" :aria-label="t('safety.safetyNumberLabel')">
-            <span v-for="(grp, idx) in safetyInfo.groups" :key="idx" class="digit-group">
-              {{ grp }}
-            </span>
-          </div>
+          <div v-if="loading" class="loading-box">{{ t('safety.computing') }}</div>
 
-          <p class="verify-tip">{{ t('safety.verifyTip') }}</p>
-        </template>
-      </section>
+          <el-alert
+            v-else-if="errorMsg"
+            :title="errorMsg"
+            type="warning"
+            :closable="false"
+            show-icon
+          />
+
+          <template v-else-if="safetyInfo">
+            <div class="qr-wrap">
+              <img :src="safetyInfo.qrDataUrl" :alt="t('safety.safetyNumberLabel')" class="qr-img">
+            </div>
+
+            <div class="digits-grid" :aria-label="t('safety.safetyNumberLabel')">
+              <span v-for="(grp, idx) in safetyInfo.groups" :key="idx" class="digit-group">
+                {{ grp }}
+              </span>
+            </div>
+
+            <p class="verify-tip">{{ t('safety.verifyTip') }}</p>
+          </template>
+        </section>
+      </template>
+
+      <!-- 标签 2：纯本地零知识会话媒体库 -->
+      <template v-else>
+        <div class="media-subtabs">
+          <button
+            type="button"
+            class="subtab-btn"
+            :class="{ active: mediaCategory === 'image' }"
+            @click="selectMediaCategory('image')"
+          >
+            {{ t('safety.mediaTabImages') }}
+          </button>
+          <button
+            type="button"
+            class="subtab-btn"
+            :class="{ active: mediaCategory === 'file' }"
+            @click="selectMediaCategory('file')"
+          >
+            {{ t('safety.mediaTabFiles') }}
+          </button>
+          <button
+            type="button"
+            class="subtab-btn"
+            :class="{ active: mediaCategory === 'audio' }"
+            @click="selectMediaCategory('audio')"
+          >
+            {{ t('safety.mediaTabAudio') }}
+          </button>
+        </div>
+
+        <div v-if="mediaLoading" class="loading-box">{{ t('common.loading') }}</div>
+        <div v-else-if="mediaItems.length === 0" class="loading-box">{{ t('safety.mediaEmpty') }}</div>
+
+        <!-- 图片网格 -->
+        <div v-else-if="mediaCategory === 'image'" class="media-image-grid">
+          <button
+            v-for="msg in mediaItems"
+            :key="msg.id"
+            type="button"
+            class="media-grid-cell"
+            :disabled="decryptingIds[msg.id]"
+            @click="handleOpenSharedImage(msg)"
+          >
+            <img
+              v-if="!msg.isViewOnce && decryptedImageUrls[msg.id]"
+              :src="decryptedImageUrls[msg.id]"
+              :alt="msg.plaintextPayload.media?.name || ''"
+              class="grid-thumb"
+            >
+            <div v-else class="grid-placeholder">
+              <ChatIcon :name="msg.isViewOnce ? 'eye' : 'image'" :size="20" />
+              <span class="grid-label">
+                {{
+                  decryptingIds[msg.id]
+                    ? t('common.loading')
+                    : msg.isViewOnce
+                      ? t('chat.viewOnceCheckbox')
+                      : t('safety.mediaDecryptPreview')
+                }}
+              </span>
+            </div>
+          </button>
+        </div>
+
+        <!-- 文件与语音列表 -->
+        <div v-else class="media-row-list">
+          <div v-for="msg in mediaItems" :key="msg.id" class="media-row-item">
+            <div class="media-row-icon">
+              <ChatIcon :name="mediaCategory === 'audio' ? 'mic' : 'file-text'" :size="18" />
+            </div>
+            <div class="media-row-info">
+              <div class="media-row-name">
+                {{ msg.plaintextPayload.media?.name || t('media.voiceLabel') }}
+              </div>
+              <div class="media-row-meta">
+                <span>
+                  {{
+                    mediaCategory === 'audio'
+                      ? formatAudioDuration(msg.plaintextPayload.media?.duration_sec ?? 0)
+                      : formatFileSize(msg.plaintextPayload.media?.size ?? 0)
+                  }}
+                </span>
+                <span>·</span>
+                <span>{{ formatDateLabel(msg.createdAt) }}</span>
+              </div>
+            </div>
+            <div class="media-row-actions">
+              <button
+                type="button"
+                class="row-action-btn"
+                @click="handleLocate(msg.id)"
+              >
+                {{ t('safety.mediaLocate') }}
+              </button>
+              <button
+                v-if="mediaCategory === 'file'"
+                type="button"
+                class="row-action-btn primary"
+                :disabled="decryptingIds[msg.id]"
+                @click="handleDownloadSharedFile(msg)"
+              >
+                {{ t('media.decryptDownload') }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </template>
     </div>
   </el-drawer>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
+import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
+import ChatIcon from '@/components/ChatIcon.vue';
 import { getActiveSignalProvider } from '@/crypto/index';
+import {
+  decryptMediaBytes,
+  formatAudioDuration,
+  formatFileSize
+} from '@/crypto/mediaCrypto';
+import { downloadEncryptedBlob, requestPresignDownload } from '@/api/media';
+import { getMediaObjectUrl, registerMediaObjectUrl } from '@/utils/mediaUrlRegistry';
 import { extractApiErrorMessage } from '@/api/http';
+import type { SharedMediaCategory } from '@/db/messageDao';
 import type { LocalConversation } from '@/types/contact';
 import type { SafetyNumberInfo } from '@/types/crypto';
+import type { LocalMessage } from '@/types/message';
 import { logger } from '@/utils/logger';
 
 const props = defineProps<{
@@ -70,11 +212,22 @@ const props = defineProps<{
   conversation: LocalConversation | null;
 }>();
 
-defineEmits<{
+const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void;
+  (e: 'locate-message', messageId: string): void;
+  (e: 'open-lightbox', payload: { url: string; fileName: string; viewOnce: boolean; message: LocalMessage }): void;
 }>();
 
 const { t } = useI18n();
+const store = useStore();
+
+const activeTab = ref<'security' | 'media'>('security');
+const mediaCategory = ref<SharedMediaCategory>('image');
+const mediaLoading = ref(false);
+const mediaItems = ref<LocalMessage[]>([]);
+const decryptedImageUrls = reactive<Record<string, string>>({});
+const decryptingIds = reactive<Record<string, boolean>>({});
+
 const loading = ref(false);
 const errorMsg = ref('');
 const safetyInfo = ref<SafetyNumberInfo | null>(null);
@@ -83,6 +236,11 @@ const peerInitial = computed(() => {
   const src = props.conversation?.peerNickname || props.conversation?.peerUsername || '?';
   return src.slice(0, 1).toUpperCase();
 });
+
+function formatDateLabel(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 async function loadSafetyNumber(): Promise<void> {
   if (!props.modelValue || !props.conversation) return;
@@ -110,6 +268,121 @@ async function loadSafetyNumber(): Promise<void> {
   }
 }
 
+async function loadSharedMedia(): Promise<void> {
+  if (!props.modelValue || !props.conversation) return;
+  mediaLoading.value = true;
+  try {
+    const list = (await store.dispatch('listSharedMedia', {
+      peerId: props.conversation.peerId,
+      category: mediaCategory.value,
+      limit: 100
+    })) as LocalMessage[];
+    mediaItems.value = list;
+
+    if (mediaCategory.value === 'image') {
+      for (const item of list) {
+        if (!item.isViewOnce) {
+          const cached = getMediaObjectUrl(item.id);
+          if (cached) {
+            decryptedImageUrls[item.id] = cached;
+          }
+        }
+      }
+    }
+  } finally {
+    mediaLoading.value = false;
+  }
+}
+
+function switchToMediaTab(): void {
+  activeTab.value = 'media';
+  void loadSharedMedia();
+}
+
+function selectMediaCategory(cat: SharedMediaCategory): void {
+  mediaCategory.value = cat;
+  void loadSharedMedia();
+}
+
+async function decryptMediaBlob(msg: LocalMessage): Promise<Blob> {
+  const media = msg.plaintextPayload.media;
+  if (!media) {
+    throw new Error(t('media.keyMissing'));
+  }
+  const presign = await requestPresignDownload(media.object_key);
+  const cipherBuf = await downloadEncryptedBlob(presign.download_url);
+  const plainBuf = await decryptMediaBytes(cipherBuf, {
+    fileKeyB64: media.file_key_b64,
+    ivB64: media.iv_b64,
+    expectedSha256Hex: media.sha256
+  });
+  return new Blob([plainBuf], { type: media.mime || 'application/octet-stream' });
+}
+
+async function handleOpenSharedImage(msg: LocalMessage): Promise<void> {
+  const media = msg.plaintextPayload.media;
+  if (!media || decryptingIds[msg.id]) return;
+
+  if (!msg.isViewOnce && decryptedImageUrls[msg.id]) {
+    emit('open-lightbox', {
+      url: decryptedImageUrls[msg.id],
+      fileName: media.name,
+      viewOnce: false,
+      message: msg
+    });
+    return;
+  }
+
+  decryptingIds[msg.id] = true;
+  try {
+    const blob = await decryptMediaBlob(msg);
+    const url = URL.createObjectURL(blob);
+    if (!msg.isViewOnce) {
+      registerMediaObjectUrl(msg.id, url);
+      decryptedImageUrls[msg.id] = url;
+    }
+    emit('open-lightbox', {
+      url,
+      fileName: media.name,
+      viewOnce: msg.isViewOnce,
+      message: msg
+    });
+  } catch (err) {
+    ElMessage.error(extractApiErrorMessage(err, t('media.decryptImageFailed')));
+    logger.warn('shared_media', 'decrypt_image', '会话媒体库解密图片失败', { msg_id: msg.id }, err);
+  } finally {
+    decryptingIds[msg.id] = false;
+  }
+}
+
+async function handleDownloadSharedFile(msg: LocalMessage): Promise<void> {
+  const media = msg.plaintextPayload.media;
+  if (!media || decryptingIds[msg.id]) return;
+
+  decryptingIds[msg.id] = true;
+  try {
+    const blob = await decryptMediaBlob(msg);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = media.name || 'download.bin';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (err) {
+    ElMessage.error(extractApiErrorMessage(err, t('media.decryptFileFailed')));
+    logger.warn('shared_media', 'decrypt_file', '会话媒体库解密文件失败', { msg_id: msg.id }, err);
+  } finally {
+    decryptingIds[msg.id] = false;
+  }
+}
+
+function handleLocate(messageId: string): void {
+  emit('update:modelValue', false);
+  emit('locate-message', messageId);
+}
+
 async function copyDigits(): Promise<void> {
   if (!safetyInfo.value) return;
   try {
@@ -123,7 +396,12 @@ async function copyDigits(): Promise<void> {
 watch(
   () => [props.modelValue, props.conversation?.peerId],
   () => {
-    void loadSafetyNumber();
+    if (props.modelValue) {
+      void loadSafetyNumber();
+      if (activeTab.value === 'media') {
+        void loadSharedMedia();
+      }
+    }
   }
 );
 </script>
@@ -134,7 +412,7 @@ watch(
 .drawer-content {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .peer-card {
@@ -149,7 +427,7 @@ watch(
   width: 42px;
   height: 42px;
   border-radius: 50%;
-  background-color: #334155;
+  background-color: @accent-color;
   color: #ffffff;
   font-size: 16px;
   font-weight: 600;
@@ -169,12 +447,39 @@ watch(
   color: @text-muted;
 }
 
+.drawer-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  background-color: @bg-subtle;
+  border-radius: 999px;
+}
+
+.drawer-tab-btn {
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding: 7px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: @text-secondary;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+
+  &.active {
+    background-color: @bg-surface;
+    color: @text-primary;
+    font-weight: 600;
+    box-shadow: @bubble-shadow;
+  }
+}
+
 .e2ee-badge {
-  background-color: #ecfdf5;
-  border: 1px solid #a7f3d0;
+  background-color: @success-bg;
+  border: 1px solid @success-border;
   border-radius: @radius-sm;
   padding: 10px 12px;
-  color: #065f46;
+  color: @success-text;
 
   strong {
     display: block;
@@ -250,5 +555,150 @@ watch(
   font-size: 12px;
   line-height: 1.6;
   color: @text-secondary;
+}
+
+.media-subtabs {
+  display: flex;
+  gap: 6px;
+}
+
+.subtab-btn {
+  flex: 1;
+  border: 1px solid @border-color;
+  background-color: @bg-surface;
+  color: @text-secondary;
+  font-size: 12.5px;
+  padding: 6px 8px;
+  border-radius: @radius-sm;
+  cursor: pointer;
+
+  &.active {
+    border-color: @accent-color;
+    color: @accent-color;
+    background-color: @bg-active;
+    font-weight: 600;
+  }
+}
+
+.media-image-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.media-grid-cell {
+  aspect-ratio: 1 / 1;
+  border: 1px solid @border-color;
+  border-radius: @radius-sm;
+  background-color: @bg-subtle;
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  &:hover {
+    border-color: @accent-color;
+  }
+}
+
+.grid-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.grid-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: @text-secondary;
+  padding: 6px;
+}
+
+.grid-label {
+  font-size: 10.5px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.media-row-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.media-row-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid @border-color;
+  border-radius: @radius-sm;
+  background-color: @bg-surface;
+}
+
+.media-row-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: @radius-sm;
+  background-color: @bg-subtle;
+  color: @accent-color;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.media-row-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.media-row-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: @text-primary;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-row-meta {
+  display: flex;
+  gap: 5px;
+  font-size: 11px;
+  color: @text-muted;
+  margin-top: 2px;
+}
+
+.media-row-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.row-action-btn {
+  border: none;
+  background: transparent;
+  color: @text-secondary;
+  font-size: 11.5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+
+  &:hover {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
+
+  &.primary {
+    color: @accent-color;
+    font-weight: 500;
+  }
 }
 </style>

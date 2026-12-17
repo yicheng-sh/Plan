@@ -40,4 +40,5 @@ export interface LocalConversation {
   pinned: boolean;
   muted: boolean;
   burnTtlSeconds: number;
+  draftText?: string;
 }

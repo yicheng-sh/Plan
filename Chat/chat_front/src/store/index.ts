@@ -11,19 +11,22 @@ import {
 } from '@/api/contact';
 import { deleteChatLocalDB } from '@/db/index';
 import { getConversationDAO } from '@/db/conversationDao';
-import { getMessageDAO } from '@/db/messageDao';
+import { getMessageDAO, type SharedMediaCategory } from '@/db/messageDao';
 import {
   activateSignalCryptoForUser,
   getCryptoProvider,
   resetCryptoProvider
 } from '@/crypto/index';
 import {
+  decryptMediaBytes,
   encryptMediaBytes,
   formatAudioDuration,
   isImageMime,
   prepareFileForEncryption
 } from '@/crypto/mediaCrypto';
 import {
+  downloadEncryptedBlob,
+  requestPresignDownload,
   requestPresignUpload,
   uploadEncryptedBlob
 } from '@/api/media';
@@ -74,10 +77,12 @@ export interface RootState {
   jumpToMessageId: string | null;
   wsState: WSConnectionState;
   messagesByPeer: Record<number, LocalMessage[]>;
+  hasMoreHistoryByPeer: Record<number, boolean>;
   typingByPeer: Record<number, boolean>;
   presenceByPeer: Record<number, PeerPresence>;
 }
 
+const DEFAULT_PAGE_SIZE = 50;
 const typingClearTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
 function tr(key: string, params?: Record<string, unknown>): string {
@@ -135,6 +140,7 @@ export const store = createStore<RootState>({
       jumpToMessageId: null,
       wsState: 'disconnected',
       messagesByPeer: {},
+      hasMoreHistoryByPeer: {},
       typingByPeer: {},
       presenceByPeer: {}
     };
@@ -153,6 +159,10 @@ export const store = createStore<RootState>({
     activeMessages(state): LocalMessage[] {
       if (state.activePeerId === null) return [];
       return state.messagesByPeer[state.activePeerId] ?? [];
+    },
+    activeHasMoreHistory(state): boolean {
+      if (state.activePeerId === null) return false;
+      return Boolean(state.hasMoreHistoryByPeer[state.activePeerId]);
     },
     isPeerBlocked:
       (state) =>
@@ -196,6 +206,7 @@ export const store = createStore<RootState>({
       state.activePeerId = null;
       state.jumpToMessageId = null;
       state.messagesByPeer = {};
+      state.hasMoreHistoryByPeer = {};
       state.typingByPeer = {};
       state.presenceByPeer = {};
       state.wsState = 'disconnected';
@@ -225,8 +236,15 @@ export const store = createStore<RootState>({
         [payload.peerId]: payload.messages
       };
     },
+    SET_PEER_HAS_MORE_HISTORY(state, payload: { peerId: number; hasMore: boolean }) {
+      state.hasMoreHistoryByPeer = {
+        ...state.hasMoreHistoryByPeer,
+        [payload.peerId]: payload.hasMore
+      };
+    },
     CLEAR_ALL_MESSAGES(state) {
       state.messagesByPeer = {};
+      state.hasMoreHistoryByPeer = {};
     },
     SET_PEER_TYPING(state, payload: { peerId: number; isTyping: boolean }) {
       state.typingByPeer = {
@@ -413,8 +431,70 @@ export const store = createStore<RootState>({
       const userId = state.user?.id;
       if (!userId) return;
       const msgDAO = getMessageDAO(userId);
-      const messages = await msgDAO.listByPeer(peerId);
-      commit('SET_PEER_MESSAGES', { peerId, messages });
+      const page = await msgDAO.listByPeerLatest(peerId, DEFAULT_PAGE_SIZE);
+      commit('SET_PEER_MESSAGES', { peerId, messages: page.messages });
+      commit('SET_PEER_HAS_MORE_HISTORY', { peerId, hasMore: page.hasMore });
+    },
+    async loadOlderMessages({ commit, state }, peerId: number): Promise<number> {
+      const userId = state.user?.id;
+      if (!userId) return 0;
+      const current = state.messagesByPeer[peerId] ?? [];
+      if (current.length === 0 || !state.hasMoreHistoryByPeer[peerId]) {
+        return 0;
+      }
+      const oldest = current[0];
+      const excludeIds = new Set(current.map((m) => m.id));
+      const msgDAO = getMessageDAO(userId);
+      const older = await msgDAO.listByPeerBefore(peerId, oldest.createdAt, DEFAULT_PAGE_SIZE, excludeIds);
+      if (older.messages.length === 0) {
+        commit('SET_PEER_HAS_MORE_HISTORY', { peerId, hasMore: false });
+        return 0;
+      }
+      commit('SET_PEER_MESSAGES', {
+        peerId,
+        messages: [...older.messages, ...current]
+      });
+      commit('SET_PEER_HAS_MORE_HISTORY', { peerId, hasMore: older.hasMore });
+      return older.messages.length;
+    },
+    async ensureMessageLoaded(
+      { commit, state },
+      payload: { peerId: number; targetMsgId: string }
+    ): Promise<boolean> {
+      const userId = state.user?.id;
+      if (!userId) return false;
+      const current = state.messagesByPeer[payload.peerId] ?? [];
+      if (current.some((m) => m.id === payload.targetMsgId || m.serverMsgId === payload.targetMsgId)) {
+        return true;
+      }
+      const msgDAO = getMessageDAO(userId);
+      const res = await msgDAO.listByPeerIncludingMessage(
+        payload.peerId,
+        payload.targetMsgId,
+        DEFAULT_PAGE_SIZE
+      );
+      commit('SET_PEER_MESSAGES', { peerId: payload.peerId, messages: res.messages });
+      commit('SET_PEER_HAS_MORE_HISTORY', { peerId: payload.peerId, hasMore: res.hasMore });
+      return res.found;
+    },
+    async saveConversationDraft(
+      { commit, state },
+      payload: { peerId: number; draftText: string }
+    ): Promise<void> {
+      const userId = state.user?.id;
+      if (!userId) return;
+      const convDAO = getConversationDAO(userId);
+      await convDAO.setDraftText(payload.peerId, payload.draftText);
+      commit('SET_CONVERSATIONS', await convDAO.listSorted());
+    },
+    async listSharedMedia(
+      { state },
+      payload: { peerId: number; category: SharedMediaCategory; limit?: number }
+    ): Promise<LocalMessage[]> {
+      const userId = state.user?.id;
+      if (!userId) return [];
+      const msgDAO = getMessageDAO(userId);
+      return msgDAO.listMediaByPeer(payload.peerId, payload.category, { limit: payload.limit });
     },
     async addContactAndOpen({ commit, dispatch, state }, payload: AddContactPayload): Promise<ContactItem> {
       const userId = state.user?.id;
@@ -460,7 +540,176 @@ export const store = createStore<RootState>({
       payload: { peerId: number; messageId: string }
     ): Promise<void> {
       await dispatch('selectConversation', payload.peerId);
+      await dispatch('ensureMessageLoaded', {
+        peerId: payload.peerId,
+        targetMsgId: payload.messageId
+      });
       commit('SET_JUMP_TO_MESSAGE_ID', payload.messageId);
+    },
+    async toggleMessageReaction(
+      { commit, state },
+      payload: { message: LocalMessage; emoji: string }
+    ): Promise<LocalMessage | null> {
+      const me = state.user;
+      if (!me) return null;
+      const { message, emoji } = payload;
+      const existingUsers = message.reactions?.[emoji] ?? [];
+      const action: 'add' | 'remove' = existingUsers.includes(me.id) ? 'remove' : 'add';
+
+      const msgDAO = getMessageDAO(me.id);
+      const updated = await msgDAO.applyMessageReaction(message.id, emoji, me.id, action);
+      if (!updated) return null;
+
+      const currentLen = Math.max(DEFAULT_PAGE_SIZE, (state.messagesByPeer[message.peerId] ?? []).length);
+      const page = await msgDAO.listByPeerLatest(message.peerId, currentLen);
+      commit('SET_PEER_MESSAGES', { peerId: message.peerId, messages: page.messages });
+      commit('SET_PEER_HAS_MORE_HISTORY', { peerId: message.peerId, hasMore: page.hasMore });
+
+      const controlPayload: MessagePlaintext = {
+        v: 1,
+        type: 'reaction',
+        text: '',
+        reply_to: null,
+        burn_ttl: 0,
+        view_once: false,
+        reaction: {
+          target_msg_id: message.id,
+          emoji,
+          action
+        }
+      };
+      try {
+        const encrypted = await getCryptoProvider().encrypt(message.peerId, controlPayload);
+        chatWSClient.sendMessage({
+          client_msg_id: `react_${createClientMsgId()}`,
+          to_user_id: message.peerId,
+          envelope_type: encrypted.envelopeType,
+          ciphertext: encrypted.ciphertext
+        });
+      } catch (err) {
+        logger.warn(
+          'chat',
+          'reaction',
+          '发送端对端加密表情回应失败',
+          { peer_id: message.peerId, target_msg_id: message.id },
+          err
+        );
+      }
+
+      return updated;
+    },
+    async deleteLocalMessagesBatch(
+      { commit, state },
+      payload: { peerId: number; messageIds: string[] }
+    ): Promise<number> {
+      const me = state.user;
+      if (!me || payload.messageIds.length === 0) return 0;
+
+      for (const id of payload.messageIds) {
+        revokeMediaObjectUrl(id);
+      }
+      const msgDAO = getMessageDAO(me.id);
+      const convDAO = getConversationDAO(me.id);
+      await msgDAO.deleteLocalBatch(payload.messageIds);
+
+      const currentLen = Math.max(DEFAULT_PAGE_SIZE, (state.messagesByPeer[payload.peerId] ?? []).length);
+      const page = await msgDAO.listByPeerLatest(payload.peerId, currentLen);
+      commit('SET_PEER_MESSAGES', { peerId: payload.peerId, messages: page.messages });
+      commit('SET_PEER_HAS_MORE_HISTORY', { peerId: payload.peerId, hasMore: page.hasMore });
+
+      const latestVisible = [...page.messages]
+        .reverse()
+        .find((m) => m.contentType !== 'system' && m.status !== 'revoked');
+      const existingConv = await convDAO.getByPeerId(payload.peerId);
+      if (existingConv) {
+        await convDAO.touchWithMessage({
+          peerId: payload.peerId,
+          preview: latestVisible ? buildPreview(latestVisible.plaintextPayload) : '',
+          timestamp: latestVisible?.createdAt ?? existingConv.lastMsgAt,
+          incrementUnread: false
+        });
+        commit('SET_CONVERSATIONS', await convDAO.listSorted());
+      }
+
+      logger.info('chat', 'batch_delete', '已批量删除本地消息记录', {
+        peer_id: payload.peerId,
+        count: payload.messageIds.length
+      });
+      return payload.messageIds.length;
+    },
+    async forwardMessagesToContact(
+      { dispatch, state },
+      payload: { messages: LocalMessage[]; targetPeerId: number }
+    ): Promise<{ forwardedCount: number; skippedViewOnceCount: number }> {
+      const me = state.user;
+      if (!me) return { forwardedCount: 0, skippedViewOnceCount: 0 };
+
+      const ordered = [...payload.messages].sort((a, b) => a.createdAt - b.createdAt);
+      let forwardedCount = 0;
+      let skippedViewOnceCount = 0;
+
+      for (const msg of ordered) {
+        if (msg.status === 'revoked' || msg.contentType === 'system') {
+          continue;
+        }
+        if (msg.isViewOnce) {
+          skippedViewOnceCount += 1;
+          continue;
+        }
+        if (msg.contentType === 'text') {
+          const text = msg.plaintextPayload.text.trim();
+          if (text) {
+            await dispatch('sendTextMessage', {
+              peerId: payload.targetPeerId,
+              text
+            });
+            forwardedCount += 1;
+          }
+          continue;
+        }
+        const media = msg.plaintextPayload.media;
+        if (
+          (msg.contentType === 'image' || msg.contentType === 'file' || msg.contentType === 'audio') &&
+          media
+        ) {
+          // Secure re-encryption: decrypt source blob client-side, then upload with brand-new random AES-256-GCM key & IV
+          const presign = await requestPresignDownload(media.object_key);
+          const cipherBuf = await downloadEncryptedBlob(presign.download_url);
+          const plainBuf = await decryptMediaBytes(cipherBuf, {
+            fileKeyB64: media.file_key_b64,
+            ivB64: media.iv_b64,
+            expectedSha256Hex: media.sha256
+          });
+          const plainBlob = new Blob([plainBuf], { type: media.mime || 'application/octet-stream' });
+
+          if (msg.contentType === 'audio') {
+            await dispatch('sendVoiceMessage', {
+              peerId: payload.targetPeerId,
+              blob: plainBlob,
+              mime: media.mime || 'audio/webm',
+              durationSec: media.duration_sec ?? 1
+            });
+          } else {
+            const rewrappedFile = new File([plainBlob], media.name || 'file.bin', {
+              type: media.mime || 'application/octet-stream'
+            });
+            await dispatch('sendMediaMessage', {
+              peerId: payload.targetPeerId,
+              file: rewrappedFile,
+              viewOnce: false,
+              compressImage: false
+            });
+          }
+          forwardedCount += 1;
+        }
+      }
+
+      logger.info('chat', 'forward_messages', '已完成端对端加密转发（媒体已使用全新密钥重加密）', {
+        target_peer_id: payload.targetPeerId,
+        forwarded_count: forwardedCount,
+        skipped_view_once: skippedViewOnceCount
+      });
+      return { forwardedCount, skippedViewOnceCount };
     },
     async searchLocalMessages(
       { state },
@@ -977,6 +1226,42 @@ export const store = createStore<RootState>({
             ? tr('system.burnEnabledPeer', { duration: durLabel })
             : tr('system.burnDisabledPeer');
         await dispatch('insertSystemWarning', { peerId: payload.from_user_id, text: sysText });
+
+        chatWSClient.sendAck({
+          server_msg_id: payload.server_msg_id,
+          client_msg_id: payload.client_msg_id,
+          ack_type: 'client_delivered',
+          peer_id: payload.from_user_id
+        });
+        return;
+      }
+
+      // Handle E2EE message reaction control envelope (owner verified, no unread/order/notify side effects)
+      if (plaintext.type === 'reaction') {
+        const rx = plaintext.reaction;
+        if (rx) {
+          const updated = await msgDAO.applyMessageReaction(
+            rx.target_msg_id,
+            rx.emoji,
+            payload.from_user_id,
+            rx.action
+          );
+          if (updated) {
+            const loadedLen = Math.max(
+              DEFAULT_PAGE_SIZE,
+              (state.messagesByPeer[payload.from_user_id] ?? []).length
+            );
+            const page = await msgDAO.listByPeerLatest(payload.from_user_id, loadedLen);
+            commit('SET_PEER_MESSAGES', {
+              peerId: payload.from_user_id,
+              messages: page.messages
+            });
+            commit('SET_PEER_HAS_MORE_HISTORY', {
+              peerId: payload.from_user_id,
+              hasMore: page.hasMore
+            });
+          }
+        }
 
         chatWSClient.sendAck({
           server_msg_id: payload.server_msg_id,

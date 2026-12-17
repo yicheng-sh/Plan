@@ -1,0 +1,448 @@
+<template>
+  <header class="chat-header">
+    <div class="header-left">
+      <button
+        type="button"
+        class="icon-btn mobile-back-btn"
+        aria-label="Back"
+        @click="$emit('back')"
+      >
+        <ChatIcon name="arrow-left" :size="20" />
+      </button>
+      <div class="peer-avatar">{{ peerInitial }}</div>
+      <div class="peer-meta">
+        <div class="peer-name">{{ conversation.peerNickname || conversation.peerUsername }}</div>
+        <div class="peer-status" :class="{ typing: isPeerTyping, online: isPeerOnline }">
+          {{ statusSubtitle }}
+        </div>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <el-dropdown trigger="click" @command="(s: number) => $emit('burn-select', s)">
+        <button
+          type="button"
+          class="icon-btn burn-trigger-btn"
+          :class="{ active: conversation.burnTtlSeconds > 0 }"
+          data-testid="burn-header-btn"
+          :aria-label="t('chat.burnBtn')"
+          :title="
+            conversation.burnTtlSeconds > 0
+              ? `${t('chat.burnBtn')}: ${burnShortLabel(conversation.burnTtlSeconds)}`
+              : t('chat.burnBtn')
+          "
+        >
+          <ChatIcon name="flame" :size="20" />
+          <span v-if="conversation.burnTtlSeconds > 0" class="burn-badge">
+            {{ formatBurnCompact(conversation.burnTtlSeconds) }}
+          </span>
+        </button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item
+              v-for="opt in BURN_DURATION_OPTIONS"
+              :key="opt.seconds"
+              :command="opt.seconds"
+              :class="{ 'is-active-burn': conversation.burnTtlSeconds === opt.seconds }"
+            >
+              <span class="burn-menu-row">
+                <span>{{ burnOptionLabel(opt.seconds) }}</span>
+                <span v-if="opt.seconds === DEFAULT_QUICK_BURN_SECONDS" class="burn-default-tag">
+                  {{ t('burn.defaultTag') }}
+                </span>
+              </span>
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+
+      <el-dropdown trigger="click" @command="(cmd: string) => $emit('more-command', cmd)">
+        <button
+          type="button"
+          class="icon-btn"
+          data-testid="more-menu-btn"
+          :aria-label="t('chat.moreActions')"
+          :title="t('chat.moreActions')"
+        >
+          <ChatIcon name="more-vertical" :size="20" />
+        </button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item command="search">
+              <span class="dropdown-item-row">
+                <ChatIcon name="search" :size="15" />
+                <span>{{ t('chat.searchInChat') }}</span>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item command="pin">
+              <span class="dropdown-item-row">
+                <ChatIcon name="pin" :size="15" />
+                <span>{{ conversation.pinned ? t('chat.unpinShort') : t('chat.pinShort') }}</span>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item command="mute">
+              <span class="dropdown-item-row">
+                <ChatIcon name="bell-off" :size="15" />
+                <span>{{ conversation.muted ? t('chat.unmuteShort') : t('chat.muteShort') }}</span>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item command="safety">
+              <span class="dropdown-item-row">
+                <ChatIcon name="shield" :size="15" />
+                <span>{{ t('chat.sharedMediaBtn') }}</span>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item divided command="block">
+              <span class="dropdown-item-row" :class="{ 'is-danger': !blocked }">
+                <ChatIcon name="ban" :size="15" />
+                <span>{{ blocked ? t('chat.unblockShort') : t('chat.blockShort') }}</span>
+              </span>
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+    </div>
+  </header>
+
+  <div v-if="inChatSearchOpen" class="inchat-search-bar">
+    <ChatIcon name="search" :size="15" class="inchat-search-icon" />
+    <input
+      ref="searchInputRef"
+      :value="inChatSearchQuery"
+      type="text"
+      class="inchat-search-input"
+      data-testid="inchat-search-input"
+      :placeholder="t('chat.searchInChatPlaceholder')"
+      @input="$emit('update:inChatSearchQuery', ($event.target as HTMLInputElement).value)"
+      @keydown.enter.prevent="$emit('step-search', 1)"
+      @keydown.esc.prevent="$emit('close-search')"
+    >
+    <span v-if="inChatSearchQuery.trim()" class="inchat-search-count">
+      {{
+        inChatMatchCount > 0
+          ? `${inChatMatchIndex + 1} / ${inChatMatchCount}`
+          : t('chat.searchNoMatch')
+      }}
+    </span>
+    <button
+      type="button"
+      class="icon-btn-sm"
+      :disabled="inChatMatchCount === 0"
+      aria-label="Previous match"
+      @click="$emit('step-search', -1)"
+    >
+      <ChatIcon name="chevron-up" :size="16" />
+    </button>
+    <button
+      type="button"
+      class="icon-btn-sm"
+      :disabled="inChatMatchCount === 0"
+      aria-label="Next match"
+      @click="$emit('step-search', 1)"
+    >
+      <ChatIcon name="chevron-down" :size="16" />
+    </button>
+    <button
+      type="button"
+      class="icon-btn-sm"
+      :aria-label="t('common.close')"
+      @click="$emit('close-search')"
+    >
+      <ChatIcon name="x" :size="16" />
+    </button>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+import ChatIcon from '@/components/ChatIcon.vue';
+import {
+  BURN_DURATION_OPTIONS,
+  DEFAULT_QUICK_BURN_SECONDS,
+  formatBurnCompact,
+  formatBurnDuration
+} from '@/composables/useBurnTimer';
+import type { LocalConversation } from '@/types/contact';
+
+defineProps<{
+  conversation: LocalConversation;
+  peerInitial: string;
+  statusSubtitle: string;
+  isPeerTyping: boolean;
+  isPeerOnline: boolean;
+  blocked: boolean;
+  inChatSearchOpen: boolean;
+  inChatSearchQuery: string;
+  inChatMatchCount: number;
+  inChatMatchIndex: number;
+}>();
+
+defineEmits<{
+  (e: 'back'): void;
+  (e: 'burn-select', seconds: number): void;
+  (e: 'more-command', command: string): void;
+  (e: 'update:inChatSearchQuery', val: string): void;
+  (e: 'step-search', delta: number): void;
+  (e: 'close-search'): void;
+}>();
+
+const { t } = useI18n();
+const searchInputRef = ref<HTMLInputElement | null>(null);
+
+function burnOptionLabel(seconds: number): string {
+  switch (seconds) {
+    case 0:
+      return t('burn.off');
+    case 3:
+      return t('burn.s3');
+    case 5:
+      return t('burn.s5');
+    case 10:
+      return t('burn.s10');
+    case 30:
+      return t('burn.s30');
+    case 60:
+      return t('burn.m1');
+    case 3600:
+      return t('burn.h1');
+    case 86400:
+      return t('burn.h24');
+    default:
+      return formatBurnDuration(seconds);
+  }
+}
+
+function burnShortLabel(seconds: number): string {
+  switch (seconds) {
+    case 0:
+      return t('burn.offShort');
+    case 3:
+      return t('burn.s3Short');
+    case 5:
+      return t('burn.s5Short');
+    case 10:
+      return t('burn.s10Short');
+    case 30:
+      return t('burn.s30Short');
+    case 60:
+      return t('burn.m1Short');
+    case 3600:
+      return t('burn.h1Short');
+    case 86400:
+      return t('burn.h24Short');
+    default:
+      return formatBurnDuration(seconds);
+  }
+}
+
+function focusSearchInput(): void {
+  searchInputRef.value?.focus();
+}
+
+defineExpose({ focusSearchInput });
+</script>
+
+<style scoped lang="less">
+@import '@/styles/variables.less';
+
+.chat-header {
+  height: 60px;
+  padding: 0 18px;
+  background-color: @bg-surface;
+  border-bottom: 1px solid @border-color;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: @text-secondary;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+
+  &:hover {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
+}
+
+.icon-btn-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: @text-muted;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.mobile-back-btn {
+  display: none;
+  padding: 0;
+  width: 36px;
+}
+
+.peer-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background-color: @accent-color;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.peer-meta {
+  min-width: 0;
+}
+
+.peer-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: @text-primary;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peer-status {
+  margin-top: 2px;
+  font-size: 12px;
+  color: @text-muted;
+  line-height: 1.2;
+
+  &.online,
+  &.typing {
+    color: @accent-color;
+    font-weight: 500;
+  }
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.burn-trigger-btn.active {
+  color: @burn-color;
+  background-color: @burn-bg;
+  padding: 0 10px;
+}
+
+.burn-badge {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.burn-menu-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 124px;
+}
+
+.burn-default-tag {
+  font-size: 11px;
+  color: @burn-color;
+  background-color: @burn-bg;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.dropdown-item-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+
+  &.is-danger {
+    color: @danger-color;
+  }
+}
+
+.inchat-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 16px;
+  background-color: @bg-surface;
+  border-bottom: 1px solid @border-color;
+  flex-shrink: 0;
+}
+
+.inchat-search-icon {
+  color: @text-muted;
+}
+
+.inchat-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  color: @text-primary;
+  outline: none;
+
+  &::placeholder {
+    color: @text-muted;
+  }
+}
+
+.inchat-search-count {
+  font-size: 12px;
+  color: @text-muted;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .mobile-back-btn {
+    display: inline-flex;
+  }
+
+  .chat-header {
+    padding: 0 10px;
+  }
+}
+</style>

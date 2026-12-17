@@ -71,7 +71,8 @@ export function shouldTriggerPrivacyNotification(ctx: NotificationTriggerContext
   if (
     ctx.contentType === 'system' ||
     ctx.contentType === 'burn_timer_update' ||
-    ctx.contentType === 'edit'
+    ctx.contentType === 'edit' ||
+    ctx.contentType === 'reaction'
   ) {
     return { notifyDesktop: false, playSound: false };
   }

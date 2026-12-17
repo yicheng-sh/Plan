@@ -118,6 +118,11 @@ export class ConversationDAO {
     await this.db.conversations.update(peerId, { burnTtlSeconds: Math.max(0, burnTtlSeconds) });
   }
 
+  async setDraftText(peerId: number, draftText: string): Promise<void> {
+    const normalized = draftText.trim().length > 0 ? draftText : '';
+    await this.db.conversations.update(peerId, { draftText: normalized });
+  }
+
   async touchWithMessage(params: {
     peerId: number;
     peerUsername?: string;

@@ -1,0 +1,745 @@
+<template>
+  <!-- 多选模式底部批量操作栏 -->
+  <footer v-if="selectionMode" class="composer batch-bar" data-testid="batch-action-bar">
+    <div class="batch-info">
+      {{ t('chat.selectedCount', { count: selectedCount }) }}
+    </div>
+    <div class="batch-actions">
+      <el-button
+        size="small"
+        type="primary"
+        :disabled="selectedCount === 0 || batchBusy"
+        :loading="batchBusy"
+        @click="$emit('batch-forward')"
+      >
+        {{ t('chat.batchForward') }}
+      </el-button>
+      <el-button
+        size="small"
+        type="danger"
+        plain
+        :disabled="selectedCount === 0 || batchBusy"
+        @click="$emit('batch-delete')"
+      >
+        {{ t('chat.batchDelete') }}
+      </el-button>
+      <el-button size="small" :disabled="batchBusy" @click="$emit('exit-select')">
+        {{ t('chat.exitSelect') }}
+      </el-button>
+    </div>
+  </footer>
+
+  <template v-else>
+    <!-- 编辑提示条 -->
+    <div v-if="editingTarget" class="reply-bar edit-bar">
+      <div class="reply-bar-info">
+        <ChatIcon name="edit-2" :size="13" class="edit-bar-icon" />
+        <span class="reply-bar-label">{{ t('chat.editingLabel') }}</span>
+        <span class="reply-bar-text">{{ editingTarget.plaintextPayload.text }}</span>
+      </div>
+      <button type="button" class="icon-btn-sm" :aria-label="t('common.cancel')" @click="$emit('cancel-edit')">
+        <ChatIcon name="x" :size="16" />
+      </button>
+    </div>
+
+    <!-- 回复预览条 -->
+    <div v-else-if="replyTarget" class="reply-bar">
+      <div class="reply-bar-info">
+        <span class="reply-bar-label">
+          {{
+            t('chat.replyingTo', {
+              name: replyTarget.direction === 'out' ? t('chat.selfLabel') : conversation.peerNickname
+            })
+          }}
+        </span>
+        <span class="reply-bar-text">{{ replyTarget.plaintextPayload.text || replyTarget.plaintextPayload.media?.name }}</span>
+      </div>
+      <button type="button" class="icon-btn-sm" :aria-label="t('common.close')" @click="$emit('cancel-reply')">
+        <ChatIcon name="x" :size="16" />
+      </button>
+    </div>
+
+    <!-- 待发送加密附件预览条 -->
+    <div v-if="pendingFile" class="attachment-bar">
+      <div class="attachment-info">
+        <span class="attachment-name">
+          <ChatIcon name="paperclip" :size="14" />
+          <span>{{ pendingFile.name }} ({{ formatFileSize(pendingFile.size) }})</span>
+        </span>
+        <div v-if="isPendingImage" class="attachment-options">
+          <el-checkbox
+            :model-value="pendingViewOnce"
+            size="small"
+            @update:model-value="$emit('update:pendingViewOnce', Boolean($event))"
+          >
+            {{ t('chat.viewOnceCheckbox') }}
+          </el-checkbox>
+          <el-checkbox
+            :model-value="pendingCompress"
+            size="small"
+            @update:model-value="$emit('update:pendingCompress', Boolean($event))"
+          >
+            {{ t('chat.compressCheckbox') }}
+          </el-checkbox>
+        </div>
+        <el-progress v-if="uploadingMedia" :percentage="uploadProgress" :stroke-width="5" />
+      </div>
+      <div class="attachment-actions">
+        <el-button size="small" :disabled="uploadingMedia" @click="$emit('clear-pending-file')">
+          {{ t('common.cancel') }}
+        </el-button>
+        <el-button size="small" type="primary" :loading="uploadingMedia" @click="$emit('send-media')">
+          {{ t('chat.encryptAndSend') }}
+        </el-button>
+      </div>
+    </div>
+
+    <!-- 加密语音录制条 / 胶囊式一体输入区 -->
+    <footer class="composer">
+      <input
+        ref="fileInputRef"
+        type="file"
+        class="hidden-file-input"
+        @change="handleFileInputChange"
+      >
+
+      <template v-if="isRecording">
+        <div class="voice-recording-bar">
+          <div class="voice-rec-status">
+            <span class="rec-dot" />
+            <span class="rec-label">{{ t('chat.voiceRecording') }}</span>
+            <span class="rec-timer">{{ formatVoiceTimer(voiceDurationSec) }}</span>
+          </div>
+          <div class="voice-rec-actions">
+            <el-button size="small" :disabled="uploadingVoice" @click="$emit('cancel-voice')">
+              {{ t('chat.voiceCancel') }}
+            </el-button>
+            <el-button size="small" type="primary" :loading="uploadingVoice" @click="$emit('finish-voice')">
+              {{ t('chat.voiceSend') }}
+            </el-button>
+          </div>
+        </div>
+      </template>
+
+      <template v-else>
+        <div class="composer-capsule">
+          <button
+            type="button"
+            class="capsule-icon-btn"
+            :aria-label="t('chat.attachFile')"
+            :title="t('chat.attachFile')"
+            @click="triggerFilePicker"
+          >
+            <ChatIcon name="paperclip" :size="20" />
+          </button>
+
+          <div class="composer-input-wrap">
+            <textarea
+              ref="textareaRef"
+              :value="draftText"
+              class="composer-textarea"
+              rows="1"
+              :maxlength="MAX_TEXT_LEN"
+              :placeholder="t('chat.composerPlaceholder')"
+              @input="onTextareaInput"
+              @keydown="onTextareaKeydown"
+              @paste="onTextareaPaste"
+              @focus="$emit('focus')"
+            />
+            <span v-if="draftText.length > 3500" class="char-counter">
+              {{ draftText.length }} / {{ MAX_TEXT_LEN }}
+            </span>
+          </div>
+
+          <el-popover placement="top-end" :width="280" trigger="click">
+            <template #reference>
+              <button
+                type="button"
+                class="capsule-icon-btn"
+                :aria-label="t('chat.emoji')"
+                :title="t('chat.emoji')"
+              >
+                <ChatIcon name="smile" :size="20" />
+              </button>
+            </template>
+            <div class="emoji-grid">
+              <button
+                v-for="emoji in EMOJI_LIST"
+                :key="emoji"
+                type="button"
+                class="emoji-cell"
+                @click="appendEmoji(emoji)"
+              >
+                {{ emoji }}
+              </button>
+            </div>
+          </el-popover>
+
+          <el-dropdown trigger="click" placement="top-end" @command="(s: number) => $emit('burn-select', s)">
+            <button
+              type="button"
+              class="capsule-icon-btn capsule-burn-btn"
+              :class="{ active: conversation.burnTtlSeconds > 0 }"
+              data-testid="quick-burn-btn"
+              :aria-label="t('chat.burnBtn')"
+              :title="t('chat.burnBtn')"
+            >
+              <ChatIcon name="flame" :size="20" />
+              <span v-if="conversation.burnTtlSeconds > 0" class="capsule-burn-badge">
+                {{ formatBurnCompact(conversation.burnTtlSeconds) }}
+              </span>
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  v-for="opt in BURN_DURATION_OPTIONS"
+                  :key="opt.seconds"
+                  :command="opt.seconds"
+                  :class="{ 'is-active-burn': conversation.burnTtlSeconds === opt.seconds }"
+                >
+                  <span class="burn-menu-row">
+                    <span>{{ burnOptionLabel(opt.seconds) }}</span>
+                    <span v-if="opt.seconds === DEFAULT_QUICK_BURN_SECONDS" class="burn-default-tag">
+                      {{ t('burn.defaultTag') }}
+                    </span>
+                  </span>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+
+          <button
+            v-if="!editingTarget"
+            type="button"
+            class="capsule-icon-btn"
+            data-testid="voice-record-btn"
+            :disabled="uploadingVoice"
+            :aria-label="t('chat.voiceStart')"
+            :title="t('chat.voiceStart')"
+            @click="$emit('start-voice')"
+          >
+            <ChatIcon name="mic" :size="20" />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="send-circle-btn"
+          :disabled="!canSend"
+          :aria-label="editingTarget ? t('chat.editSaveBtn') : t('chat.sendBtn')"
+          :title="editingTarget ? t('chat.editSaveBtn') : t('chat.sendBtn')"
+          @click="$emit('send')"
+        >
+          <ChatIcon :name="editingTarget ? 'check' : 'send'" :size="18" />
+        </button>
+      </template>
+    </footer>
+  </template>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import ChatIcon from '@/components/ChatIcon.vue';
+import { formatFileSize } from '@/crypto/mediaCrypto';
+import {
+  BURN_DURATION_OPTIONS,
+  DEFAULT_QUICK_BURN_SECONDS,
+  formatBurnCompact,
+  formatBurnDuration
+} from '@/composables/useBurnTimer';
+import { formatVoiceTimer } from '@/composables/useVoiceRecorder';
+import type { LocalConversation } from '@/types/contact';
+import type { LocalMessage } from '@/types/message';
+
+const MAX_TEXT_LEN = 4000;
+const EMOJI_LIST = [
+  '😀', '😂', '🥰', '😎', '🤔', '😅', '😭', '😡',
+  '👍', '👎', '👏', '🙏', '🤝', '🎉', '🔥', '❤️',
+  '✨', '💯', '🚀', '🔒', '🛡️', '📌', '⚡', '☕'
+];
+
+const props = defineProps<{
+  conversation: LocalConversation;
+  draftText: string;
+  replyTarget: LocalMessage | null;
+  editingTarget: LocalMessage | null;
+  pendingFile: File | null;
+  isPendingImage: boolean;
+  pendingViewOnce: boolean;
+  pendingCompress: boolean;
+  uploadingMedia: boolean;
+  uploadProgress: number;
+  isRecording: boolean;
+  voiceDurationSec: number;
+  uploadingVoice: boolean;
+  selectionMode: boolean;
+  selectedCount: number;
+  batchBusy: boolean;
+}>();
+
+const emit = defineEmits<{
+  (e: 'update:draftText', val: string): void;
+  (e: 'update:pendingViewOnce', val: boolean): void;
+  (e: 'update:pendingCompress', val: boolean): void;
+  (e: 'draft-input'): void;
+  (e: 'send'): void;
+  (e: 'cancel-reply'): void;
+  (e: 'cancel-edit'): void;
+  (e: 'stage-file', file: File): void;
+  (e: 'clear-pending-file'): void;
+  (e: 'send-media'): void;
+  (e: 'burn-select', seconds: number): void;
+  (e: 'start-voice'): void;
+  (e: 'cancel-voice'): void;
+  (e: 'finish-voice'): void;
+  (e: 'batch-forward'): void;
+  (e: 'batch-delete'): void;
+  (e: 'exit-select'): void;
+  (e: 'focus'): void;
+}>();
+
+const { t } = useI18n();
+const textareaRef = ref<HTMLTextAreaElement | null>(null);
+const fileInputRef = ref<HTMLInputElement | null>(null);
+
+const canSend = computed(() => {
+  const trimmed = props.draftText.trim();
+  return trimmed.length > 0 && trimmed.length <= MAX_TEXT_LEN;
+});
+
+function burnOptionLabel(seconds: number): string {
+  switch (seconds) {
+    case 0:
+      return t('burn.off');
+    case 3:
+      return t('burn.s3');
+    case 5:
+      return t('burn.s5');
+    case 10:
+      return t('burn.s10');
+    case 30:
+      return t('burn.s30');
+    case 60:
+      return t('burn.m1');
+    case 3600:
+      return t('burn.h1');
+    case 86400:
+      return t('burn.h24');
+    default:
+      return formatBurnDuration(seconds);
+  }
+}
+
+function autoResize(): void {
+  const el = textareaRef.value;
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+}
+
+function onTextareaInput(event: Event): void {
+  const val = (event.target as HTMLTextAreaElement).value;
+  emit('update:draftText', val);
+  emit('draft-input');
+  void nextTick(autoResize);
+}
+
+function onTextareaKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && props.editingTarget) {
+    event.preventDefault();
+    emit('cancel-edit');
+    return;
+  }
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    emit('send');
+  }
+}
+
+function onTextareaPaste(event: ClipboardEvent): void {
+  const items = event.clipboardData?.items;
+  if (!items) return;
+  for (let i = 0; i < items.length; i += 1) {
+    if (items[i].kind === 'file') {
+      const file = items[i].getAsFile();
+      if (file) {
+        event.preventDefault();
+        emit('stage-file', file);
+        return;
+      }
+    }
+  }
+}
+
+function appendEmoji(emoji: string): void {
+  emit('update:draftText', props.draftText + emoji);
+  void nextTick(() => {
+    autoResize();
+    textareaRef.value?.focus();
+  });
+}
+
+function triggerFilePicker(): void {
+  fileInputRef.value?.click();
+}
+
+function handleFileInputChange(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file) {
+    emit('stage-file', file);
+  }
+  input.value = '';
+}
+
+function focusTextarea(): void {
+  void nextTick(() => {
+    autoResize();
+    textareaRef.value?.focus();
+  });
+}
+
+watch(
+  () => props.draftText,
+  () => {
+    void nextTick(autoResize);
+  }
+);
+
+defineExpose({ focusTextarea, autoResize });
+</script>
+
+<style scoped lang="less">
+@import '@/styles/variables.less';
+
+.icon-btn-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: @text-muted;
+  cursor: pointer;
+
+  &:hover {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
+}
+
+.reply-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 18px;
+  background-color: @bg-surface;
+  border-top: 1px solid @border-color;
+  border-left: 3px solid @accent-color;
+}
+
+.edit-bar-icon {
+  color: @accent-color;
+  margin-right: 4px;
+}
+
+.reply-bar-info {
+  min-width: 0;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reply-bar-label {
+  font-weight: 600;
+  color: @accent-color;
+}
+
+.reply-bar-text {
+  color: @text-secondary;
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.attachment-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  background-color: @bg-surface;
+  border-top: 1px solid @border-color;
+}
+
+.attachment-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.attachment-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: @text-primary;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.attachment-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 10px 18px calc(14px + env(safe-area-inset-bottom));
+  background-color: @bg-surface;
+  border-top: 1px solid @border-color;
+  flex-shrink: 0;
+}
+
+.batch-bar {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.batch-info {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: @text-primary;
+}
+
+.batch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.voice-recording-bar {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 24px;
+  background-color: @composer-bg;
+}
+
+.voice-rec-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: @text-primary;
+}
+
+.rec-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: @danger-color;
+  animation: rec-pulse 1.1s infinite ease-in-out;
+}
+
+@keyframes rec-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.82);
+  }
+}
+
+.rec-timer {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: @danger-color;
+}
+
+.voice-rec-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.composer-capsule {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 24px;
+  background-color: @composer-bg;
+  border: 1px solid transparent;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+
+  &:focus-within {
+    border-color: @accent-color;
+    background-color: @bg-surface;
+  }
+}
+
+.capsule-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: @text-secondary;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease;
+
+  &:hover:not(:disabled) {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
+
+  &.capsule-burn-btn.active {
+    color: @burn-color;
+    background-color: @burn-bg;
+  }
+}
+
+.capsule-burn-badge {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.burn-menu-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 124px;
+}
+
+.burn-default-tag {
+  font-size: 11px;
+  color: @burn-color;
+  background-color: @burn-bg;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+
+.emoji-cell {
+  border: none;
+  background: transparent;
+  font-size: 20px;
+  padding: 4px;
+  border-radius: 6px;
+  cursor: pointer;
+
+  &:hover {
+    background-color: @bg-subtle;
+  }
+}
+
+.composer-input-wrap {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.composer-textarea {
+  width: 100%;
+  resize: none;
+  border: none;
+  background: transparent;
+  padding: 7px 6px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  max-height: 132px;
+  overflow-y: auto;
+  color: @text-primary;
+  outline: none;
+
+  &::placeholder {
+    color: @text-muted;
+  }
+}
+
+.char-counter {
+  position: absolute;
+  right: 6px;
+  bottom: 2px;
+  font-size: 10.5px;
+  color: @text-muted;
+}
+
+.send-circle-btn {
+  width: 42px;
+  height: 42px;
+  border: none;
+  border-radius: 50%;
+  background-color: @accent-color;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+
+  &:hover:not(:disabled) {
+    background-color: @accent-hover;
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+@media (max-width: 767px) {
+  .composer {
+    padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
+  }
+}
+</style>

@@ -145,7 +145,13 @@
                 <span v-if="conv.pinned" class="tag-inline">{{ t('sidebar.pinnedTag') }}</span>
                 <span v-if="conv.muted" class="tag-inline">{{ t('sidebar.mutedTag') }}</span>
                 <span v-if="isBlocked(conv.peerId)" class="tag-inline tag-blocked">{{ t('sidebar.blockedTag') }}</span>
-                {{ conv.lastMsgPreview || t('sidebar.noMessages') }}
+                <template v-if="activePeerId !== conv.peerId && conv.draftText && conv.draftText.trim()">
+                  <span class="tag-draft">{{ t('sidebar.draftTag') }}</span>
+                  {{ conv.draftText.trim().slice(0, 48) }}
+                </template>
+                <template v-else>
+                  {{ conv.lastMsgPreview || t('sidebar.noMessages') }}
+                </template>
               </span>
               <span
                 v-if="conv.unreadCount > 0"
@@ -810,6 +816,12 @@ onBeforeUnmount(() => {
     background-color: rgba(220, 38, 38, 0.15);
     color: @danger-color;
   }
+}
+
+.tag-draft {
+  color: @danger-color;
+  font-weight: 600;
+  margin-right: 4px;
 }
 
 .unread-badge {
