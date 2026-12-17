@@ -123,6 +123,11 @@ export class ConversationDAO {
     await this.db.conversations.update(peerId, { draftText: normalized });
   }
 
+  async setSafetyVerifiedDigits(peerId: number, digits: string | null): Promise<void> {
+    const normalized = digits && digits.trim().length > 0 ? digits.trim() : null;
+    await this.db.conversations.update(peerId, { safetyVerifiedDigits: normalized });
+  }
+
   async touchWithMessage(params: {
     peerId: number;
     peerUsername?: string;

@@ -46,6 +46,8 @@ export function useChatWindowActions(params: {
   const forwardDialogVisible = ref(false);
   const forwardingBusy = ref(false);
   const safetyDrawerVisible = ref(false);
+  const cryptoProofVisible = ref(false);
+  const cryptoProofTarget = ref<LocalMessage | null>(null);
   const highlightedMsgId = ref<string | null>(null);
   const loadingOlder = ref(false);
 
@@ -550,6 +552,15 @@ export function useChatWindowActions(params: {
     if (inChatSearchTimer) clearTimeout(inChatSearchTimer);
   }
 
+  function openCryptoProof(msg: LocalMessage): void {
+    cryptoProofTarget.value = msg;
+    cryptoProofVisible.value = true;
+  }
+
+  function openSafetyDrawer(): void {
+    safetyDrawerVisible.value = true;
+  }
+
   return {
     draftText,
     replyTarget,
@@ -557,6 +568,8 @@ export function useChatWindowActions(params: {
     forwardDialogVisible,
     forwardingBusy,
     safetyDrawerVisible,
+    cryptoProofVisible,
+    cryptoProofTarget,
     highlightedMsgId,
     loadingOlder,
     selectionMode,
@@ -606,6 +619,8 @@ export function useChatWindowActions(params: {
     stepInChatMatch,
     handleMoreCommand,
     handleGlobalShortcut,
+    openCryptoProof,
+    openSafetyDrawer,
     cleanup
   };
 }

@@ -35,6 +35,7 @@
         @back="$emit('back')"
         @burn-select="handleBurnSelect"
         @more-command="actions.handleMoreCommand"
+        @open-safety="actions.openSafetyDrawer"
         @update:in-chat-search-query="actions.inChatSearchQuery.value = $event"
         @step-search="actions.stepInChatMatch"
         @close-search="actions.closeInChatSearch"
@@ -69,6 +70,8 @@
         @load-older="actions.handleLoadOlder"
         @jump-to-message="actions.handleJumpToMessage"
         @open-lightbox="actions.handleOpenLightbox"
+        @open-safety="actions.openSafetyDrawer"
+        @inspect-crypto="actions.openCryptoProof"
         @retry="(m) => store.dispatch('retryFailedMessage', m)"
         @reply="actions.startReply"
         @edit="actions.startEdit"
@@ -133,6 +136,10 @@
         :view-once="actions.lightbox.viewOnce"
         @close="actions.handleCloseLightbox"
       />
+      <CryptoProofDialog
+        v-model="actions.cryptoProofVisible.value"
+        :message="actions.cryptoProofTarget.value"
+      />
     </template>
   </section>
 </template>
@@ -148,6 +155,7 @@ import MessageComposer from '@/components/chat/MessageComposer.vue';
 import ForwardDialog from '@/components/ForwardDialog.vue';
 import SessionDetailsDrawer from '@/components/SessionDetailsDrawer.vue';
 import MediaLightbox from '@/components/MediaLightbox.vue';
+import CryptoProofDialog from '@/components/chat/CryptoProofDialog.vue';
 import { useBurnNowTick } from '@/composables/useBurnTimer';
 import { useChatWindowActions } from '@/composables/useChatWindowActions';
 import type { UserProfile } from '@/types/auth';

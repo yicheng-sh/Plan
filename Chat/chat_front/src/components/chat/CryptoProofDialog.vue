@@ -1,0 +1,264 @@
+<template>
+  <el-dialog
+    :model-value="modelValue"
+    :title="t('safety.cryptoProofTitle')"
+    width="480px"
+    @update:model-value="$emit('update:modelValue', $event)"
+  >
+    <div v-if="message" class="proof-body" data-testid="crypto-proof-dialog">
+      <!-- 顶部验真徽章 -->
+      <div class="proof-hero">
+        <div class="proof-shield">
+          <ChatIcon name="shield" :size="22" :stroke-width="2" />
+        </div>
+        <div class="proof-hero-meta">
+          <div class="proof-title">{{ t('safety.cryptoProofProtected') }}</div>
+          <span class="protocol-pill">
+            {{
+              proof?.envelopeType === 1
+                ? t('safety.cryptoProofX3dh')
+                : t('safety.cryptoProofRatchet')
+            }}
+          </span>
+        </div>
+      </div>
+
+      <!-- 真实 Base64 密文快照 -->
+      <template v-if="proof">
+        <section class="code-card">
+          <div class="code-card-head">
+            <span class="code-card-title">{{ t('safety.cryptoProofCipherLabel') }}</span>
+            <div class="code-card-actions">
+              <span class="bytes-badge">{{ proof.ciphertextBytes }} Bytes</span>
+              <button
+                type="button"
+                class="copy-chip"
+                @click="copyText(proof.ciphertextPreview)"
+              >
+                <ChatIcon name="copy" :size="12" />
+                <span>{{ t('safety.cryptoProofCopyCipher') }}</span>
+              </button>
+            </div>
+          </div>
+          <pre class="code-box">{{ proof.ciphertextPreview }}</pre>
+        </section>
+
+        <!-- 媒体 SHA-256 与 AES-256-GCM 校验区 -->
+        <section v-if="proof.mediaSha256" class="code-card">
+          <div class="code-card-head">
+            <span class="code-card-title">{{ t('safety.cryptoProofMediaLabel') }}</span>
+            <button
+              type="button"
+              class="copy-chip"
+              @click="copyText(proof.mediaSha256)"
+            >
+              <ChatIcon name="copy" :size="12" />
+              <span>{{ t('safety.cryptoProofCopySha') }}</span>
+            </button>
+          </div>
+          <div class="media-alg-row">{{ t('safety.cryptoProofMediaAlg') }}</div>
+          <pre class="code-box sha-box">{{ proof.mediaSha256 }}</pre>
+        </section>
+
+        <p class="proof-note">{{ t('safety.cryptoProofNote') }}</p>
+      </template>
+
+      <!-- 历史旧消息无快照优雅降级 -->
+      <div v-else class="legacy-box">
+        <ChatIcon name="lock" :size="16" />
+        <span>{{ t('safety.cryptoProofLegacy') }}</span>
+      </div>
+    </div>
+  </el-dialog>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { ElMessage } from 'element-plus';
+import ChatIcon from '@/components/ChatIcon.vue';
+import type { LocalMessage } from '@/types/message';
+
+const props = defineProps<{
+  modelValue: boolean;
+  message: LocalMessage | null;
+}>();
+
+defineEmits<{
+  (e: 'update:modelValue', value: boolean): void;
+}>();
+
+const { t } = useI18n();
+const proof = computed(() => props.message?.cryptoProof ?? null);
+
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success(t('common.copied'));
+  } catch {
+    ElMessage.warning(t('common.clipboardDenied'));
+  }
+}
+</script>
+
+<style scoped lang="less">
+@import '@/styles/variables.less';
+
+.proof-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.proof-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: @radius-md;
+  background-color: @verified-bg;
+  border: 1px solid @glass-border;
+}
+
+.proof-shield {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background-color: @verified-color;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.proof-hero-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.proof-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: @text-primary;
+}
+
+.protocol-pill {
+  display: inline-flex;
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 600;
+  color: @verified-color;
+  background-color: @bg-surface;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid @glass-border;
+}
+
+.code-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: @radius-sm;
+  background-color: @code-bg;
+  border: 1px solid @border-color;
+}
+
+.code-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.code-card-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: @text-secondary;
+}
+
+.code-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bytes-badge {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: @text-muted;
+  background-color: @bg-surface;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid @border-color;
+}
+
+.copy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid @border-color;
+  background-color: @bg-surface;
+  color: @text-primary;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease;
+
+  &:hover {
+    border-color: @accent-color;
+    color: @accent-color;
+  }
+}
+
+.media-alg-row {
+  font-size: 11.5px;
+  color: @verified-color;
+  font-weight: 500;
+}
+
+.code-box {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background-color: @bg-surface;
+  border: 1px solid @border-subtle;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  color: @text-primary;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 140px;
+  overflow-y: auto;
+  user-select: all;
+}
+
+.sha-box {
+  font-size: 11.5px;
+}
+
+.proof-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: @text-secondary;
+}
+
+.legacy-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: @radius-sm;
+  background-color: @bg-subtle;
+  border: 1px solid @border-color;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: @text-secondary;
+}
+</style>

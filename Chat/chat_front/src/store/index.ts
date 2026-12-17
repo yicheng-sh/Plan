@@ -38,6 +38,11 @@ import { chatWSClient, createClientMsgId } from '@/ws/wsClient';
 import { formatBurnDuration } from '@/composables/useBurnTimer';
 import { i18n } from '@/i18n/index';
 import { triggerIncomingPrivacyAlert } from '@/utils/notification';
+import {
+  buildCryptoProof,
+  markMessageAnimating,
+  triggerMediaShimmer
+} from '@/utils/visualTrust';
 import type {
   AuthResponse,
   LoginPayload,
@@ -307,29 +312,49 @@ export const store = createStore<RootState>({
       logger.info('store', 'update_profile', '个人资料更新成功', { user_id: updated.id });
       return updated;
     },
-    async initCryptoKeys({ dispatch, state }): Promise<void> {
+    async initCryptoKeys({ commit, dispatch, state }): Promise<void> {
       const me = state.user;
       if (!me) return;
       const provider = activateSignalCryptoForUser(me.id, (peerId) => {
-        void dispatch('insertSystemWarning', {
-          peerId,
-          text: tr('system.identityChanged')
-        });
+        void (async () => {
+          const convDAO = getConversationDAO(me.id);
+          await convDAO.setSafetyVerifiedDigits(peerId, null);
+          commit('SET_CONVERSATIONS', await convDAO.listSorted());
+          await dispatch('insertSystemWarning', {
+            peerId,
+            text: tr('system.identityChanged')
+          });
+        })();
       });
       await provider.ensureInitialized();
     },
-    async reloadCryptoAfterBackupImport({ dispatch, state }): Promise<void> {
+    async reloadCryptoAfterBackupImport({ commit, dispatch, state }): Promise<void> {
       const me = state.user;
       if (!me) return;
       const provider = activateSignalCryptoForUser(me.id, (peerId) => {
-        void dispatch('insertSystemWarning', {
-          peerId,
-          text: tr('system.identityChanged')
-        });
+        void (async () => {
+          const convDAO = getConversationDAO(me.id);
+          await convDAO.setSafetyVerifiedDigits(peerId, null);
+          commit('SET_CONVERSATIONS', await convDAO.listSorted());
+          await dispatch('insertSystemWarning', {
+            peerId,
+            text: tr('system.identityChanged')
+          });
+        })();
       });
       provider.resetInitCache();
       await provider.syncCurrentPublicBundleToServer();
       await provider.ensureInitialized();
+    },
+    async setSafetyVerified(
+      { commit, state },
+      payload: { peerId: number; digits: string | null }
+    ): Promise<void> {
+      const me = state.user;
+      if (!me) return;
+      const convDAO = getConversationDAO(me.id);
+      await convDAO.setSafetyVerifiedDigits(payload.peerId, payload.digits);
+      commit('SET_CONVERSATIONS', await convDAO.listSorted());
     },
     async insertSystemWarning(
       { commit, state },
@@ -879,6 +904,18 @@ export const store = createStore<RootState>({
 
       try {
         const encryptedEnvelope = await getCryptoProvider().encrypt(payload.peerId, plaintext);
+        const proof = buildCryptoProof(
+          encryptedEnvelope.envelopeType,
+          encryptedEnvelope.ciphertext,
+          plaintext.media?.sha256
+        );
+        await msgDAO.updateCryptoProof(clientMsgId, proof);
+        localMsg.cryptoProof = proof;
+        triggerMediaShimmer(clientMsgId);
+        commit('SET_PEER_MESSAGES', {
+          peerId: payload.peerId,
+          messages: await msgDAO.listByPeer(payload.peerId)
+        });
         const sent = chatWSClient.sendMessage({
           client_msg_id: clientMsgId,
           to_user_id: payload.peerId,
@@ -962,6 +999,7 @@ export const store = createStore<RootState>({
         incrementUnread: false
       });
 
+      markMessageAnimating(clientMsgId, 'encrypt-out');
       commit('SET_PEER_MESSAGES', {
         peerId: payload.peerId,
         messages: await msgDAO.listByPeer(payload.peerId)
@@ -970,6 +1008,13 @@ export const store = createStore<RootState>({
 
       try {
         const encrypted = await getCryptoProvider().encrypt(payload.peerId, plaintext);
+        const proof = buildCryptoProof(encrypted.envelopeType, encrypted.ciphertext);
+        await msgDAO.updateCryptoProof(clientMsgId, proof);
+        localMsg.cryptoProof = proof;
+        commit('SET_PEER_MESSAGES', {
+          peerId: payload.peerId,
+          messages: await msgDAO.listByPeer(payload.peerId)
+        });
         const sent = chatWSClient.sendMessage({
           client_msg_id: clientMsgId,
           to_user_id: payload.peerId,
@@ -1082,6 +1127,18 @@ export const store = createStore<RootState>({
 
       try {
         const encryptedEnvelope = await getCryptoProvider().encrypt(payload.peerId, plaintext);
+        const proof = buildCryptoProof(
+          encryptedEnvelope.envelopeType,
+          encryptedEnvelope.ciphertext,
+          plaintext.media?.sha256
+        );
+        await msgDAO.updateCryptoProof(clientMsgId, proof);
+        localMsg.cryptoProof = proof;
+        triggerMediaShimmer(clientMsgId);
+        commit('SET_PEER_MESSAGES', {
+          peerId: payload.peerId,
+          messages: await msgDAO.listByPeer(payload.peerId)
+        });
         const sent = chatWSClient.sendMessage({
           client_msg_id: clientMsgId,
           to_user_id: payload.peerId,
@@ -1139,6 +1196,14 @@ export const store = createStore<RootState>({
 
       try {
         const encrypted = await getCryptoProvider().encrypt(message.peerId, message.plaintextPayload);
+        await msgDAO.updateCryptoProof(
+          message.id,
+          buildCryptoProof(
+            encrypted.envelopeType,
+            encrypted.ciphertext,
+            message.plaintextPayload.media?.sha256
+          )
+        );
         const sent = chatWSClient.sendMessage({
           client_msg_id: message.id,
           to_user_id: message.peerId,
@@ -1315,6 +1380,11 @@ export const store = createStore<RootState>({
       const existing = await msgDAO.getById(payload.client_msg_id);
       const createdAt = payload.created_at || Date.now();
       if (!existing) {
+        const cryptoProof = buildCryptoProof(
+          payload.envelope_type,
+          payload.ciphertext,
+          plaintext.media?.sha256
+        );
         const incoming: LocalMessage = {
           id: payload.client_msg_id,
           serverMsgId: payload.server_msg_id,
@@ -1329,11 +1399,19 @@ export const store = createStore<RootState>({
           burnAt: null,
           isViewOnce: Boolean(plaintext.view_once),
           viewOnceConsumed: false,
+          cryptoProof,
           createdAt
         };
         await msgDAO.put(incoming);
 
         const isActive = state.activePeerId === payload.from_user_id;
+        if (isActive) {
+          if (plaintext.type === 'text') {
+            markMessageAnimating(payload.client_msg_id, 'decrypt-in');
+          } else if (plaintext.type === 'image' || plaintext.type === 'file' || plaintext.type === 'audio') {
+            triggerMediaShimmer(payload.client_msg_id);
+          }
+        }
         const contact = state.contacts.find((c) => c.peer_id === payload.from_user_id);
         const existingConvBefore = await convDAO.getByPeerId(payload.from_user_id);
         await convDAO.touchWithMessage({

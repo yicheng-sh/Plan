@@ -89,7 +89,10 @@ export default {
     searchPlaceholder: '搜索本地消息或文件名...',
     searchEmpty: '未找到匹配的本地记录',
     searchZeroKnowledgeHint: '仅在本地 IndexedDB 检索，不上传关键词',
-    draftTag: '[草稿]'
+    draftTag: '[草稿]',
+    remoteLookupAction: '在服务器精确查找 @{username} 并发起会话',
+    remoteLookupHint: '仅在你主动点击后向服务器发起单次精确查询',
+    remoteLookupNotFound: '服务器未找到用户名 @{username}'
   },
   addContact: {
     title: '添加联系人',
@@ -200,7 +203,14 @@ export default {
     forwardingProgress: '正在重新加密并转发...',
     forwardFailed: '转发消息失败',
     forwardedBatchSuccess: '已转发 {count} 条消息给 {name}',
-    sharedMediaBtn: '安全码与媒体库'
+    sharedMediaBtn: '安全码与媒体库',
+    inspectCrypto: '查看加密详情',
+    moreMenuBtn: '更多操作',
+    verifiedTooltip: '已核验 60 位安全码（点击查看）',
+    unverifiedTooltip: '端对端加密（点击核验 60 位安全码）',
+    contractCardTitle: '此对话默认启用 Signal 双棘轮端对端加密',
+    contractCardDesc: '所有消息与媒体均在你的设备上本地加密，服务端无法读取任何明文。',
+    contractCardAction: '核验 60 位安全码'
   },
   system: {
     identityChanged: '安全码已变更：对方的设备或加密身份密钥发生变化，请点击右上角「⋮」更多菜单中的「安全码」重新核验。',
@@ -275,7 +285,23 @@ export default {
     mediaTabAudio: '语音',
     mediaEmpty: '当前会话暂无本地加密媒体记录',
     mediaLocate: '定位消息',
-    mediaDecryptPreview: '解密预览'
+    mediaDecryptPreview: '解密预览',
+    markVerified: '我已核对，标记为已核验',
+    unmarkVerified: '取消已核验标记',
+    verifiedBadge: '已核验身份',
+    verifiedSuccess: '已标记该联系人安全码为已核验',
+    unverifiedSuccess: '已取消安全码核验标记',
+    cryptoProofTitle: '端对端加密验真证书',
+    cryptoProofProtected: '此消息受端对端加密保护',
+    cryptoProofX3dh: 'Signal X3DH + Double Ratchet',
+    cryptoProofRatchet: 'Signal Double Ratchet',
+    cryptoProofCipherLabel: '链路真实传输密文快照',
+    cryptoProofCopyCipher: '复制密文',
+    cryptoProofMediaLabel: '端侧加密媒体校验',
+    cryptoProofMediaAlg: 'AES-256-GCM (256-bit Random Key)',
+    cryptoProofCopySha: '复制 SHA-256',
+    cryptoProofNote: '服务器与网络链路中仅存在上方不可读密文，解密密钥永不离开你的设备。',
+    cryptoProofLegacy: '该消息发送于版本升级前，未保留密文快照。但仍经由本地 Signal 双棘轮协议完成加密传输。'
   },
   backup: {
     title: '端对端密钥备份与恢复',
@@ -391,7 +417,21 @@ export default {
     soundNotifyLabel: '新消息轻柔提示音',
     soundNotifyDesc: '后台收到未静音会话新消息时播放本地合成提示音',
     notifyPermissionDenied: '浏览器已拒绝通知权限，请在站点设置中手动允许',
-    notifyUnsupported: '当前浏览器不支持桌面通知'
+    notifyUnsupported: '当前浏览器不支持桌面通知',
+    cryptoMotionTitle: '加密视觉动效',
+    cryptoMotionDesc: '实时收发消息时展示克制的密文锁定、解码与阅后即焚消散微动效（尊重系统减弱动态设置）',
+    securityPanelTitle: '端对端安全状态总览',
+    secKeyLabel: '本机私钥',
+    secKeyLocalOnly: '仅存于当前设备浏览器',
+    secKeyLastBackup: '上次备份：{time}',
+    secKeyNeverBackup: '尚未备份',
+    secKeyGoBackup: '去备份',
+    secPrekeyLabel: '一次性预密钥池',
+    secPrekeyStatus: '{count} / 50 · 自动轮换中',
+    secPrekeyLoading: '检测中...',
+    secPrekeyUnavailable: '暂无法获取',
+    secServerLabel: '服务端零知识',
+    secServerDesc: '仅转发密文，收到即物理销毁'
   },
   notification: {
     title: 'CipherChat',

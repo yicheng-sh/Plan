@@ -2,10 +2,63 @@
   <el-dialog
     :model-value="modelValue"
     :title="t('settings.title')"
-    width="460px"
+    width="480px"
     @update:model-value="$emit('update:modelValue', $event)"
     @open="handleDialogOpen"
   >
+    <!-- 端对端安全状态总览（人话版） -->
+    <section class="setting-section security-panel" data-testid="security-overview-panel">
+      <div class="section-head">
+        <ChatIcon name="shield" :size="15" class="verified-icon" />
+        <span>{{ t('settings.securityPanelTitle') }}</span>
+      </div>
+
+      <div class="sec-row">
+        <div class="sec-meta">
+          <div class="sec-label">{{ t('settings.secKeyLabel') }}</div>
+          <div class="sec-desc">
+            {{ t('settings.secKeyLocalOnly') }} ·
+            {{
+              lastBackupLabel
+                ? t('settings.secKeyLastBackup', { time: lastBackupLabel })
+                : t('settings.secKeyNeverBackup')
+            }}
+          </div>
+        </div>
+        <button
+          v-if="!lastBackupLabel"
+          type="button"
+          class="sec-pill-btn"
+          @click="$emit('open-backup')"
+        >
+          {{ t('settings.secKeyGoBackup') }}
+        </button>
+        <span v-else class="sec-ok-dot">
+          <ChatIcon name="check" :size="13" :stroke-width="2.4" />
+        </span>
+      </div>
+
+      <div class="sec-row">
+        <div class="sec-meta">
+          <div class="sec-label">{{ t('settings.secPrekeyLabel') }}</div>
+          <div class="sec-desc">{{ prekeyStatusText }}</div>
+        </div>
+        <span class="sec-ok-dot">
+          <ChatIcon name="check" :size="13" :stroke-width="2.4" />
+        </span>
+      </div>
+
+      <div class="sec-row">
+        <div class="sec-meta">
+          <div class="sec-label">{{ t('settings.secServerLabel') }}</div>
+          <div class="sec-desc">{{ t('settings.secServerDesc') }}</div>
+        </div>
+        <span class="sec-ok-dot">
+          <ChatIcon name="lock" :size="12" :stroke-width="2.2" />
+        </span>
+      </div>
+    </section>
+
     <section class="setting-section">
       <div class="section-label">{{ t('settings.themeLabel') }}</div>
       <el-radio-group :model-value="themeMode" @update:model-value="handleThemeChange">
@@ -25,6 +78,17 @@
 
     <section class="setting-section notify-box">
       <div class="section-label">{{ t('settings.notificationsTitle') }}</div>
+      <div class="toggle-row">
+        <div class="toggle-meta">
+          <div class="toggle-title">{{ t('settings.cryptoMotionTitle') }}</div>
+          <div class="toggle-desc">{{ t('settings.cryptoMotionDesc') }}</div>
+        </div>
+        <el-switch
+          :model-value="cryptoMotionEnabled"
+          data-testid="crypto-motion-switch"
+          @update:model-value="handleToggleCryptoMotion"
+        />
+      </div>
       <div class="toggle-row">
         <div class="toggle-meta">
           <div class="toggle-title">{{ t('settings.desktopNotifyLabel') }}</div>
@@ -71,8 +135,10 @@ import { computed, reactive, ref } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import ChatIcon from '@/components/ChatIcon.vue';
 import { useTheme, type ThemeMode } from '@/composables/useTheme';
 import { setAppLocale, type AppLocale } from '@/i18n/index';
+import { fetchPreKeyCount } from '@/api/keys';
 import {
   clearLocalMessagesAndMediaCache,
   inspectLocalStorageUsage,
@@ -84,6 +150,11 @@ import {
   saveNotificationSettings,
   type NotificationSettings
 } from '@/utils/notification';
+import {
+  getLastKeyBackupAt,
+  loadCryptoMotionEnabled,
+  saveCryptoMotionEnabled
+} from '@/utils/visualTrust';
 import type { UserProfile } from '@/types/auth';
 import { logger } from '@/utils/logger';
 
@@ -93,6 +164,7 @@ defineProps<{
 
 defineEmits<{
   (e: 'update:modelValue', value: boolean): void;
+  (e: 'open-backup'): void;
 }>();
 
 const { t, locale } = useI18n();
@@ -104,6 +176,10 @@ const currentLocale = computed(() => locale.value as AppLocale);
 const clearing = ref(false);
 
 const notifySettings = reactive<NotificationSettings>(loadNotificationSettings());
+const cryptoMotionEnabled = ref<boolean>(loadCryptoMotionEnabled());
+const lastBackupAt = ref<number | null>(null);
+const prekeyCount = ref<number | null>(null);
+const prekeyLoading = ref(false);
 
 const storageSummary = reactive<LocalStorageSummary>({
   estimatedBytes: 0,
@@ -112,11 +188,39 @@ const storageSummary = reactive<LocalStorageSummary>({
   conversationCount: 0
 });
 
+const lastBackupLabel = computed(() => {
+  if (!lastBackupAt.value) return '';
+  const d = new Date(lastBackupAt.value);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+});
+
+const prekeyStatusText = computed(() => {
+  if (prekeyLoading.value) return t('settings.secPrekeyLoading');
+  if (prekeyCount.value === null) return t('settings.secPrekeyUnavailable');
+  return t('settings.secPrekeyStatus', { count: prekeyCount.value });
+});
+
+async function refreshSecurityOverview(): Promise<void> {
+  const me = currentUser.value;
+  lastBackupAt.value = me ? getLastKeyBackupAt(me.id) : null;
+  prekeyLoading.value = true;
+  try {
+    const res = await fetchPreKeyCount();
+    prekeyCount.value = res.remaining_count;
+  } catch (err) {
+    prekeyCount.value = null;
+    logger.warn('settings', 'prekey_count', '获取一次性预密钥数量失败', undefined, err);
+  } finally {
+    prekeyLoading.value = false;
+  }
+}
+
 async function handleDialogOpen(): Promise<void> {
   const loaded = loadNotificationSettings();
   notifySettings.desktopEnabled = loaded.desktopEnabled;
   notifySettings.soundEnabled = loaded.soundEnabled;
-  await refreshStorage();
+  cryptoMotionEnabled.value = loadCryptoMotionEnabled();
+  await Promise.all([refreshStorage(), refreshSecurityOverview()]);
 }
 
 async function refreshStorage(): Promise<void> {
@@ -137,6 +241,12 @@ function handleLocaleChange(val: string | number | boolean | undefined): void {
   if (val === 'zh-CN' || val === 'en-US') {
     setAppLocale(val);
   }
+}
+
+function handleToggleCryptoMotion(val: string | number | boolean): void {
+  const next = Boolean(val);
+  cryptoMotionEnabled.value = next;
+  saveCryptoMotionEnabled(next);
 }
 
 async function handleToggleDesktopNotify(val: string | number | boolean): Promise<void> {
@@ -195,7 +305,7 @@ async function handleClearAll(): Promise<void> {
 @import '@/styles/variables.less';
 
 .setting-section {
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 
 .section-label {
@@ -203,6 +313,84 @@ async function handleClearAll(): Promise<void> {
   font-weight: 600;
   color: @text-primary;
   margin-bottom: 8px;
+}
+
+.security-panel {
+  padding: 12px 14px;
+  border-radius: @radius-md;
+  background-color: @verified-bg;
+  border: 1px solid @glass-border;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: @text-primary;
+  margin-bottom: 8px;
+}
+
+.verified-icon {
+  color: @verified-color;
+}
+
+.sec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+
+  & + & {
+    border-top: 1px solid @glass-border;
+  }
+}
+
+.sec-meta {
+  min-width: 0;
+}
+
+.sec-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: @text-primary;
+}
+
+.sec-desc {
+  font-size: 11.5px;
+  color: @text-secondary;
+  margin-top: 2px;
+}
+
+.sec-ok-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background-color: @verified-color;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.sec-pill-btn {
+  border: 1px solid @verified-color;
+  background-color: @bg-surface;
+  color: @verified-color;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  flex-shrink: 0;
+
+  &:hover {
+    background-color: @verified-color;
+    color: #ffffff;
+  }
 }
 
 .notify-box {

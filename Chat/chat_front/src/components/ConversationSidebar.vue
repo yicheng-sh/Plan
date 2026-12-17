@@ -88,6 +88,54 @@
           </div>
         </div>
       </div>
+
+      <!-- 显式按需在服务器精确查找陌生人（绝不自动发请求） -->
+      <div v-if="canOfferRemoteLookup" class="remote-lookup-box">
+        <button
+          v-if="!remoteUser && !remoteNotFound"
+          type="button"
+          class="remote-lookup-btn"
+          data-testid="remote-lookup-btn"
+          :disabled="remoteSearching"
+          @click="handleExplicitRemoteLookup"
+        >
+          <ChatIcon name="user-plus" :size="16" class="remote-lookup-icon" />
+          <span class="remote-lookup-copy">
+            <span class="remote-lookup-title">
+              {{
+                remoteSearching
+                  ? t('common.loading')
+                  : t('sidebar.remoteLookupAction', { username: trimmedSearchQuery })
+              }}
+            </span>
+            <span class="remote-lookup-hint">{{ t('sidebar.remoteLookupHint') }}</span>
+          </span>
+        </button>
+
+        <div v-else-if="remoteUser" class="remote-found-card" data-testid="remote-found-card">
+          <div class="item-avatar remote-avatar">{{ initialOf(remoteUser.nickname || remoteUser.username) }}</div>
+          <div class="remote-found-meta">
+            <div class="item-name">{{ remoteUser.nickname || remoteUser.username }}</div>
+            <div class="item-preview">@{{ remoteUser.username }}</div>
+          </div>
+          <button
+            type="button"
+            class="remote-add-pill"
+            :disabled="remoteAdding"
+            @click="handleAddRemoteUser"
+          >
+            {{
+              isExistingContact(remoteUser.id)
+                ? t('addContact.sendMessage')
+                : t('addContact.addAndChat')
+            }}
+          </button>
+        </div>
+
+        <div v-else-if="remoteNotFound" class="remote-not-found">
+          {{ t('sidebar.remoteLookupNotFound', { username: trimmedSearchQuery }) }}
+        </div>
+      </div>
     </div>
 
     <template v-else>
@@ -271,10 +319,11 @@ import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import ChatIcon from '@/components/ChatIcon.vue';
+import { searchUserByExactUsername } from '@/api/contact';
 import { extractApiErrorMessage } from '@/api/http';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import type { UserProfile } from '@/types/auth';
-import type { ContactItem, LocalConversation } from '@/types/contact';
+import type { ContactItem, LocalConversation, PublicUserSummary } from '@/types/contact';
 import type { LocalMessage } from '@/types/message';
 import { logger } from '@/utils/logger';
 
@@ -288,16 +337,32 @@ const store = useStore();
 const { settings: privacySettings } = usePrivacyGuard(false);
 const activeTab = ref<'chats' | 'contacts'>('chats');
 
+const USERNAME_LOOKUP_PATTERN = /^[a-zA-Z0-9_]{3,32}$/;
+
 const searchQuery = ref('');
 const searchResults = ref<LocalMessage[]>([]);
+const remoteSearching = ref(false);
+const remoteAdding = ref(false);
+const remoteUser = ref<PublicUserSummary | null>(null);
+const remoteNotFound = ref(false);
 let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
-const isSearchActive = computed(() => searchQuery.value.trim().length > 0);
+const trimmedSearchQuery = computed(() => searchQuery.value.trim());
+const isSearchActive = computed(() => trimmedSearchQuery.value.length > 0);
 
 const currentUser = computed(() => store.getters.currentUser as UserProfile | null);
 const contacts = computed(() => store.state.contacts as ContactItem[]);
 const conversations = computed(() => store.state.conversations as LocalConversation[]);
 const activePeerId = computed(() => store.state.activePeerId as number | null);
+
+const canOfferRemoteLookup = computed(() => {
+  const q = trimmedSearchQuery.value;
+  if (!USERNAME_LOOKUP_PATTERN.test(q)) return false;
+  if (currentUser.value && q.toLowerCase() === currentUser.value.username.toLowerCase()) {
+    return false;
+  }
+  return true;
+});
 
 const selfInitial = computed(() =>
   initialOf(currentUser.value?.nickname || currentUser.value?.username || '?')
@@ -356,6 +421,52 @@ function splitHighlight(source: string, query: string): Array<{ text: string; ma
 function clearSearch(): void {
   searchQuery.value = '';
   searchResults.value = [];
+  remoteUser.value = null;
+  remoteNotFound.value = false;
+}
+
+function isExistingContact(userId: number): boolean {
+  return contacts.value.some((c) => c.peer_id === userId);
+}
+
+async function handleExplicitRemoteLookup(): Promise<void> {
+  const username = trimmedSearchQuery.value;
+  if (!canOfferRemoteLookup.value || remoteSearching.value) return;
+  remoteSearching.value = true;
+  remoteUser.value = null;
+  remoteNotFound.value = false;
+  try {
+    const found = await searchUserByExactUsername(username);
+    if (trimmedSearchQuery.value === username) {
+      remoteUser.value = found;
+    }
+  } catch {
+    if (trimmedSearchQuery.value === username) {
+      remoteNotFound.value = true;
+    }
+  } finally {
+    remoteSearching.value = false;
+  }
+}
+
+async function handleAddRemoteUser(): Promise<void> {
+  if (!remoteUser.value || remoteAdding.value) return;
+  const target = remoteUser.value;
+  remoteAdding.value = true;
+  try {
+    const existing = contacts.value.find((c) => c.peer_id === target.id);
+    if (existing) {
+      await store.dispatch('openConversationForContact', existing);
+    } else {
+      await store.dispatch('addContactAndOpen', { peer_id: target.id });
+      ElMessage.success(t('addContact.addedSuccess', { name: target.nickname || target.username }));
+    }
+    clearSearch();
+  } catch (err) {
+    ElMessage.error(extractApiErrorMessage(err, t('addContact.addFailed')));
+  } finally {
+    remoteAdding.value = false;
+  }
 }
 
 async function handleOpenSearchResult(msg: LocalMessage): Promise<void> {
@@ -367,6 +478,8 @@ async function handleOpenSearchResult(msg: LocalMessage): Promise<void> {
 }
 
 watch(searchQuery, (val) => {
+  remoteUser.value = null;
+  remoteNotFound.value = false;
   if (searchDebounceTimer) {
     clearTimeout(searchDebounceTimer);
     searchDebounceTimer = null;
@@ -672,6 +785,107 @@ onBeforeUnmount(() => {
   color: @text-primary;
   border-radius: 3px;
   padding: 0 2px;
+}
+
+.remote-lookup-box {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid @border-subtle;
+}
+
+.remote-lookup-btn {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: @radius-md;
+  border: 1px dashed @border-color;
+  background-color: @bg-subtle;
+  color: @text-primary;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+
+  &:hover:not(:disabled) {
+    border-color: @accent-color;
+    background-color: @bg-hover;
+  }
+
+  &:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+}
+
+.remote-lookup-icon {
+  color: @accent-color;
+  margin-top: 2px;
+}
+
+.remote-lookup-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.remote-lookup-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: @accent-color;
+  word-break: break-all;
+}
+
+.remote-lookup-hint {
+  font-size: 11px;
+  color: @text-muted;
+}
+
+.remote-found-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: @radius-md;
+  background-color: @bg-subtle;
+  border: 1px solid @border-color;
+}
+
+.remote-avatar {
+  width: 36px;
+  height: 36px;
+  font-size: 14px;
+}
+
+.remote-found-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.remote-add-pill {
+  border: none;
+  background-color: @accent-color;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  flex-shrink: 0;
+
+  &:hover:not(:disabled) {
+    background-color: @accent-hover;
+  }
+}
+
+.remote-not-found {
+  padding: 10px 12px;
+  border-radius: @radius-sm;
+  background-color: @bg-subtle;
+  font-size: 12px;
+  color: @text-muted;
+  text-align: center;
 }
 
 .sidebar-tabs {

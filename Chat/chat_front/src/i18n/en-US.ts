@@ -89,7 +89,10 @@ export default {
     searchPlaceholder: 'Search local messages or files...',
     searchEmpty: 'No local matches found',
     searchZeroKnowledgeHint: 'Searched strictly in local IndexedDB — never sent to server',
-    draftTag: '[Draft]'
+    draftTag: '[Draft]',
+    remoteLookupAction: 'Look up exact @{username} on server',
+    remoteLookupHint: 'Only queries server once after you explicitly click',
+    remoteLookupNotFound: 'No account found on server for @{username}'
   },
   addContact: {
     title: 'Add Contact',
@@ -200,7 +203,14 @@ export default {
     forwardingProgress: 'Re-encrypting and forwarding...',
     forwardFailed: 'Failed to forward messages',
     forwardedBatchSuccess: 'Forwarded {count} message(s) to {name}',
-    sharedMediaBtn: 'Safety & Media'
+    sharedMediaBtn: 'Safety & Media',
+    inspectCrypto: 'Inspect Encryption',
+    moreMenuBtn: 'More actions',
+    verifiedTooltip: 'Safety number verified (click to view)',
+    unverifiedTooltip: 'End-to-end encrypted (click to verify 60-digit safety number)',
+    contractCardTitle: 'Signal Double Ratchet E2EE is always on',
+    contractCardDesc: 'Messages and media are encrypted locally on your device. The server cannot read any plaintext.',
+    contractCardAction: 'Verify 60-digit Safety Number'
   },
   system: {
     identityChanged: 'Safety number changed: peer device or encryption identity key changed. Open "⋮" → "Safety No." to re-verify.',
@@ -275,7 +285,23 @@ export default {
     mediaTabAudio: 'Voice',
     mediaEmpty: 'No local encrypted media in this conversation',
     mediaLocate: 'Jump to message',
-    mediaDecryptPreview: 'Decrypt'
+    mediaDecryptPreview: 'Decrypt',
+    markVerified: 'Mark as Verified',
+    unmarkVerified: 'Remove Verified Badge',
+    verifiedBadge: 'Identity Verified',
+    verifiedSuccess: 'Marked safety number as verified',
+    unverifiedSuccess: 'Removed safety number verification',
+    cryptoProofTitle: 'E2EE Verification Certificate',
+    cryptoProofProtected: 'Protected by End-to-End Encryption',
+    cryptoProofX3dh: 'Signal X3DH + Double Ratchet',
+    cryptoProofRatchet: 'Signal Double Ratchet',
+    cryptoProofCipherLabel: 'Wire Ciphertext Snapshot',
+    cryptoProofCopyCipher: 'Copy Ciphertext',
+    cryptoProofMediaLabel: 'Client-Side Encrypted Media Integrity',
+    cryptoProofMediaAlg: 'AES-256-GCM (256-bit Random Key)',
+    cryptoProofCopySha: 'Copy SHA-256',
+    cryptoProofNote: 'Only the unreadable ciphertext above ever traverses the network or server. Decryption keys never leave your device.',
+    cryptoProofLegacy: 'This message predates ciphertext snapshot recording, though it was still transmitted via Signal Double Ratchet.'
   },
   backup: {
     title: 'Encrypted Key Backup & Restore',
@@ -391,7 +417,21 @@ export default {
     soundNotifyLabel: 'Subtle message chime',
     soundNotifyDesc: 'Play a locally synthesized chime for unmuted background messages',
     notifyPermissionDenied: 'Browser notification permission was denied. Enable it in site settings.',
-    notifyUnsupported: 'Desktop notifications are not supported in this browser'
+    notifyUnsupported: 'Desktop notifications are not supported in this browser',
+    cryptoMotionTitle: 'Encryption Visual Motion',
+    cryptoMotionDesc: 'Show subtle ciphertext lock, decode, and burn dissolve micro-animations (respects reduced motion)',
+    securityPanelTitle: 'End-to-End Security Overview',
+    secKeyLabel: 'Local Private Keys',
+    secKeyLocalOnly: 'Stored exclusively on this device',
+    secKeyLastBackup: 'Last backup: {time}',
+    secKeyNeverBackup: 'Not backed up yet',
+    secKeyGoBackup: 'Back up',
+    secPrekeyLabel: 'One-Time PreKey Pool',
+    secPrekeyStatus: '{count} / 50 · Auto-rotating',
+    secPrekeyLoading: 'Checking...',
+    secPrekeyUnavailable: 'Unavailable',
+    secServerLabel: 'Zero-Knowledge Server',
+    secServerDesc: 'Relays ciphertext only; purged on ACK'
   },
   notification: {
     title: 'CipherChat',

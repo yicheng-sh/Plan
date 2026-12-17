@@ -1,6 +1,6 @@
 import { getChatLocalDB, type ChatLocalDatabase } from '@/db/index';
 import { computeLocalBurnAt } from '@/composables/useBurnTimer';
-import type { LocalMessage, MessageStatus } from '@/types/message';
+import type { LocalMessage, MessageCryptoProof, MessageStatus } from '@/types/message';
 
 export interface MessageSearchOptions {
   peerId?: number;
@@ -139,6 +139,10 @@ export class MessageDAO {
     await this.db.messages.update(id, patch);
   }
 
+  async updateCryptoProof(id: string, cryptoProof: MessageCryptoProof): Promise<void> {
+    await this.db.messages.update(id, { cryptoProof });
+  }
+
   async markOutgoingReadUpTo(
     peerId: number,
     upToMsgId: string,
@@ -208,7 +212,7 @@ export class MessageDAO {
    * and physically deletes them from IndexedDB. Normal messages (burnTtlSeconds <= 0 or
    * burnAt === null / 0) are strictly immune and will never be deleted.
    */
-  async purgeExpiredBurnMessages(nowMs = Date.now()): Promise<LocalMessage[]> {
+  async findExpiredBurnMessages(nowMs = Date.now()): Promise<LocalMessage[]> {
     if (!Number.isFinite(nowMs) || nowMs <= 0) {
       return [];
     }
@@ -216,7 +220,7 @@ export class MessageDAO {
       .where('burnAt')
       .between(1, nowMs, true, true)
       .toArray();
-    const expired = candidates.filter(
+    return candidates.filter(
       (m) =>
         m.burnTtlSeconds > 0 &&
         typeof m.burnAt === 'number' &&
@@ -224,6 +228,10 @@ export class MessageDAO {
         m.burnAt > 0 &&
         m.burnAt <= nowMs
     );
+  }
+
+  async purgeExpiredBurnMessages(nowMs = Date.now()): Promise<LocalMessage[]> {
+    const expired = await this.findExpiredBurnMessages(nowMs);
     if (expired.length === 0) {
       return [];
     }
@@ -233,7 +241,7 @@ export class MessageDAO {
   }
 
   /**
-   * Marks a message revoked and physically clears its plaintext content from local IndexedDB.
+   * Marks a message revoked and physically clears its plaintext content & cryptoProof from local IndexedDB.
    */
   async markRevoked(id: string): Promise<LocalMessage | undefined> {
     const existing = await this.db.messages.get(id);
@@ -242,6 +250,7 @@ export class MessageDAO {
     const revoked: LocalMessage = {
       ...existing,
       status: 'revoked',
+      cryptoProof: undefined,
       plaintextPayload: {
         v: 1,
         type: 'system',

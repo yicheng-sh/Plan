@@ -5,22 +5,34 @@
     @scroll="handleScroll"
     @click="closeContextMenu"
   >
+    <!-- 顶部历史分页加载器 / 新会话加密契约卡 -->
+    <div v-if="hasMoreHistory" class="history-loader">
+      <button
+        type="button"
+        class="load-older-btn"
+        :disabled="loadingOlder"
+        @click="$emit('load-older')"
+      >
+        {{ loadingOlder ? t('chat.loadingOlder') : t('chat.loadOlder') }}
+      </button>
+    </div>
+
+    <div v-else class="contract-card" data-testid="e2ee-contract-card">
+      <div class="contract-icon">
+        <ChatIcon name="shield" :size="18" :stroke-width="2" />
+      </div>
+      <div class="contract-title">{{ t('chat.contractCardTitle') }}</div>
+      <p class="contract-desc">{{ t('chat.contractCardDesc') }}</p>
+      <button type="button" class="contract-action-btn" @click.stop="$emit('open-safety')">
+        {{ t('chat.contractCardAction') }}
+      </button>
+    </div>
+
     <div v-if="messages.length === 0" class="empty-messages">
       {{ t('chat.startConversation', { name: conversation.peerNickname || conversation.peerUsername }) }}
     </div>
 
     <template v-else>
-      <div v-if="hasMoreHistory" class="history-loader">
-        <button
-          type="button"
-          class="load-older-btn"
-          :disabled="loadingOlder"
-          @click="$emit('load-older')"
-        >
-          {{ loadingOlder ? t('chat.loadingOlder') : t('chat.loadOlder') }}
-        </button>
-      </div>
-
       <template v-for="(msg, index) in messages" :key="msg.id">
         <div v-if="shouldShowDateDivider(index)" class="date-divider">
           <span class="date-pill">{{ formatDateDivider(msg.createdAt) }}</span>
@@ -34,11 +46,13 @@
             {
               'is-highlighted': highlightedMsgId === msg.id,
               'is-selectable': selectionMode && isSelectableMessage(msg),
-              'is-selected': selectionMode && selectedIds.has(msg.id)
+              'is-selected': selectionMode && selectedIds.has(msg.id),
+              'is-burning-out': burningOutIds.has(msg.id)
             }
           ]"
           @click="handleRowClick(msg)"
         >
+          <!-- 系统提示 / 已撤回居中行 -->
           <div v-if="msg.contentType === 'system'" class="system-warning-pill">
             {{ msg.plaintextPayload.text }}
           </div>
@@ -47,168 +61,167 @@
             {{ msg.direction === 'out' ? t('chat.revokedSelf') : t('chat.revokedPeer') }}
           </div>
 
-          <div v-else class="msg-line">
-            <button
-              v-if="selectionMode"
-              type="button"
-              class="select-circle"
-              :class="{ checked: selectedIds.has(msg.id) }"
-              :aria-label="t('chat.selectMessages')"
-              @click.stop="$emit('toggle-select', msg.id)"
-            >
-              <ChatIcon v-if="selectedIds.has(msg.id)" name="check" :size="13" :stroke-width="2.5" />
-            </button>
+          <!-- 常规消息行：统一最左侧勾选槽 + 右侧气泡容器（零塌缩、零跳动） -->
+          <template v-else>
+            <div class="select-slot" :class="{ open: selectionMode }">
+              <button
+                v-if="selectionMode"
+                type="button"
+                class="select-circle"
+                :class="{ checked: selectedIds.has(msg.id) }"
+                :aria-label="t('chat.selectMessages')"
+                @click.stop="$emit('toggle-select', msg.id)"
+              >
+                <ChatIcon v-if="selectedIds.has(msg.id)" name="check" :size="13" :stroke-width="2.5" />
+              </button>
+            </div>
 
-            <div
-              class="bubble-wrap"
-              @contextmenu.prevent="openContextMenu($event, msg)"
-            >
-              <div class="msg-bubble">
-                <button
-                  v-if="msg.replyToId"
-                  type="button"
-                  class="reply-quote"
-                  @click.stop="$emit('jump-to-message', msg.replyToId)"
-                >
-                  <span class="quote-author">{{ getQuotedAuthor(msg.replyToId) }}</span>
-                  <span class="quote-text">{{ getQuotedSnippet(msg.replyToId) }}</span>
-                </button>
-
-                <MediaMessageBubble
-                  v-if="msg.contentType === 'image' || msg.contentType === 'file' || msg.contentType === 'audio'"
-                  :message="msg"
-                  @open-lightbox="(p) => $emit('open-lightbox', p)"
-                />
-                <div v-else class="msg-text">{{ msg.plaintextPayload.text }}</div>
-
-                <div class="msg-meta">
-                  <span
-                    v-if="msg.burnTtlSeconds > 0"
-                    class="burn-pill"
-                    :class="{ armed: msg.burnAt !== null }"
-                    :title="msg.burnAt !== null ? t('burn.armedTip') : t('burn.waitingReadTip')"
-                  >
-                    <ChatIcon name="flame" :size="11" :stroke-width="2" />
-                    <span>{{ formatBurnRemaining(msg.burnAt, msg.burnTtlSeconds, burnNowTick) }}</span>
-                  </span>
-                  <span v-if="msg.editedAt" class="edited-tag">{{ t('chat.editedTag') }}</span>
-                  <span class="msg-time">{{ formatMsgTime(msg.createdAt) }}</span>
-                  <span v-if="msg.direction === 'out'" class="msg-status" :class="`st-${msg.status}`">
-                    <button
-                      v-if="msg.status === 'failed'"
-                      type="button"
-                      class="retry-btn"
-                      @click.stop="$emit('retry', msg)"
-                    >
-                      {{ t('chat.statusFailedRetry') }}
-                    </button>
-                    <ChatIcon
-                      v-else-if="msg.status === 'sending'"
-                      name="clock"
-                      :size="13"
-                      :stroke-width="1.9"
-                    />
-                    <ChatIcon
-                      v-else-if="msg.status === 'sent'"
-                      name="check"
-                      :size="14"
-                      :stroke-width="2"
-                    />
-                    <ChatIcon
-                      v-else-if="msg.status === 'delivered' || msg.status === 'read'"
-                      name="check-double"
-                      :size="14"
-                      :stroke-width="2"
-                    />
-                  </span>
-                </div>
-              </div>
-
-              <!-- 表情回应胶囊 -->
-              <div v-if="reactionEntries(msg).length > 0" class="reaction-bar">
-                <button
-                  v-for="[emoji, users] in reactionEntries(msg)"
-                  :key="emoji"
-                  type="button"
-                  class="reaction-pill"
-                  :class="{ mine: users.includes(currentUserId) }"
-                  @click.stop="$emit('toggle-reaction', { message: msg, emoji })"
-                >
-                  <span>{{ emoji }}</span>
-                  <span class="reaction-count">{{ users.length }}</span>
-                </button>
-              </div>
-
-              <!-- 悬停操作条 + 快速回应 -->
-              <div v-if="!selectionMode" class="hover-actions">
-                <span class="quick-react-strip">
+            <div class="msg-body-col">
+              <div
+                class="bubble-wrap"
+                :class="bubbleMotionClass(msg.id)"
+                @contextmenu.prevent="openContextMenuAt($event.clientX, $event.clientY, msg)"
+                @touchstart="handleTouchStart($event, msg)"
+                @touchmove="handleTouchMove"
+                @touchend="cancelLongPress"
+                @touchcancel="cancelLongPress"
+              >
+                <!-- 零占位顶部悬浮操作胶囊（仅 3 枚高频 Emoji + 回复 + 更多 ⋯） -->
+                <div v-if="!selectionMode" class="hover-actions" data-testid="floating-hover-bar">
                   <button
-                    v-for="emoji in PRESET_REACTION_EMOJIS"
+                    v-for="emoji in FLOATING_QUICK_EMOJIS"
                     :key="emoji"
                     type="button"
-                    class="quick-react-btn"
+                    class="float-emoji-btn"
                     @click.stop="$emit('toggle-reaction', { message: msg, emoji })"
                   >
                     {{ emoji }}
                   </button>
-                </span>
-                <button type="button" class="action-chip" @click.stop="$emit('reply', msg)">
-                  {{ t('chat.reply') }}
-                </button>
-                <button
-                  v-if="canEditMessage(msg)"
-                  type="button"
-                  class="action-chip"
-                  @click.stop="$emit('edit', msg)"
-                >
-                  {{ t('chat.edit') }}
-                </button>
-                <button
-                  v-if="msg.contentType === 'text'"
-                  type="button"
-                  class="action-chip"
-                  @click.stop="$emit('copy', msg)"
-                >
-                  {{ t('chat.copy') }}
-                </button>
-                <button
-                  v-if="canForwardMessage(msg)"
-                  type="button"
-                  class="action-chip"
-                  @click.stop="$emit('forward', msg)"
-                >
-                  {{ t('chat.forward') }}
-                </button>
-                <button type="button" class="action-chip" @click.stop="$emit('enter-select', msg.id)">
-                  {{ t('chat.selectMessages') }}
-                </button>
-                <button
-                  v-if="msg.direction === 'out'"
-                  type="button"
-                  class="action-chip danger"
-                  @click.stop="$emit('revoke', msg)"
-                >
-                  {{ t('chat.revoke') }}
-                </button>
-                <button
-                  type="button"
-                  class="action-chip"
-                  @click.stop="$emit('delete-local', msg)"
-                >
-                  {{ t('chat.deleteLocal') }}
-                </button>
+                  <span class="float-sep" />
+                  <button
+                    type="button"
+                    class="float-icon-btn"
+                    :title="t('chat.reply')"
+                    :aria-label="t('chat.reply')"
+                    @click.stop="$emit('reply', msg)"
+                  >
+                    <ChatIcon name="reply" :size="15" />
+                  </button>
+                  <button
+                    type="button"
+                    class="float-icon-btn"
+                    :title="t('chat.moreMenuBtn')"
+                    :aria-label="t('chat.moreMenuBtn')"
+                    @click.stop="openMenuFromTrigger($event, msg)"
+                  >
+                    <ChatIcon name="more-horizontal" :size="15" />
+                  </button>
+                </div>
+
+                <div class="msg-bubble">
+                  <button
+                    v-if="msg.replyToId"
+                    type="button"
+                    class="reply-quote"
+                    @click.stop="$emit('jump-to-message', msg.replyToId)"
+                  >
+                    <span class="quote-author">{{ getQuotedAuthor(msg.replyToId) }}</span>
+                    <span class="quote-text">{{ getQuotedSnippet(msg.replyToId) }}</span>
+                  </button>
+
+                  <MediaMessageBubble
+                    v-if="msg.contentType === 'image' || msg.contentType === 'file' || msg.contentType === 'audio'"
+                    :message="msg"
+                    @open-lightbox="(p) => $emit('open-lightbox', p)"
+                  />
+                  <div v-else class="msg-text">{{ displayMessageText(msg) }}</div>
+
+                  <div class="msg-meta">
+                    <span
+                      v-if="msg.burnTtlSeconds > 0"
+                      class="burn-pill"
+                      :class="{
+                        armed: msg.burnAt !== null,
+                        urgent: isBurnUrgent(msg)
+                      }"
+                      :title="msg.burnAt !== null ? t('burn.armedTip') : t('burn.waitingReadTip')"
+                    >
+                      <ChatIcon name="flame" :size="11" :stroke-width="2" />
+                      <span>{{ formatBurnRemaining(msg.burnAt, msg.burnTtlSeconds, burnNowTick) }}</span>
+                    </span>
+                    <span v-if="msg.editedAt" class="edited-tag">{{ t('chat.editedTag') }}</span>
+                    <span class="msg-time">{{ formatMsgTime(msg.createdAt) }}</span>
+                    <span
+                      v-if="justLockedIds.has(msg.id)"
+                      class="lock-flash-icon"
+                      aria-hidden="true"
+                    >
+                      <ChatIcon name="lock" :size="11" :stroke-width="2.2" />
+                    </span>
+                    <span v-if="msg.direction === 'out'" class="msg-status" :class="`st-${msg.status}`">
+                      <button
+                        v-if="msg.status === 'failed'"
+                        type="button"
+                        class="retry-btn"
+                        @click.stop="$emit('retry', msg)"
+                      >
+                        {{ t('chat.statusFailedRetry') }}
+                      </button>
+                      <ChatIcon
+                        v-else-if="msg.status === 'sending'"
+                        name="clock"
+                        :size="13"
+                        :stroke-width="1.9"
+                      />
+                      <ChatIcon
+                        v-else-if="msg.status === 'sent'"
+                        name="check"
+                        :size="14"
+                        :stroke-width="2"
+                      />
+                      <ChatIcon
+                        v-else-if="msg.status === 'delivered' || msg.status === 'read'"
+                        name="check-double"
+                        :size="14"
+                        :stroke-width="2"
+                      />
+                    </span>
+                  </div>
+                </div>
+
+                <!-- 表情回应胶囊 -->
+                <div v-if="reactionEntries(msg).length > 0" class="reaction-bar">
+                  <button
+                    v-for="[emoji, users] in reactionEntries(msg)"
+                    :key="emoji"
+                    type="button"
+                    class="reaction-pill"
+                    :class="{ mine: users.includes(currentUserId) }"
+                    @click.stop="$emit('toggle-reaction', { message: msg, emoji })"
+                  >
+                    <span>{{ emoji }}</span>
+                    <span class="reaction-count">{{ users.length }}</span>
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          </template>
         </div>
       </template>
     </template>
 
-    <!-- 消息右键菜单 -->
+    <!-- 零首帧闪烁、智能翻转毛玻璃右键菜单 -->
     <div
       v-if="ctxMenu.visible && ctxMenu.msg"
+      ref="ctxMenuRef"
       class="context-menu"
-      :style="{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }"
+      :class="{ 'is-ready': ctxMenu.ready }"
+      data-testid="message-context-menu"
+      :style="{
+        left: `${ctxMenu.x}px`,
+        top: `${ctxMenu.y}px`,
+        transformOrigin: `${ctxMenu.originY} ${ctxMenu.originX}`
+      }"
       @click.stop
     >
       <div class="ctx-reactions">
@@ -222,38 +235,72 @@
           {{ emoji }}
         </button>
       </div>
-      <button type="button" class="ctx-item" @click="runCtx('reply')">{{ t('chat.replyFull') }}</button>
+
+      <button type="button" class="ctx-item" @click="runCtx('reply')">
+        <ChatIcon name="reply" :size="14" />
+        <span>{{ t('chat.replyFull') }}</span>
+      </button>
       <button v-if="canEditMessage(ctxMenu.msg)" type="button" class="ctx-item" @click="runCtx('edit')">
-        {{ t('chat.editFull') }}
+        <ChatIcon name="edit-2" :size="14" />
+        <span>{{ t('chat.editFull') }}</span>
       </button>
       <button v-if="ctxMenu.msg.contentType === 'text'" type="button" class="ctx-item" @click="runCtx('copy')">
-        {{ t('chat.copyFull') }}
+        <ChatIcon name="copy" :size="14" />
+        <span>{{ t('chat.copyFull') }}</span>
       </button>
       <button v-if="canForwardMessage(ctxMenu.msg)" type="button" class="ctx-item" @click="runCtx('forward')">
-        {{ t('chat.forwardFull') }}
+        <ChatIcon name="forward" :size="14" />
+        <span>{{ t('chat.forwardFull') }}</span>
       </button>
-      <button type="button" class="ctx-item" @click="runCtx('select')">{{ t('chat.selectMessages') }}</button>
+      <button type="button" class="ctx-item" @click="runCtx('select')">
+        <ChatIcon name="check" :size="14" />
+        <span>{{ t('chat.selectMessages') }}</span>
+      </button>
+
+      <div class="ctx-divider" />
+
+      <button type="button" class="ctx-item verified-item" @click="runCtx('inspect')">
+        <ChatIcon name="shield" :size="14" />
+        <span>{{ t('chat.inspectCrypto') }}</span>
+      </button>
+
+      <div class="ctx-divider" />
+
       <button
         v-if="ctxMenu.msg.direction === 'out'"
         type="button"
         class="ctx-item danger"
         @click="runCtx('revoke')"
       >
-        {{ t('chat.revokeFull') }}
+        <ChatIcon name="x" :size="14" />
+        <span>{{ t('chat.revokeFull') }}</span>
       </button>
-      <button type="button" class="ctx-item" @click="runCtx('delete')">{{ t('chat.deleteLocalFull') }}</button>
+      <button type="button" class="ctx-item danger" @click="runCtx('delete')">
+        <ChatIcon name="trash" :size="14" />
+        <span>{{ t('chat.deleteLocalFull') }}</span>
+      </button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ChatIcon from '@/components/ChatIcon.vue';
 import MediaMessageBubble from '@/components/MediaMessageBubble.vue';
 import { formatBurnRemaining } from '@/composables/useBurnTimer';
+import {
+  animatingMessages,
+  burningOutIds,
+  clearMessageAnimating,
+  type MessageMotionKind
+} from '@/utils/visualTrust';
 import type { LocalConversation } from '@/types/contact';
 import { PRESET_REACTION_EMOJIS, type LocalMessage } from '@/types/message';
+
+const FLOATING_QUICK_EMOJIS = ['👍', '❤️', '😂'] as const;
+const BASE64_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const MENU_EDGE_PADDING = 12;
 
 const props = defineProps<{
   conversation: LocalConversation;
@@ -271,6 +318,8 @@ const emit = defineEmits<{
   (e: 'load-older'): void;
   (e: 'jump-to-message', msgId: string): void;
   (e: 'open-lightbox', payload: { url: string; fileName: string; viewOnce: boolean; message: LocalMessage }): void;
+  (e: 'open-safety'): void;
+  (e: 'inspect-crypto', msg: LocalMessage): void;
   (e: 'retry', msg: LocalMessage): void;
   (e: 'reply', msg: LocalMessage): void;
   (e: 'edit', msg: LocalMessage): void;
@@ -285,17 +334,33 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const listRef = ref<HTMLElement | null>(null);
+const ctxMenuRef = ref<HTMLElement | null>(null);
 const messageEls = new Map<string, HTMLElement>();
+
+const animatedTextMap = reactive(new Map<string, string>());
+const justLockedIds = reactive(new Set<string>());
+const activeRafIds = new Map<string, number>();
+const activeBubbleKinds = reactive(new Map<string, MessageMotionKind>());
+
+let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+let touchStartX = 0;
+let touchStartY = 0;
 
 const ctxMenu = reactive<{
   visible: boolean;
+  ready: boolean;
   x: number;
   y: number;
+  originX: 'left' | 'right';
+  originY: 'top' | 'bottom';
   msg: LocalMessage | null;
 }>({
   visible: false,
+  ready: false,
   x: 0,
   y: 0,
+  originX: 'left',
+  originY: 'top',
   msg: null
 });
 
@@ -322,9 +387,98 @@ function isSelectableMessage(msg: LocalMessage): boolean {
   return msg.contentType !== 'system' && msg.status !== 'revoked';
 }
 
+function isBurnUrgent(msg: LocalMessage): boolean {
+  if (msg.burnTtlSeconds <= 0 || msg.burnAt === null) return false;
+  const remain = msg.burnAt - props.burnNowTick;
+  return remain > 0 && remain <= 2000;
+}
+
 function reactionEntries(msg: LocalMessage): Array<[string, number[]]> {
   return Object.entries(msg.reactions ?? {}).filter(([, users]) => Array.isArray(users) && users.length > 0);
 }
+
+function bubbleMotionClass(msgId: string): string {
+  const kind = activeBubbleKinds.get(msgId);
+  if (kind === 'encrypt-out') return 'anim-out-enter';
+  if (kind === 'decrypt-in') return 'anim-in-enter';
+  return '';
+}
+
+function displayMessageText(msg: LocalMessage): string {
+  const frame = animatedTextMap.get(msg.id);
+  return frame !== undefined ? frame : msg.plaintextPayload.text;
+}
+
+function runTextCryptoWave(msg: LocalMessage, kind: MessageMotionKind): void {
+  if (activeRafIds.has(msg.id)) return;
+  const fullText = msg.plaintextPayload.text;
+  if (!fullText) {
+    clearMessageAnimating(msg.id);
+    return;
+  }
+
+  // Cap animated prefix to 80 chars for long texts (>200 chars) to prevent paragraph height jitter
+  const animLen = fullText.length > 200 ? 80 : fullText.length;
+  const suffix = fullText.slice(animLen);
+  const cipherSource =
+    kind === 'decrypt-in' && msg.cryptoProof?.ciphertextPreview
+      ? msg.cryptoProof.ciphertextPreview
+      : BASE64_CHARSET;
+
+  const durationMs = kind === 'encrypt-out' ? 240 : 280;
+  const startMs = performance.now();
+  activeBubbleKinds.set(msg.id, kind);
+
+  const step = (now: number) => {
+    const progress = Math.min(1, (now - startMs) / durationMs);
+    if (progress >= 1) {
+      animatedTextMap.delete(msg.id);
+      activeRafIds.delete(msg.id);
+      clearMessageAnimating(msg.id);
+      if (kind === 'encrypt-out') {
+        justLockedIds.add(msg.id);
+        setTimeout(() => {
+          justLockedIds.delete(msg.id);
+        }, 300);
+      }
+      setTimeout(() => {
+        activeBubbleKinds.delete(msg.id);
+      }, 60);
+      return;
+    }
+
+    const revealedCount = Math.floor(progress * animLen);
+    let out = '';
+    for (let i = 0; i < animLen; i += 1) {
+      const ch = fullText[i];
+      if (ch === '\n' || ch === ' ' || i < revealedCount) {
+        out += ch;
+      } else {
+        const srcIdx = (i * 7 + Math.floor(now / 28)) % cipherSource.length;
+        out += cipherSource[srcIdx];
+      }
+    }
+    animatedTextMap.set(msg.id, out + suffix);
+    const raf = requestAnimationFrame(step);
+    activeRafIds.set(msg.id, raf);
+  };
+
+  const firstRaf = requestAnimationFrame(step);
+  activeRafIds.set(msg.id, firstRaf);
+}
+
+watch(
+  () => props.messages.map((m) => `${m.id}:${animatingMessages.get(m.id) ?? ''}`),
+  () => {
+    for (const msg of props.messages) {
+      const kind = animatingMessages.get(msg.id);
+      if (kind && msg.contentType === 'text' && !activeRafIds.has(msg.id)) {
+        runTextCryptoWave(msg, kind);
+      }
+    }
+  },
+  { immediate: true }
+);
 
 function dayKey(ms: number): string {
   const d = new Date(ms);
@@ -374,6 +528,9 @@ function getQuotedSnippet(replyId: string): string {
 }
 
 function handleScroll(): void {
+  if (ctxMenu.visible) {
+    closeContextMenu();
+  }
   const el = listRef.value;
   if (!el || !props.hasMoreHistory || props.loadingOlder) return;
   if (el.scrollTop <= 48) {
@@ -387,16 +544,87 @@ function handleRowClick(msg: LocalMessage): void {
   }
 }
 
-function openContextMenu(event: MouseEvent, msg: LocalMessage): void {
+async function openContextMenuAt(clickX: number, clickY: number, msg: LocalMessage): Promise<void> {
   if (props.selectionMode) return;
   ctxMenu.visible = true;
-  ctxMenu.x = Math.min(event.clientX, window.innerWidth - 200);
-  ctxMenu.y = Math.min(event.clientY, window.innerHeight - 260);
+  ctxMenu.ready = false;
   ctxMenu.msg = msg;
+  ctxMenu.x = 0;
+  ctxMenu.y = 0;
+
+  await nextTick();
+  const menuEl = ctxMenuRef.value;
+  if (!menuEl || !ctxMenu.visible) return;
+
+  const rect = menuEl.getBoundingClientRect();
+  const width = rect.width || 196;
+  const height = rect.height || 260;
+
+  if (clickY + height > window.innerHeight - MENU_EDGE_PADDING) {
+    ctxMenu.y = Math.max(MENU_EDGE_PADDING, clickY - height);
+    ctxMenu.originY = 'bottom';
+  } else {
+    ctxMenu.y = Math.max(
+      MENU_EDGE_PADDING,
+      Math.min(clickY, window.innerHeight - height - MENU_EDGE_PADDING)
+    );
+    ctxMenu.originY = 'top';
+  }
+
+  if (clickX + width > window.innerWidth - MENU_EDGE_PADDING) {
+    ctxMenu.x = Math.max(MENU_EDGE_PADDING, clickX - width);
+    ctxMenu.originX = 'right';
+  } else {
+    ctxMenu.x = Math.max(
+      MENU_EDGE_PADDING,
+      Math.min(clickX, window.innerWidth - width - MENU_EDGE_PADDING)
+    );
+    ctxMenu.originX = 'left';
+  }
+
+  ctxMenu.ready = true;
+}
+
+function openMenuFromTrigger(event: MouseEvent, msg: LocalMessage): void {
+  const trigger = event.currentTarget as HTMLElement | null;
+  if (!trigger) {
+    void openContextMenuAt(event.clientX, event.clientY, msg);
+    return;
+  }
+  const rect = trigger.getBoundingClientRect();
+  void openContextMenuAt(rect.left, rect.bottom + 6, msg);
+}
+
+function handleTouchStart(event: TouchEvent, msg: LocalMessage): void {
+  if (props.selectionMode || event.touches.length !== 1) return;
+  cancelLongPress();
+  const touch = event.touches[0];
+  touchStartX = touch.clientX;
+  touchStartY = touch.clientY;
+  longPressTimer = setTimeout(() => {
+    longPressTimer = null;
+    void openContextMenuAt(touchStartX, touchStartY, msg);
+  }, 450);
+}
+
+function handleTouchMove(event: TouchEvent): void {
+  if (!longPressTimer || event.touches.length !== 1) return;
+  const touch = event.touches[0];
+  if (Math.hypot(touch.clientX - touchStartX, touch.clientY - touchStartY) > 10) {
+    cancelLongPress();
+  }
+}
+
+function cancelLongPress(): void {
+  if (longPressTimer) {
+    clearTimeout(longPressTimer);
+    longPressTimer = null;
+  }
 }
 
 function closeContextMenu(): void {
   ctxMenu.visible = false;
+  ctxMenu.ready = false;
   ctxMenu.msg = null;
 }
 
@@ -417,6 +645,7 @@ function runCtx(action: string): void {
   else if (action === 'copy') emit('copy', msg);
   else if (action === 'forward') emit('forward', msg);
   else if (action === 'select') emit('enter-select', msg.id);
+  else if (action === 'inspect') emit('inspect-crypto', msg);
   else if (action === 'revoke') emit('revoke', msg);
   else if (action === 'delete') emit('delete-local', msg);
 }
@@ -455,10 +684,17 @@ async function preserveScrollAround(task: () => Promise<void>): Promise<void> {
 
 onMounted(() => {
   window.addEventListener('click', closeContextMenu);
+  window.addEventListener('resize', closeContextMenu);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('click', closeContextMenu);
+  window.removeEventListener('resize', closeContextMenu);
+  cancelLongPress();
+  for (const raf of activeRafIds.values()) {
+    cancelAnimationFrame(raf);
+  }
+  activeRafIds.clear();
 });
 
 defineExpose({
@@ -476,10 +712,69 @@ defineExpose({
 .message-list {
   flex: 1;
   overflow-y: auto;
-  padding: 16px 24px 12px;
+  padding: 18px 24px 14px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.contract-card {
+  align-self: center;
+  max-width: 340px;
+  margin: 4px 0 12px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background-color: @glass-bg;
+  backdrop-filter: blur(12px);
+  border: 1px solid @glass-border;
+  box-shadow: @bubble-shadow;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.contract-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background-color: @verified-bg;
+  color: @verified-color;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.contract-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: @text-primary;
+}
+
+.contract-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: @text-secondary;
+}
+
+.contract-action-btn {
+  margin-top: 4px;
+  border: 1px solid @glass-border;
+  background-color: @bg-surface;
+  color: @accent-color;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+
+  &:hover {
+    border-color: @accent-color;
+    background-color: @bg-active;
+  }
 }
 
 .empty-messages {
@@ -535,18 +830,13 @@ defineExpose({
 
 .msg-row {
   display: flex;
-  flex-direction: column;
-  transition: background-color 0.25s ease;
-  border-radius: @radius-sm;
-  padding: 2px 6px;
-
-  &.is-out {
-    align-items: flex-end;
-  }
-
-  &.is-in {
-    align-items: flex-start;
-  }
+  flex-direction: row;
+  align-items: flex-start;
+  width: 100%;
+  transition: background-color 0.2s ease, opacity 260ms cubic-bezier(0.4, 0, 1, 1),
+    transform 260ms cubic-bezier(0.4, 0, 1, 1), filter 260ms cubic-bezier(0.4, 0, 1, 1);
+  border-radius: @radius-md;
+  padding: 3px 6px;
 
   &.is-highlighted {
     background-color: rgba(250, 204, 21, 0.26);
@@ -557,19 +847,32 @@ defineExpose({
   }
 
   &.is-selected {
-    background-color: rgba(43, 130, 230, 0.12);
+    background-color: @bg-active;
+  }
+
+  &.is-burning-out {
+    opacity: 0;
+    transform: scale(0.92) translateY(-4px);
+    filter: blur(4px);
+    pointer-events: none;
   }
 }
 
-.msg-line {
+/* 统一最左侧多选勾选槽：平滑展开、零气泡宽幅塌缩 */
+.select-slot {
+  width: 0;
+  opacity: 0;
+  overflow: hidden;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  max-width: 100%;
-}
+  justify-content: flex-start;
+  flex-shrink: 0;
+  transition: width 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
 
-.is-out .msg-line {
-  flex-direction: row-reverse;
+  &.open {
+    width: 32px;
+    opacity: 1;
+  }
 }
 
 .select-circle {
@@ -585,15 +888,32 @@ defineExpose({
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 
   &.checked {
     border-color: @accent-color;
     background-color: @accent-color;
+    transform: scale(1.06);
   }
 }
 
+.msg-body-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.is-out .msg-body-col {
+  align-items: flex-end;
+}
+
+.is-in .msg-body-col {
+  align-items: flex-start;
+}
+
 .system-warning-pill {
-  align-self: center;
+  margin: 4px auto;
   max-width: 82%;
   font-size: 12px;
   line-height: 1.5;
@@ -603,33 +923,136 @@ defineExpose({
   padding: 5px 14px;
   border-radius: 999px;
   text-align: center;
-  margin: 4px 0;
 }
 
 .revoked-pill {
-  align-self: center;
+  margin: 2px auto;
   font-size: 12px;
   color: @text-muted;
   background-color: @bg-subtle;
   padding: 4px 12px;
   border-radius: 999px;
-  margin: 2px 0;
 }
 
 .bubble-wrap {
-  max-width: min(70vw, 540px);
+  position: relative;
+  max-width: min(70%, 540px);
   display: flex;
   flex-direction: column;
   gap: 4px;
 
   &:hover .hover-actions {
     opacity: 1;
+    transform: translateY(0);
     pointer-events: auto;
+  }
+
+  &.anim-out-enter {
+    animation: bubble-out-pop 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  &.anim-in-enter {
+    animation: bubble-in-slide 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@keyframes bubble-out-pop {
+  from {
+    opacity: 0.72;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes bubble-in-slide {
+  from {
+    opacity: 0.55;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
 .is-out .bubble-wrap {
   align-items: flex-end;
+}
+
+/* 零文档流占位的毛玻璃顶部悬浮操作胶囊 */
+.hover-actions {
+  position: absolute;
+  top: -15px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background-color: @glass-bg;
+  backdrop-filter: blur(10px);
+  border: 1px solid @glass-border;
+  box-shadow: @elevated-shadow;
+  opacity: 0;
+  transform: translateY(3px);
+  pointer-events: none;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.is-in .hover-actions {
+  right: 6px;
+}
+
+.is-out .hover-actions {
+  left: 6px;
+}
+
+.float-emoji-btn {
+  border: none;
+  background: transparent;
+  font-size: 14px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, transform 0.12s ease;
+
+  &:hover {
+    background-color: @bg-hover;
+    transform: scale(1.16);
+  }
+}
+
+.float-sep {
+  width: 1px;
+  height: 14px;
+  background-color: @glass-border;
+  margin: 0 2px;
+}
+
+.float-icon-btn {
+  border: none;
+  background: transparent;
+  color: @text-secondary;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+
+  &:hover {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
 }
 
 .msg-bubble {
@@ -696,6 +1119,28 @@ defineExpose({
   color: @text-muted;
 }
 
+.lock-flash-icon {
+  display: inline-flex;
+  align-items: center;
+  color: @verified-color;
+  animation: lock-glow 300ms ease-out forwards;
+}
+
+@keyframes lock-glow {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
 .edited-tag {
   font-size: 10.5px;
   color: @text-muted;
@@ -716,6 +1161,22 @@ defineExpose({
     color: @danger-color;
     background-color: rgba(220, 38, 38, 0.14);
     font-weight: 600;
+  }
+
+  &.urgent {
+    animation: burn-urgent-pulse 0.7s infinite ease-in-out;
+  }
+}
+
+@keyframes burn-urgent-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.07);
+    opacity: 0.72;
   }
 }
 
@@ -770,71 +1231,29 @@ defineExpose({
   color: @text-secondary;
 }
 
-.hover-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.12s ease;
-}
-
-.quick-react-strip {
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  padding: 1px 4px;
-  border-radius: 999px;
-  background-color: @bg-surface;
-  box-shadow: @bubble-shadow;
-}
-
-.quick-react-btn {
-  border: none;
-  background: transparent;
-  font-size: 13px;
-  padding: 2px 3px;
-  border-radius: 50%;
-  cursor: pointer;
-
-  &:hover {
-    background-color: @bg-hover;
-    transform: scale(1.15);
-  }
-}
-
-.action-chip {
-  border: none;
-  background-color: @bg-surface;
-  box-shadow: @bubble-shadow;
-  color: @text-secondary;
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  cursor: pointer;
-
-  &:hover {
-    background-color: @bg-hover;
-    color: @text-primary;
-  }
-
-  &.danger:hover {
-    color: @danger-color;
-  }
-}
-
+/* 毛玻璃零闪烁智能翻转右键菜单 */
 .context-menu {
   position: fixed;
   z-index: 2000;
-  min-width: 184px;
-  background-color: @bg-surface;
-  border: 1px solid @border-color;
-  border-radius: @radius-md;
+  min-width: 196px;
+  background-color: @glass-bg;
+  backdrop-filter: blur(14px);
+  border: 1px solid @glass-border;
+  border-radius: 14px;
   padding: 6px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+  box-shadow: @elevated-shadow;
   display: flex;
   flex-direction: column;
+  visibility: hidden;
+  opacity: 0;
+  transform: scale(0.95);
+
+  &.is-ready {
+    visibility: visible;
+    opacity: 1;
+    transform: scale(1);
+    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
+  }
 }
 
 .ctx-reactions {
@@ -842,7 +1261,7 @@ defineExpose({
   justify-content: space-between;
   padding: 2px 4px 6px;
   margin-bottom: 4px;
-  border-bottom: 1px solid @border-subtle;
+  border-bottom: 1px solid @glass-border;
 }
 
 .ctx-react-btn {
@@ -850,16 +1269,26 @@ defineExpose({
   background: transparent;
   font-size: 16px;
   padding: 3px;
-  border-radius: 6px;
+  border-radius: 8px;
   cursor: pointer;
+  transition: background-color 0.12s ease, transform 0.12s ease;
 
   &:hover {
     background-color: @bg-hover;
-    transform: scale(1.15);
+    transform: scale(1.16);
   }
 }
 
+.ctx-divider {
+  height: 1px;
+  background-color: @glass-border;
+  margin: 4px 6px;
+}
+
 .ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   border: none;
   background: transparent;
   text-align: left;
@@ -868,9 +1297,15 @@ defineExpose({
   color: @text-primary;
   border-radius: @radius-sm;
   cursor: pointer;
+  transition: background-color 0.12s ease;
 
   &:hover {
     background-color: @bg-hover;
+  }
+
+  &.verified-item {
+    color: @verified-color;
+    font-weight: 500;
   }
 
   &.danger {
@@ -884,12 +1319,7 @@ defineExpose({
   }
 
   .bubble-wrap {
-    max-width: 84vw;
-  }
-
-  .hover-actions {
-    opacity: 1;
-    pointer-events: auto;
+    max-width: 84%;
   }
 }
 </style>

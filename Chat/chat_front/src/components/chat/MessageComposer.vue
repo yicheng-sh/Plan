@@ -1,31 +1,39 @@
 <template>
-  <!-- 多选模式底部批量操作栏 -->
+  <!-- 多选模式底部胶囊批量操作栏 -->
   <footer v-if="selectionMode" class="composer batch-bar" data-testid="batch-action-bar">
-    <div class="batch-info">
-      {{ t('chat.selectedCount', { count: selectedCount }) }}
-    </div>
-    <div class="batch-actions">
-      <el-button
-        size="small"
-        type="primary"
-        :disabled="selectedCount === 0 || batchBusy"
-        :loading="batchBusy"
-        @click="$emit('batch-forward')"
-      >
-        {{ t('chat.batchForward') }}
-      </el-button>
-      <el-button
-        size="small"
-        type="danger"
-        plain
-        :disabled="selectedCount === 0 || batchBusy"
-        @click="$emit('batch-delete')"
-      >
-        {{ t('chat.batchDelete') }}
-      </el-button>
-      <el-button size="small" :disabled="batchBusy" @click="$emit('exit-select')">
-        {{ t('chat.exitSelect') }}
-      </el-button>
+    <div class="batch-capsule">
+      <div class="batch-info">
+        {{ t('chat.selectedCount', { count: selectedCount }) }}
+      </div>
+      <div class="batch-actions">
+        <button
+          type="button"
+          class="batch-pill-btn primary"
+          :disabled="selectedCount === 0 || batchBusy"
+          @click="$emit('batch-forward')"
+        >
+          <ChatIcon name="forward" :size="15" />
+          <span>{{ t('chat.batchForward') }}</span>
+        </button>
+        <button
+          type="button"
+          class="batch-pill-btn danger"
+          :disabled="selectedCount === 0 || batchBusy"
+          @click="$emit('batch-delete')"
+        >
+          <ChatIcon name="trash" :size="15" />
+          <span>{{ t('chat.batchDelete') }}</span>
+        </button>
+        <button
+          type="button"
+          class="batch-pill-btn ghost"
+          :disabled="batchBusy"
+          @click="$emit('exit-select')"
+        >
+          <ChatIcon name="x" :size="15" />
+          <span>{{ t('chat.exitSelect') }}</span>
+        </button>
+      </div>
     </div>
   </footer>
 
@@ -522,19 +530,84 @@ defineExpose({ focusTextarea, autoResize });
 
 .batch-bar {
   align-items: center;
+}
+
+.batch-capsule {
+  flex: 1;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 12px;
+  padding: 5px 10px 5px 16px;
+  border-radius: 24px;
+  background-color: @composer-bg;
+  border: 1px solid @glass-border;
 }
 
 .batch-info {
   font-size: 13.5px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: @text-primary;
 }
 
 .batch-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+}
+
+.batch-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, transform 0.1s ease;
+
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  &:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+
+  &.primary {
+    background-color: @accent-color;
+    color: #ffffff;
+
+    &:hover:not(:disabled) {
+      background-color: @accent-hover;
+    }
+  }
+
+  &.danger {
+    background-color: rgba(220, 38, 38, 0.1);
+    color: @danger-color;
+
+    &:hover:not(:disabled) {
+      background-color: rgba(220, 38, 38, 0.18);
+    }
+  }
+
+  &.ghost {
+    background-color: @bg-surface;
+    border-color: @border-color;
+    color: @text-secondary;
+
+    &:hover:not(:disabled) {
+      background-color: @bg-hover;
+      color: @text-primary;
+    }
+  }
 }
 
 .voice-recording-bar {

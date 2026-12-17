@@ -15,7 +15,10 @@
     <AddContactDialog v-model="addDialogVisible" />
     <KeyBackupDialog v-model="backupDialogVisible" />
     <PrivacySettingsDialog v-model="privacyDialogVisible" />
-    <SettingsDialog v-model="settingsDialogVisible" />
+    <SettingsDialog
+      v-model="settingsDialogVisible"
+      @open-backup="handleOpenBackupFromSettings"
+    />
     <AccountDialogs ref="accountDialogsRef" />
     <PrivacyOverlay />
   </div>
@@ -56,7 +59,8 @@ useBurnTimer(
   () => (store.getters.currentUser as UserProfile | null)?.id,
   async (expired: LocalMessage[]) => {
     await store.dispatch('handleBurnMessagesExpired', expired);
-  }
+  },
+  () => store.state.activePeerId as number | null
 );
 
 const activeConversation = computed(
@@ -84,6 +88,11 @@ function handleAccountCommand(command: string): void {
 
 function handleMobileBack(): void {
   void store.dispatch('selectConversation', null);
+}
+
+function handleOpenBackupFromSettings(): void {
+  settingsDialogVisible.value = false;
+  backupDialogVisible.value = true;
 }
 
 onMounted(async () => {

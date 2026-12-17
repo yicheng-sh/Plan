@@ -72,6 +72,23 @@
             </div>
 
             <p class="verify-tip">{{ t('safety.verifyTip') }}</p>
+
+            <div class="verify-action-wrap">
+              <div v-if="isSafetyVerified" class="verified-status-pill">
+                <ChatIcon name="shield" :size="15" />
+                <span>{{ t('safety.verifiedBadge') }}</span>
+              </div>
+              <button
+                type="button"
+                class="verify-toggle-btn"
+                :class="{ verified: isSafetyVerified }"
+                data-testid="toggle-safety-verified-btn"
+                @click="toggleSafetyVerified"
+              >
+                <ChatIcon :name="isSafetyVerified ? 'x' : 'check'" :size="15" />
+                <span>{{ isSafetyVerified ? t('safety.unmarkVerified') : t('safety.markVerified') }}</span>
+              </button>
+            </div>
           </template>
         </section>
       </template>
@@ -236,6 +253,21 @@ const peerInitial = computed(() => {
   const src = props.conversation?.peerNickname || props.conversation?.peerUsername || '?';
   return src.slice(0, 1).toUpperCase();
 });
+
+const isSafetyVerified = computed(() => {
+  if (!props.conversation?.safetyVerifiedDigits || !safetyInfo.value) return false;
+  return props.conversation.safetyVerifiedDigits === safetyInfo.value.digits;
+});
+
+async function toggleSafetyVerified(): Promise<void> {
+  if (!props.conversation || !safetyInfo.value) return;
+  const nextDigits = isSafetyVerified.value ? null : safetyInfo.value.digits;
+  await store.dispatch('setSafetyVerified', {
+    peerId: props.conversation.peerId,
+    digits: nextDigits
+  });
+  ElMessage.success(nextDigits ? t('safety.verifiedSuccess') : t('safety.unverifiedSuccess'));
+}
 
 function formatDateLabel(ms: number): string {
   const d = new Date(ms);
@@ -555,6 +587,58 @@ watch(
   font-size: 12px;
   line-height: 1.6;
   color: @text-secondary;
+}
+
+.verify-action-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.verified-status-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: @verified-bg;
+  color: @verified-color;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.verify-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: 1px solid @verified-color;
+  background-color: @verified-color;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+
+  &:hover {
+    opacity: 0.9;
+  }
+
+  &.verified {
+    background-color: transparent;
+    border-color: @border-color;
+    color: @text-secondary;
+
+    &:hover {
+      background-color: @bg-hover;
+      color: @text-primary;
+    }
+  }
 }
 
 .media-subtabs {

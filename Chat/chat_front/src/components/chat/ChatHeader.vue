@@ -11,7 +11,20 @@
       </button>
       <div class="peer-avatar">{{ peerInitial }}</div>
       <div class="peer-meta">
-        <div class="peer-name">{{ conversation.peerNickname || conversation.peerUsername }}</div>
+        <div class="peer-name-row">
+          <span class="peer-name">{{ conversation.peerNickname || conversation.peerUsername }}</span>
+          <button
+            type="button"
+            class="trust-badge-btn"
+            :class="{ verified: Boolean(conversation.safetyVerifiedDigits) }"
+            data-testid="header-trust-badge"
+            :title="conversation.safetyVerifiedDigits ? t('chat.verifiedTooltip') : t('chat.unverifiedTooltip')"
+            :aria-label="conversation.safetyVerifiedDigits ? t('chat.verifiedTooltip') : t('chat.unverifiedTooltip')"
+            @click="$emit('open-safety')"
+          >
+            <ChatIcon :name="conversation.safetyVerifiedDigits ? 'shield' : 'lock'" :size="14" :stroke-width="2" />
+          </button>
+        </div>
         <div class="peer-status" :class="{ typing: isPeerTyping, online: isPeerOnline }">
           {{ statusSubtitle }}
         </div>
@@ -182,6 +195,7 @@ defineEmits<{
   (e: 'back'): void;
   (e: 'burn-select', seconds: number): void;
   (e: 'more-command', command: string): void;
+  (e: 'open-safety'): void;
   (e: 'update:inChatSearchQuery', val: string): void;
   (e: 'step-search', delta: number): void;
   (e: 'close-search'): void;
@@ -333,6 +347,13 @@ defineExpose({ focusSearchInput });
   min-width: 0;
 }
 
+.peer-name-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
 .peer-name {
   font-size: 15px;
   font-weight: 600;
@@ -341,6 +362,36 @@ defineExpose({ focusSearchInput });
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.trust-badge-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: @text-muted;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+
+  &:hover {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
+
+  &.verified {
+    color: @verified-color;
+    background-color: @verified-bg;
+
+    &:hover {
+      transform: scale(1.06);
+    }
+  }
 }
 
 .peer-status {

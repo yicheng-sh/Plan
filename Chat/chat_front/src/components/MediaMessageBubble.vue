@@ -1,5 +1,5 @@
 <template>
-  <div class="media-bubble">
+  <div class="media-bubble" :class="{ 'is-shimmering': isShimmering }">
     <!-- 单次查看图片 -->
     <template v-if="message.isViewOnce">
       <div v-if="message.viewOnceConsumed || !media" class="view-once-consumed">
@@ -101,6 +101,7 @@ import {
   getMediaObjectUrl,
   registerMediaObjectUrl
 } from '@/utils/mediaUrlRegistry';
+import { shimmerMediaIds, triggerMediaShimmer } from '@/utils/visualTrust';
 import { extractApiErrorMessage } from '@/api/http';
 import type { LocalMessage } from '@/types/message';
 import { logger } from '@/utils/logger';
@@ -115,6 +116,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const media = computed(() => props.message.plaintextPayload.media);
+const isShimmering = computed(() => shimmerMediaIds.has(props.message.id));
 const previewUrl = ref<string>(
   props.message.isViewOnce ? '' : (getMediaObjectUrl(props.message.id) ?? '')
 );
@@ -203,6 +205,7 @@ async function handleToggleVoice(): Promise<void> {
       url = URL.createObjectURL(blob);
       registerMediaObjectUrl(props.message.id, url);
       previewUrl.value = url;
+      triggerMediaShimmer(props.message.id);
     }
     const el = attachAudioElement(url);
     await el.play();
@@ -236,6 +239,7 @@ async function handleLoadImage(): Promise<void> {
     const url = URL.createObjectURL(blob);
     registerMediaObjectUrl(props.message.id, url);
     previewUrl.value = url;
+    triggerMediaShimmer(props.message.id);
   } catch (err) {
     errorMsg.value = extractApiErrorMessage(err, t('media.decryptImageFailed'));
     logger.warn('media', 'decrypt_image', '解密加密图片失败', { client_msg_id: props.message.id }, err);
@@ -323,6 +327,34 @@ onBeforeUnmount(() => {
 
 .media-bubble {
   min-width: 196px;
+  position: relative;
+  overflow: hidden;
+  border-radius: @radius-sm;
+
+  &.is-shimmering::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      115deg,
+      transparent 15%,
+      rgba(56, 189, 248, 0.24) 48%,
+      rgba(16, 185, 129, 0.16) 54%,
+      transparent 82%
+    );
+    transform: translateX(-110%);
+    animation: media-crypto-shimmer 300ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+}
+
+@keyframes media-crypto-shimmer {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(115%);
+  }
 }
 
 .view-once-consumed {

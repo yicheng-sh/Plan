@@ -16,6 +16,14 @@ export interface MessageReactionPayload {
   action: 'add' | 'remove';
 }
 
+export interface MessageCryptoProof {
+  envelopeType: 1 | 2; // 1 = X3DH + Double Ratchet, 2 = Double Ratchet
+  ciphertextPreview: string;
+  ciphertextBytes: number;
+  mediaCipher?: 'AES-256-GCM';
+  mediaSha256?: string;
+}
+
 export type MessageDirection = 'in' | 'out';
 
 export type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | 'revoked';
@@ -65,6 +73,7 @@ export interface LocalMessage {
   viewOnceConsumed: boolean;
   editedAt?: number | null;
   reactions?: Record<string, number[]>;
+  cryptoProof?: MessageCryptoProof;
   createdAt: number;
 }
 

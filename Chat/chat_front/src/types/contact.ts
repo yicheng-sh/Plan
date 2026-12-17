@@ -41,4 +41,5 @@ export interface LocalConversation {
   muted: boolean;
   burnTtlSeconds: number;
   draftText?: string;
+  safetyVerifiedDigits?: string | null;
 }

@@ -80,6 +80,7 @@ import {
   exportEncryptedKeyBackup,
   importEncryptedKeyBackup
 } from '@/crypto/keyBackup';
+import { recordLastKeyBackupAt } from '@/utils/visualTrust';
 import type { UserProfile } from '@/types/auth';
 import type { EncryptedKeyBackupFile } from '@/types/crypto';
 import { logger } from '@/utils/logger';
@@ -159,6 +160,7 @@ async function handleExport(): Promise<void> {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
+    recordLastKeyBackupAt(me.id);
     ElMessage.success(t('backup.exportSuccess'));
     logger.info('crypto', 'export_backup', '用户导出加密密钥备份成功', { user_id: me.id });
     emit('update:modelValue', false);
