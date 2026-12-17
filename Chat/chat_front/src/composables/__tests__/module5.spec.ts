@@ -214,6 +214,29 @@ describe('Module 5: Burn-After-Reading read-triggered countdown & physical delet
     expect(outNormal?.status).toBe('delivered');
     expect(outNormal?.burnAt).toBeNull();
   });
+
+  it('NEVER deletes normal non-burn messages even if burnAt is null, 0, or corrupted past timestamp', async () => {
+    const dao = new MessageDAO(senderDb);
+    const now = 1_700_000_000_000;
+
+    await dao.put(
+      makeBurnMessage({ id: 'normal-null', peerId: 2, direction: 'out', burnTtlSeconds: 0, createdAt: now })
+    );
+    await dao.put({
+      ...makeBurnMessage({ id: 'normal-zero', peerId: 2, direction: 'out', burnTtlSeconds: 0, createdAt: now + 1 }),
+      burnAt: 0
+    });
+    await dao.put({
+      ...makeBurnMessage({ id: 'normal-corrupted', peerId: 2, direction: 'out', burnTtlSeconds: 0, createdAt: now + 2 }),
+      burnAt: now - 5_000
+    });
+
+    const deleted = await sweepExpiredMessages(senderDb, now + 60_000);
+    expect(deleted).toHaveLength(0);
+    expect(await dao.getById('normal-null')).toBeDefined();
+    expect(await dao.getById('normal-zero')).toBeDefined();
+    expect(await dao.getById('normal-corrupted')).toBeDefined();
+  });
 });
 
 describe('Module 5: App Passcode Lock & Background Blur privacy guard', () => {

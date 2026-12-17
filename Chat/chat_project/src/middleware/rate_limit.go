@@ -14,11 +14,19 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+const (
+	defaultMemoryCleanupThreshold = 2048
+	defaultMemoryCleanupInterval  = 2 * time.Minute
+)
+
 // RateLimiter provides fixed-window rate limiting backed by Redis, with an in-memory fallback.
 type RateLimiter struct {
-	redis  *redis.Client
-	mu     sync.Mutex
-	counts map[string]*memoryBucket
+	redis            *redis.Client
+	mu               sync.Mutex
+	counts           map[string]*memoryBucket
+	cleanupThreshold int
+	cleanupInterval  time.Duration
+	lastCleanup      time.Time
 }
 
 type memoryBucket struct {
@@ -28,8 +36,11 @@ type memoryBucket struct {
 
 func NewRateLimiter(rdb *redis.Client) *RateLimiter {
 	return &RateLimiter{
-		redis:  rdb,
-		counts: make(map[string]*memoryBucket),
+		redis:            rdb,
+		counts:           make(map[string]*memoryBucket),
+		cleanupThreshold: defaultMemoryCleanupThreshold,
+		cleanupInterval:  defaultMemoryCleanupInterval,
+		lastCleanup:      time.Now(),
 	}
 }
 
@@ -65,6 +76,10 @@ func (rl *RateLimiter) allowMemory(key string, limit int, window time.Duration) 
 	defer rl.mu.Unlock()
 
 	now := time.Now()
+	if len(rl.counts) >= rl.cleanupThreshold || now.Sub(rl.lastCleanup) >= rl.cleanupInterval {
+		rl.purgeExpiredLocked(now)
+	}
+
 	b, exists := rl.counts[key]
 	if !exists || now.After(b.expiresAt) {
 		rl.counts[key] = &memoryBucket{
@@ -76,6 +91,32 @@ func (rl *RateLimiter) allowMemory(key string, limit int, window time.Duration) 
 
 	b.count++
 	return b.count <= int64(limit)
+}
+
+func (rl *RateLimiter) purgeExpiredLocked(now time.Time) int {
+	removed := 0
+	for k, bucket := range rl.counts {
+		if now.After(bucket.expiresAt) {
+			delete(rl.counts, k)
+			removed++
+		}
+	}
+	rl.lastCleanup = now
+	return removed
+}
+
+// CleanupExpiredMemoryBuckets removes expired in-memory fallback buckets and returns the removed count.
+func (rl *RateLimiter) CleanupExpiredMemoryBuckets(now time.Time) int {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	return rl.purgeExpiredLocked(now)
+}
+
+// MemoryBucketCount returns the current number of active in-memory fallback buckets.
+func (rl *RateLimiter) MemoryBucketCount() int {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	return len(rl.counts)
 }
 
 // LimitByIP returns a Gin middleware limiting requests per client IP for a given scope.

@@ -17,9 +17,9 @@ A minimalist, fast, **true end-to-end encrypted (E2EE)**, open-source self-hoste
 - **Contacts & Local Conversations**: Exact-username search only (prevents directory enumeration), block/unblock (server drops blocked messages without queuing), Dexie.js IndexedDB conversations with pin, mute, unread counters, and local delete.
 - **Realtime 1-on-1 Chat & Offline Queue**: Gorilla WebSocket gateway with 30s heartbeat, exponential backoff reconnect, offline ciphertext queueing ordered by timestamp, immediate physical deletion upon `client_delivered` ACK, arbitrary-time bidirectional recall, quote-reply jump, copy, forward, typing indicator, and configurable read receipts / online presence privacy.
 - **Always-On Signal Protocol E2EE**: Local Identity KeyPair, Signed PreKey, and 50 One-Time PreKeys (auto-replenished when `< 10`), atomic `SELECT ... FOR UPDATE` prekey consumption, 60-digit Safety Number + QR verification, peer key-change warning, and PBKDF2 + AES-256-GCM encrypted `.json` key backup/restore.
-- **Burn-After-Reading & Screen Privacy**: Per-chat disappearing timers (`Off / 5s / 1m / 1h / 24h`) synced over E2EE, countdown strictly triggered on read (`msg.read`), physical deletion from memory and IndexedDB on expiry, local 4–8 char app passcode lock with idle auto-lock, and automatic Gaussian blur when switching tabs/windows.
-- **Encrypted Media & View-Once Photos**: Client-side `AES-256-GCM` encryption + `SHA-256` integrity hash before direct presigned upload to MinIO (up to 50 MB, auto-purged after 7 days), drag/paste upload, lightbox zoom/save, and view-once photos whose decryption keys are permanently erased on close.
-- **Themes, i18n & Storage Control**: Zero-flicker `Light / Dark / System` theme, `简体中文 / English` toggle, PWA manifest, and IndexedDB usage inspector with one-click local cache wipe.
+- **Burn-After-Reading & Screen Privacy**: Per-chat disappearing timers (`Off / 3s / 5s / 10s / 30s / 1m / 1h / 24h`, quick-enable default `3s`) synced over E2EE, countdown strictly computed on the local clock after read (`msg.read` with offline `burn_read` replay), physical deletion from memory and IndexedDB on expiry, local 4–8 char app passcode lock with idle auto-lock, and automatic Gaussian blur when switching tabs/windows.
+- **Encrypted Media, Voice Notes & View-Once Photos**: Images, files (≤ 50 MB), and encrypted voice notes (up to 120s) are encrypted client-side with `AES-256-GCM` + `SHA-256` before direct presigned upload to MinIO (auto-purged after 7 days), with bidirectional contact IDOR checks, lightbox zoom/save, inline audio playback, and view-once photos whose keys are erased on close.
+- **Local Zero-Knowledge Search, E2EE Edit & Privacy Notifications**: Client-only IndexedDB full-text search (global & in-chat), Signal-encrypted message editing (in-place update without resetting burn timers), opt-in privacy desktop notifications (never leaking sender names or message plaintext), zero-flicker `Light / Dark / System` theme, `简体中文 / English` toggle, and PWA support.
 
 ---
 
@@ -82,7 +82,10 @@ flowchart LR
 3. **Open the web client**:
    Visit `http://localhost:8080` (or your reverse-proxied HTTPS domain). The login screen automatically probes `/api/v1/health` and lets you register your first account.
 
-> **Note on MinIO Browser Direct Uploads**: When hosting on a custom domain, set `MINIO_PUBLIC_ENDPOINT` in `deploy/.env` to the browser-reachable MinIO URL (e.g. `https://s3.yourdomain.com`) and configure MinIO bucket CORS to allow `PUT` and `GET` from your web origin.
+> **Public Deployment Security Checklist (MUST CHANGE)**:
+> 1. **`CHAT_MINIO_PUBLIC_ENDPOINT` (`MINIO_PUBLIC_ENDPOINT` in `deploy/.env`)**: MUST be set to your browser-reachable public MinIO URL (e.g. `https://s3.yourdomain.com`) — keeping `http://127.0.0.1:9000` will prevent remote browsers from uploading or downloading encrypted media & voice notes. Also configure MinIO bucket CORS to allow `PUT` and `GET` from your web origin.
+> 2. **`CHAT_CORS_ALLOW_ORIGINS`**: Replace `*` with your exact frontend origin whitelist (e.g. `https://chat.yourdomain.com`).
+> 3. **Secrets & Passwords**: Replace `CHAT_JWT_SECRET` (≥ 32 random chars), `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`, and `MINIO_SECRET_KEY` with strong unique credentials.
 
 ---
 

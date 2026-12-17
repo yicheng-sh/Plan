@@ -2,6 +2,12 @@ import { getChatLocalDB, type ChatLocalDatabase } from '@/db/index';
 import { computeLocalBurnAt } from '@/composables/useBurnTimer';
 import type { LocalMessage, MessageStatus } from '@/types/message';
 
+export interface MessageSearchOptions {
+  peerId?: number;
+  limit?: number;
+  nowMs?: number;
+}
+
 export class MessageDAO {
   private readonly db: ChatLocalDatabase;
 
@@ -95,10 +101,26 @@ export class MessageDAO {
   }
 
   /**
-   * Queries all messages whose burnAt <= nowMs and physically deletes them from IndexedDB.
+   * Queries all burn-enabled messages whose burnAt is a valid positive timestamp <= nowMs
+   * and physically deletes them from IndexedDB. Normal messages (burnTtlSeconds <= 0 or
+   * burnAt === null / 0) are strictly immune and will never be deleted.
    */
   async purgeExpiredBurnMessages(nowMs = Date.now()): Promise<LocalMessage[]> {
-    const expired = await this.db.messages.where('burnAt').belowOrEqual(nowMs).toArray();
+    if (!Number.isFinite(nowMs) || nowMs <= 0) {
+      return [];
+    }
+    const candidates = await this.db.messages
+      .where('burnAt')
+      .between(1, nowMs, true, true)
+      .toArray();
+    const expired = candidates.filter(
+      (m) =>
+        m.burnTtlSeconds > 0 &&
+        typeof m.burnAt === 'number' &&
+        Number.isFinite(m.burnAt) &&
+        m.burnAt > 0 &&
+        m.burnAt <= nowMs
+    );
     if (expired.length === 0) {
       return [];
     }
@@ -156,6 +178,86 @@ export class MessageDAO {
 
   async deleteAllForPeer(peerId: number): Promise<void> {
     await this.db.messages.where('peerId').equals(peerId).delete();
+  }
+
+  /**
+   * Local zero-knowledge full-text search executed exclusively inside client IndexedDB.
+   * Excludes revoked messages, system/control rows, and already-expired burn messages.
+   */
+  async searchMessages(query: string, options?: MessageSearchOptions): Promise<LocalMessage[]> {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+
+    const limit = Math.max(1, options?.limit ?? 50);
+    const nowMs = options?.nowMs ?? Date.now();
+
+    const rows =
+      options?.peerId !== undefined
+        ? await this.db.messages.where('peerId').equals(options.peerId).toArray()
+        : await this.db.messages.toArray();
+
+    return rows
+      .filter((msg) => {
+        if (msg.status === 'revoked') return false;
+        if (
+          msg.contentType === 'system' ||
+          msg.contentType === 'burn_timer_update' ||
+          msg.contentType === 'edit'
+        ) {
+          return false;
+        }
+        if (
+          msg.burnTtlSeconds > 0 &&
+          typeof msg.burnAt === 'number' &&
+          Number.isFinite(msg.burnAt) &&
+          msg.burnAt > 0 &&
+          msg.burnAt <= nowMs
+        ) {
+          return false;
+        }
+
+        const textMatch = (msg.plaintextPayload.text || '').toLowerCase().includes(needle);
+        const fileMatch = (msg.plaintextPayload.media?.name || '').toLowerCase().includes(needle);
+        return textMatch || fileMatch;
+      })
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, limit);
+  }
+
+  /**
+   * Updates a text message in place with edited text and `editedAt` timestamp while strictly
+   * preserving `burnTtlSeconds`, `burnAt`, and verifying ownership when `expectedSenderId` is provided.
+   */
+  async editMessageText(
+    id: string,
+    newText: string,
+    editedAt = Date.now(),
+    expectedSenderId?: number
+  ): Promise<LocalMessage | undefined> {
+    const trimmed = newText.trim();
+    if (trimmed.length === 0 || trimmed.length > 4000) {
+      return undefined;
+    }
+
+    const existing = await this.db.messages.get(id);
+    if (!existing) return undefined;
+    if (existing.contentType !== 'text' || existing.status === 'revoked') {
+      return undefined;
+    }
+    if (expectedSenderId !== undefined && existing.senderId !== expectedSenderId) {
+      return undefined;
+    }
+
+    const updated: LocalMessage = {
+      ...existing,
+      plaintextPayload: {
+        ...existing.plaintextPayload,
+        text: trimmed
+      },
+      editedAt
+    };
+    await this.db.messages.put(updated);
+    return updated;
   }
 }
 

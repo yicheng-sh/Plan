@@ -58,6 +58,7 @@ type MsgReadPayload struct {
 	UpToMsgID     string `json:"up_to_msg_id"`
 	ReadAt        int64  `json:"read_at"`
 	ForceBurnSync bool   `json:"force_burn_sync,omitempty"`
+	BurnOnly      bool   `json:"burn_only,omitempty"`
 	ServerMsgID   string `json:"server_msg_id,omitempty"`
 }
 

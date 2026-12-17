@@ -3,7 +3,8 @@
     <!-- 单次查看图片 -->
     <template v-if="message.isViewOnce">
       <div v-if="message.viewOnceConsumed || !media" class="view-once-consumed">
-        {{ t('media.viewOnceConsumed') }}
+        <ChatIcon name="flame" :size="14" />
+        <span>{{ t('media.viewOnceConsumed') }}</span>
       </div>
       <div v-else class="view-once-ready">
         <button
@@ -12,10 +13,39 @@
           :disabled="loading"
           @click="handleOpenViewOnce"
         >
-          👁️ {{ loading ? t('media.decrypting', { pct: progress }) : t('media.viewOnceReady') }}
+          <ChatIcon name="eye" :size="16" />
+          <span>{{ loading ? t('media.decrypting', { pct: progress }) : t('media.viewOnceReady') }}</span>
         </button>
         <p v-if="errorMsg" class="media-error">{{ errorMsg }}</p>
       </div>
+    </template>
+
+    <!-- 加密语音条 -->
+    <template v-else-if="message.contentType === 'audio' && media">
+      <div class="voice-card">
+        <button
+          type="button"
+          class="voice-play-btn"
+          :disabled="loading"
+          :aria-label="t('media.voiceLabel')"
+          @click="handleToggleVoice"
+        >
+          <ChatIcon v-if="loading" name="clock" :size="16" />
+          <ChatIcon v-else-if="audioPlaying" name="pause" :size="15" />
+          <ChatIcon v-else name="play" :size="15" />
+        </button>
+
+        <div class="voice-body">
+          <div class="voice-track" @click="handleSeekAudio">
+            <div class="voice-progress" :style="{ width: `${audioProgressPct}%` }" />
+          </div>
+          <div class="voice-meta">
+            <span>{{ loading ? t('media.decrypting', { pct: progress }) : voiceTimeText }}</span>
+            <span>{{ formatFileSize(media.size) }}</span>
+          </div>
+        </div>
+      </div>
+      <p v-if="errorMsg" class="media-error">{{ errorMsg }}</p>
     </template>
 
     <!-- 普通加密图片 -->
@@ -26,7 +56,8 @@
       </div>
       <div v-else class="media-placeholder">
         <button type="button" class="decrypt-btn" :disabled="loading" @click="handleLoadImage">
-          🖼️ {{ loading ? t('media.downloading', { pct: progress }) : t('media.viewImage', { size: formatFileSize(media.size) }) }}
+          <ChatIcon name="image" :size="16" />
+          <span>{{ loading ? t('media.downloading', { pct: progress }) : t('media.viewImage', { size: formatFileSize(media.size) }) }}</span>
         </button>
         <el-progress v-if="loading" :percentage="progress" :stroke-width="4" :show-text="false" />
         <p v-if="errorMsg" class="media-error">{{ errorMsg }}</p>
@@ -36,7 +67,9 @@
     <!-- 加密通用文件 -->
     <template v-else-if="media">
       <div class="file-card">
-        <div class="file-icon" aria-hidden="true">📄</div>
+        <div class="file-icon" aria-hidden="true">
+          <ChatIcon name="file-text" :size="20" />
+        </div>
         <div class="file-meta">
           <div class="file-name">{{ media.name }}</div>
           <div class="file-size">{{ t('media.encryptedFile', { size: formatFileSize(media.size) }) }}</div>
@@ -52,14 +85,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import ChatIcon from '@/components/ChatIcon.vue';
 import {
   downloadEncryptedBlob,
   requestPresignDownload
 } from '@/api/media';
 import {
   decryptMediaBytes,
+  formatAudioDuration,
   formatFileSize
 } from '@/crypto/mediaCrypto';
 import {
@@ -87,6 +122,26 @@ const loading = ref(false);
 const progress = ref(0);
 const errorMsg = ref('');
 
+// Voice note player state
+const audioPlaying = ref(false);
+const audioCurrentSec = ref(0);
+const audioDurationSec = ref<number>(props.message.plaintextPayload.media?.duration_sec ?? 0);
+let audioEl: HTMLAudioElement | null = null;
+
+const audioProgressPct = computed(() => {
+  const total = audioDurationSec.value || media.value?.duration_sec || 0;
+  if (total <= 0) return 0;
+  return Math.min(100, Math.max(0, (audioCurrentSec.value / total) * 100));
+});
+
+const voiceTimeText = computed(() => {
+  const total = audioDurationSec.value || media.value?.duration_sec || 0;
+  if (audioPlaying.value || audioCurrentSec.value > 0) {
+    return `${formatAudioDuration(audioCurrentSec.value)} / ${formatAudioDuration(total)}`;
+  }
+  return formatAudioDuration(total);
+});
+
 async function fetchAndDecryptToBlob(): Promise<Blob> {
   if (!media.value) {
     throw new Error(t('media.keyMissing'));
@@ -101,6 +156,74 @@ async function fetchAndDecryptToBlob(): Promise<Blob> {
     expectedSha256Hex: media.value.sha256
   });
   return new Blob([plainBuf], { type: media.value.mime || 'application/octet-stream' });
+}
+
+function attachAudioElement(url: string): HTMLAudioElement {
+  if (audioEl) {
+    return audioEl;
+  }
+  const el = new Audio(url);
+  el.onloadedmetadata = () => {
+    if (Number.isFinite(el.duration) && el.duration > 0) {
+      audioDurationSec.value = el.duration;
+    }
+  };
+  el.ontimeupdate = () => {
+    audioCurrentSec.value = el.currentTime;
+  };
+  el.onended = () => {
+    audioPlaying.value = false;
+    audioCurrentSec.value = 0;
+  };
+  el.onpause = () => {
+    audioPlaying.value = false;
+  };
+  el.onplay = () => {
+    audioPlaying.value = true;
+  };
+  audioEl = el;
+  return el;
+}
+
+async function handleToggleVoice(): Promise<void> {
+  if (loading.value || !media.value) return;
+
+  if (audioEl && audioPlaying.value) {
+    audioEl.pause();
+    return;
+  }
+
+  errorMsg.value = '';
+  try {
+    let url = previewUrl.value || getMediaObjectUrl(props.message.id) || '';
+    if (!url) {
+      loading.value = true;
+      progress.value = 0;
+      const blob = await fetchAndDecryptToBlob();
+      url = URL.createObjectURL(blob);
+      registerMediaObjectUrl(props.message.id, url);
+      previewUrl.value = url;
+    }
+    const el = attachAudioElement(url);
+    await el.play();
+  } catch (err) {
+    errorMsg.value = extractApiErrorMessage(err, t('media.decryptAudioFailed'));
+    logger.warn('media', 'decrypt_audio', '解密或播放加密语音条失败', { client_msg_id: props.message.id }, err);
+  } finally {
+    loading.value = false;
+  }
+}
+
+function handleSeekAudio(event: MouseEvent): void {
+  if (!audioEl) return;
+  const total = audioDurationSec.value || media.value?.duration_sec || 0;
+  if (total <= 0) return;
+  const target = event.currentTarget as HTMLElement;
+  const rect = target.getBoundingClientRect();
+  if (rect.width <= 0) return;
+  const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+  audioEl.currentTime = ratio * total;
+  audioCurrentSec.value = audioEl.currentTime;
 }
 
 async function handleLoadImage(): Promise<void> {
@@ -178,11 +301,19 @@ async function handleDownloadFile(): Promise<void> {
 }
 
 onMounted(() => {
-  if (!props.message.isViewOnce && props.message.contentType === 'image') {
+  if (!props.message.isViewOnce && (props.message.contentType === 'image' || props.message.contentType === 'audio')) {
     const cached = getMediaObjectUrl(props.message.id);
     if (cached) {
       previewUrl.value = cached;
     }
+  }
+});
+
+onBeforeUnmount(() => {
+  if (audioEl) {
+    audioEl.pause();
+    audioEl.src = '';
+    audioEl = null;
   }
 });
 </script>
@@ -191,10 +322,13 @@ onMounted(() => {
 @import '@/styles/variables.less';
 
 .media-bubble {
-  min-width: 190px;
+  min-width: 196px;
 }
 
 .view-once-consumed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 13px;
   color: @text-muted;
   font-style: italic;
@@ -202,18 +336,85 @@ onMounted(() => {
 }
 
 .view-once-btn {
-  border: 1px dashed #d97706;
-  background-color: #fffbeb;
-  color: #b45309;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px dashed @burn-color;
+  background-color: @burn-bg;
+  color: @burn-color;
   font-size: 13px;
   font-weight: 500;
   padding: 8px 12px;
   border-radius: @radius-sm;
   cursor: pointer;
+  transition: opacity 0.14s ease;
 
   &:hover:not(:disabled) {
-    background-color: #fef3c7;
+    opacity: 0.86;
   }
+}
+
+.voice-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 210px;
+  padding: 2px 0;
+}
+
+.voice-play-btn {
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background-color: @accent-color;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease;
+
+  &:hover:not(:disabled) {
+    background-color: @accent-hover;
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: wait;
+  }
+}
+
+.voice-body {
+  flex: 1;
+  min-width: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.voice-track {
+  height: 5px;
+  border-radius: 999px;
+  background-color: @border-color;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.voice-progress {
+  height: 100%;
+  background-color: @accent-color;
+  border-radius: 999px;
+  transition: width 0.12s linear;
+}
+
+.voice-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: @text-secondary;
 }
 
 .img-preview-wrap {
@@ -243,6 +444,9 @@ onMounted(() => {
 }
 
 .decrypt-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   border: 1px solid @border-color;
   background-color: @bg-subtle;
   color: @text-primary;
@@ -251,9 +455,10 @@ onMounted(() => {
   border-radius: @radius-sm;
   cursor: pointer;
   text-align: left;
+  transition: background-color 0.14s ease;
 
   &:hover:not(:disabled) {
-    background-color: #e5e7eb;
+    background-color: @bg-hover;
   }
 }
 
@@ -265,7 +470,14 @@ onMounted(() => {
 }
 
 .file-icon {
-  font-size: 24px;
+  width: 38px;
+  height: 38px;
+  border-radius: @radius-sm;
+  background-color: @bg-subtle;
+  color: @accent-color;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
 }
 

@@ -1,4 +1,11 @@
-export type MessageContentType = 'text' | 'image' | 'file' | 'system' | 'burn_timer_update';
+export type MessageContentType =
+  | 'text'
+  | 'image'
+  | 'file'
+  | 'audio'
+  | 'system'
+  | 'burn_timer_update'
+  | 'edit';
 
 export type MessageDirection = 'in' | 'out';
 
@@ -12,6 +19,7 @@ export interface MediaAttachmentMeta {
   mime: string;
   name: string;
   size: number;
+  duration_sec?: number;
 }
 
 /**
@@ -25,6 +33,7 @@ export interface MessagePlaintext {
   burn_ttl: number;
   view_once: boolean;
   media?: MediaAttachmentMeta;
+  edit_target_id?: string;
 }
 
 /**
@@ -44,6 +53,7 @@ export interface LocalMessage {
   burnAt: number | null;
   isViewOnce: boolean;
   viewOnceConsumed: boolean;
+  editedAt?: number | null;
   createdAt: number;
 }
 
@@ -83,6 +93,7 @@ export interface MsgReadPayload {
   up_to_msg_id: string;
   read_at: number;
   force_burn_sync?: boolean;
+  burn_only?: boolean;
   server_msg_id?: string;
 }
 

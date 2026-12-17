@@ -85,7 +85,10 @@ export default {
     deleteConvSuccess: '已删除本地会话',
     removeContactTitle: '移除联系人',
     removeContactConfirm: '确定移除联系人「{name}」吗？',
-    removeContactSuccess: '已移除联系人'
+    removeContactSuccess: '已移除联系人',
+    searchPlaceholder: '搜索本地消息或文件名...',
+    searchEmpty: '未找到匹配的本地记录',
+    searchZeroKnowledgeHint: '仅在本地 IndexedDB 检索，不上传关键词'
   },
   addContact: {
     title: '添加联系人',
@@ -159,7 +162,41 @@ export default {
     attachFile: '发送加密图片或文件',
     emoji: '选择表情',
     quickBurnOn: '快速开启阅后即焚（默认 3 秒）',
-    quickBurnOff: '当前已开启阅后即焚（{duration}），点击关闭'
+    quickBurnOff: '当前已开启阅后即焚（{duration}），点击关闭',
+    searchInChat: '搜索聊天记录',
+    searchInChatPlaceholder: '搜索当前会话...',
+    searchNoMatch: '无匹配',
+    edit: '编辑',
+    editFull: '编辑消息',
+    editingLabel: '正在编辑消息：',
+    editedTag: '已编辑',
+    editSaveBtn: '保存修改',
+    editEmptyWarn: '编辑后的消息内容不能为空',
+    editSuccess: '消息已更新',
+    voiceStart: '录制加密语音条',
+    voiceRecording: '正在录音',
+    voiceCancel: '取消',
+    voiceSend: '加密发送',
+    voiceTooShort: '语音时长不足 1 秒，已取消',
+    voiceMaxReached: '已达最长 120 秒录制上限',
+    voiceUnsupported: '当前浏览器不支持语音录制',
+    voicePermissionDenied: '无法访问麦克风，请检查浏览器录音权限'
+  },
+  system: {
+    identityChanged: '安全码已变更：对方的设备或加密身份密钥发生变化，请点击右上角「⋮」更多菜单中的「安全码」重新核验。',
+    burnEnabledSelf: '你已将本会话阅后即焚设为 {duration}（已读后自动销毁）',
+    burnDisabledSelf: '你已关闭本会话的阅后即焚',
+    burnEnabledPeer: '对方已将本会话阅后即焚设为 {duration}（已读后自动销毁）',
+    burnDisabledPeer: '对方已关闭本会话的阅后即焚',
+    previewBurnEnabled: '阅后即焚：{duration}',
+    previewBurnDisabled: '已关闭阅后即焚',
+    previewBurned: '消息已阅后即焚',
+    previewRevokedSelf: '消息已撤回',
+    previewRevokedPeer: '对方撤回了一条消息',
+    previewImage: '[图片]',
+    previewViewOnceImage: '[单次查看图片]',
+    previewFile: '[文件] {name}',
+    previewVoice: '[语音 {duration}]'
   },
   burn: {
     off: '关闭阅后即焚',
@@ -196,7 +233,9 @@ export default {
     keyMissing: '媒体密钥信息缺失或已销毁',
     decryptImageFailed: '下载或解密图片失败',
     decryptViewOnceFailed: '单次查看图片解密失败',
-    decryptFileFailed: '下载或解密文件失败'
+    decryptFileFailed: '下载或解密文件失败',
+    decryptAudioFailed: '下载或解密语音条失败',
+    voiceLabel: '加密语音'
   },
   safety: {
     title: '会话加密与安全码核验',
@@ -317,6 +356,17 @@ export default {
     clearAllBtn: '一键清空本地聊天记录与媒体缓存',
     clearAllTitle: '清空本地聊天记录与缓存',
     clearAllConfirm: '此操作将永久清空本机所有本地聊天记录、会话列表与媒体内存缓存（保留身份密钥以维持端对端通信），且不可恢复。是否继续？',
-    clearAllSuccess: '已清空所有本地聊天记录与媒体缓存'
+    clearAllSuccess: '已清空所有本地聊天记录与媒体缓存',
+    notificationsTitle: '隐私桌面通知',
+    desktopNotifyLabel: '桌面新消息通知',
+    desktopNotifyDesc: '仅提示「收到一条新的加密消息」，绝不在通知栏暴露发送者或明文',
+    soundNotifyLabel: '新消息轻柔提示音',
+    soundNotifyDesc: '后台收到未静音会话新消息时播放本地合成提示音',
+    notifyPermissionDenied: '浏览器已拒绝通知权限，请在站点设置中手动允许',
+    notifyUnsupported: '当前浏览器不支持桌面通知'
+  },
+  notification: {
+    title: 'CipherChat',
+    body: '收到一条新的加密消息'
   }
 };

@@ -407,8 +407,8 @@ func TestWSOfflineBurnReadControlReplay(t *testing.T) {
 	}
 	var readPayload webSocket_model.MsgReadPayload
 	_ = json.Unmarshal(replayed.Payload, &readPayload)
-	if readPayload.PeerID != bob.User.ID || readPayload.UpToMsgID != "cmsg-burn-sync-1" || !readPayload.ForceBurnSync || readPayload.ServerMsgID == "" {
-		t.Fatalf("unexpected replayed burn_read payload: %+v", readPayload)
+	if readPayload.PeerID != bob.User.ID || readPayload.UpToMsgID != "cmsg-burn-sync-1" || !readPayload.ForceBurnSync || !readPayload.BurnOnly || readPayload.ServerMsgID == "" {
+		t.Fatalf("unexpected replayed burn_read payload (expected BurnOnly=true): %+v", readPayload)
 	}
 
 	// Alice ACKs the control event -> offline_messages row is physically deleted
@@ -423,6 +423,53 @@ func TestWSOfflineBurnReadControlReplay(t *testing.T) {
 	}
 	if got := countOfflineRows(t, env.db); got != 0 {
 		t.Fatalf("expected 0 offline_messages rows after burn_read ACK, got %d", got)
+	}
+}
+
+func TestWSOnlineBurnReadPropagatesBurnOnlyPrivacyFlag(t *testing.T) {
+	env := setupModule3Server(t)
+	alice := registerTestUser(t, env.server.Config.Handler, "alice_ws_bo", "Alice")
+	bob := registerTestUser(t, env.server.Config.Handler, "bob_ws_bo", "Bob")
+
+	connA := dialWS(t, env, alice.Tokens.AccessToken)
+	defer connA.Close()
+	connB := dialWS(t, env, bob.Tokens.AccessToken)
+	defer connB.Close()
+	time.Sleep(50 * time.Millisecond)
+
+	// Case 1: Neither side hides read receipts -> force_burn_sync frame has BurnOnly=false
+	sendWSFrame(t, connB, webSocket_model.EventMsgRead, "", webSocket_model.MsgReadPayload{
+		PeerID:        alice.User.ID,
+		UpToMsgID:     "cmsg-bo-1",
+		ReadAt:        time.Now().UnixMilli(),
+		ForceBurnSync: true,
+	})
+	frame1 := readWSFrame(t, connA, 2*time.Second)
+	var p1 webSocket_model.MsgReadPayload
+	_ = json.Unmarshal(frame1.Payload, &p1)
+	if !p1.ForceBurnSync || p1.BurnOnly {
+		t.Fatalf("expected ForceBurnSync=true, BurnOnly=false when hide_read_receipt is off, got %+v", p1)
+	}
+
+	// Case 2: Reader Bob enables hide_read_receipt -> online force_burn_sync MUST carry BurnOnly=true
+	w, _ := doJSONRequest(t, env.server.Config.Handler, http.MethodPatch, "/api/v1/users/me", map[string]interface{}{
+		"hide_read_receipt": true,
+	}, bob.Tokens.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("failed to set hide_read_receipt on bob: %d", w.Code)
+	}
+
+	sendWSFrame(t, connB, webSocket_model.EventMsgRead, "", webSocket_model.MsgReadPayload{
+		PeerID:        alice.User.ID,
+		UpToMsgID:     "cmsg-bo-2",
+		ReadAt:        time.Now().UnixMilli(),
+		ForceBurnSync: true,
+	})
+	frame2 := readWSFrame(t, connA, 2*time.Second)
+	var p2 webSocket_model.MsgReadPayload
+	_ = json.Unmarshal(frame2.Payload, &p2)
+	if !p2.ForceBurnSync || !p2.BurnOnly || p2.UpToMsgID != "cmsg-bo-2" {
+		t.Fatalf("expected ForceBurnSync=true, BurnOnly=true when reader hides read receipts, got %+v", p2)
 	}
 }
 

@@ -36,149 +36,205 @@
       </button>
     </header>
 
-    <nav class="sidebar-tabs" aria-label="Tabs">
-      <button
-        type="button"
-        class="tab-btn"
-        :class="{ active: activeTab === 'chats' }"
-        @click="activeTab = 'chats'"
-      >
-        {{ t('sidebar.chatsTab', { count: conversations.length }) }}
-      </button>
-      <button
-        type="button"
-        class="tab-btn"
-        :class="{ active: activeTab === 'contacts' }"
-        @click="activeTab = 'contacts'"
-      >
-        {{ t('sidebar.contactsTab', { count: contacts.length }) }}
-      </button>
-    </nav>
-
-    <!-- 会话列表 -->
-    <div v-if="activeTab === 'chats'" class="list-scroll" @click="closeContextMenu">
-      <div v-if="conversations.length === 0" class="empty-state">
-        <p>{{ t('sidebar.emptyChats') }}</p>
-        <el-button size="small" type="primary" plain @click="$emit('open-add-contact')">
-          {{ t('sidebar.emptyChatsBtn') }}
-        </el-button>
+    <!-- 本地零知识全局搜索 -->
+    <div class="sidebar-search">
+      <div class="search-capsule">
+        <ChatIcon name="search" :size="15" class="search-icon" />
+        <input
+          v-model="searchQuery"
+          type="text"
+          class="search-input"
+          data-testid="global-search-input"
+          :placeholder="t('sidebar.searchPlaceholder')"
+          :aria-label="t('sidebar.searchPlaceholder')"
+        >
+        <button
+          v-if="searchQuery"
+          type="button"
+          class="search-clear-btn"
+          :aria-label="t('common.close')"
+          @click="clearSearch"
+        >
+          <ChatIcon name="x" :size="14" />
+        </button>
       </div>
+    </div>
 
+    <!-- 搜索结果视图（纯本地 IndexedDB） -->
+    <div v-if="isSearchActive" class="list-scroll">
+      <div class="search-zk-note">{{ t('sidebar.searchZeroKnowledgeHint') }}</div>
+      <div v-if="searchResults.length === 0" class="empty-state">
+        <p>{{ t('sidebar.searchEmpty') }}</p>
+      </div>
       <div
-        v-for="conv in conversations"
-        :key="conv.peerId"
-        class="conv-item"
-        :class="{
-          active: activePeerId === conv.peerId,
-          pinned: conv.pinned
-        }"
-        @click="handleSelectConversation(conv.peerId)"
-        @contextmenu.prevent="openContextMenu($event, conv)"
+        v-for="item in searchResults"
+        :key="item.id"
+        class="conv-item search-result-item"
+        @click="handleOpenSearchResult(item)"
       >
-        <div class="item-avatar">{{ initialOf(conv.peerNickname || conv.peerUsername) }}</div>
-
+        <div class="item-avatar">{{ initialOf(peerDisplayName(item.peerId)) }}</div>
         <div class="item-body">
           <div class="item-top-row">
-            <span class="item-name">
-              {{ conv.peerNickname || conv.peerUsername }}
-            </span>
-            <span class="item-time">{{ formatTimestamp(conv.lastMsgAt) }}</span>
+            <span class="item-name">{{ peerDisplayName(item.peerId) }}</span>
+            <span class="item-time">{{ formatTimestamp(item.createdAt) }}</span>
           </div>
-
           <div class="item-bottom-row">
-            <span class="item-preview">
-              <span v-if="conv.pinned" class="tag-inline">{{ t('sidebar.pinnedTag') }}</span>
-              <span v-if="conv.muted" class="tag-inline">{{ t('sidebar.mutedTag') }}</span>
-              <span v-if="isBlocked(conv.peerId)" class="tag-inline tag-blocked">{{ t('sidebar.blockedTag') }}</span>
-              {{ conv.lastMsgPreview || t('sidebar.noMessages') }}
-            </span>
-            <span
-              v-if="conv.unreadCount > 0"
-              class="unread-badge"
-              :class="{ muted: conv.muted }"
-            >
-              {{ conv.unreadCount > 99 ? '99+' : conv.unreadCount }}
+            <span class="item-preview search-snippet">
+              <template v-for="(seg, idx) in splitHighlight(resultSourceText(item), searchQuery)" :key="idx">
+                <mark v-if="seg.match" class="search-mark">{{ seg.text }}</mark>
+                <span v-else>{{ seg.text }}</span>
+              </template>
             </span>
           </div>
         </div>
+      </div>
+    </div>
 
-        <el-dropdown
-          trigger="click"
-          @command="(cmd: string) => handleConvAction(cmd, conv)"
+    <template v-else>
+      <nav class="sidebar-tabs" aria-label="Tabs">
+        <button
+          type="button"
+          class="tab-btn"
+          :class="{ active: activeTab === 'chats' }"
+          @click="activeTab = 'chats'"
         >
-          <button
-            type="button"
-            class="more-btn"
-            aria-label="Conversation actions"
-            @click.stop
+          {{ t('sidebar.chatsTab', { count: conversations.length }) }}
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          :class="{ active: activeTab === 'contacts' }"
+          @click="activeTab = 'contacts'"
+        >
+          {{ t('sidebar.contactsTab', { count: contacts.length }) }}
+        </button>
+      </nav>
+
+      <!-- 会话列表 -->
+      <div v-if="activeTab === 'chats'" class="list-scroll" @click="closeContextMenu">
+        <div v-if="conversations.length === 0" class="empty-state">
+          <p>{{ t('sidebar.emptyChats') }}</p>
+          <el-button size="small" type="primary" plain @click="$emit('open-add-contact')">
+            {{ t('sidebar.emptyChatsBtn') }}
+          </el-button>
+        </div>
+
+        <div
+          v-for="conv in conversations"
+          :key="conv.peerId"
+          class="conv-item"
+          :class="{
+            active: activePeerId === conv.peerId,
+            pinned: conv.pinned
+          }"
+          @click="handleSelectConversation(conv.peerId)"
+          @contextmenu.prevent="openContextMenu($event, conv)"
+        >
+          <div class="item-avatar">{{ initialOf(conv.peerNickname || conv.peerUsername) }}</div>
+
+          <div class="item-body">
+            <div class="item-top-row">
+              <span class="item-name">
+                {{ conv.peerNickname || conv.peerUsername }}
+              </span>
+              <span class="item-time">{{ formatTimestamp(conv.lastMsgAt) }}</span>
+            </div>
+
+            <div class="item-bottom-row">
+              <span class="item-preview">
+                <span v-if="conv.pinned" class="tag-inline">{{ t('sidebar.pinnedTag') }}</span>
+                <span v-if="conv.muted" class="tag-inline">{{ t('sidebar.mutedTag') }}</span>
+                <span v-if="isBlocked(conv.peerId)" class="tag-inline tag-blocked">{{ t('sidebar.blockedTag') }}</span>
+                {{ conv.lastMsgPreview || t('sidebar.noMessages') }}
+              </span>
+              <span
+                v-if="conv.unreadCount > 0"
+                class="unread-badge"
+                :class="{ muted: conv.muted }"
+              >
+                {{ conv.unreadCount > 99 ? '99+' : conv.unreadCount }}
+              </span>
+            </div>
+          </div>
+
+          <el-dropdown
+            trigger="click"
+            @command="(cmd: string) => handleConvAction(cmd, conv)"
           >
-            <ChatIcon name="more-vertical" :size="16" />
-          </button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="pin">
-                {{ conv.pinned ? t('sidebar.unpin') : t('sidebar.pin') }}
-              </el-dropdown-item>
-              <el-dropdown-item command="mute">
-                {{ conv.muted ? t('sidebar.unmute') : t('sidebar.mute') }}
-              </el-dropdown-item>
-              <el-dropdown-item command="block">
-                {{ isBlocked(conv.peerId) ? t('sidebar.unblock') : t('sidebar.block') }}
-              </el-dropdown-item>
-              <el-dropdown-item divided command="delete">{{ t('sidebar.deleteLocal') }}</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
-      </div>
-    </div>
-
-    <!-- 联系人列表 -->
-    <div v-else class="list-scroll">
-      <div v-if="contacts.length === 0" class="empty-state">
-        <p>{{ t('sidebar.emptyContacts') }}</p>
-        <el-button size="small" type="primary" plain @click="$emit('open-add-contact')">
-          {{ t('sidebar.emptyContactsBtn') }}
-        </el-button>
+            <button
+              type="button"
+              class="more-btn"
+              aria-label="Conversation actions"
+              @click.stop
+            >
+              <ChatIcon name="more-vertical" :size="16" />
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="pin">
+                  {{ conv.pinned ? t('sidebar.unpin') : t('sidebar.pin') }}
+                </el-dropdown-item>
+                <el-dropdown-item command="mute">
+                  {{ conv.muted ? t('sidebar.unmute') : t('sidebar.mute') }}
+                </el-dropdown-item>
+                <el-dropdown-item command="block">
+                  {{ isBlocked(conv.peerId) ? t('sidebar.unblock') : t('sidebar.block') }}
+                </el-dropdown-item>
+                <el-dropdown-item divided command="delete">{{ t('sidebar.deleteLocal') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
       </div>
 
-      <div
-        v-for="contact in contacts"
-        :key="contact.peer_id"
-        class="conv-item"
-        :class="{ active: activePeerId === contact.peer_id }"
-        @click="handleOpenContact(contact)"
-      >
-        <div class="item-avatar">{{ initialOf(contact.nickname || contact.username) }}</div>
-
-        <div class="item-body">
-          <div class="item-top-row">
-            <span class="item-name">{{ contact.nickname }}</span>
-            <span v-if="contact.status === 2" class="tag-inline tag-blocked">{{ t('sidebar.blockedTag') }}</span>
-          </div>
-          <div class="item-bottom-row">
-            <span class="item-preview">@{{ contact.username }}</span>
-          </div>
+      <!-- 联系人列表 -->
+      <div v-else class="list-scroll">
+        <div v-if="contacts.length === 0" class="empty-state">
+          <p>{{ t('sidebar.emptyContacts') }}</p>
+          <el-button size="small" type="primary" plain @click="$emit('open-add-contact')">
+            {{ t('sidebar.emptyContactsBtn') }}
+          </el-button>
         </div>
 
-        <el-dropdown
-          trigger="click"
-          @command="(cmd: string) => handleContactAction(cmd, contact)"
+        <div
+          v-for="contact in contacts"
+          :key="contact.peer_id"
+          class="conv-item"
+          :class="{ active: activePeerId === contact.peer_id }"
+          @click="handleOpenContact(contact)"
         >
-          <button type="button" class="more-btn" aria-label="Contact actions" @click.stop>
-            <ChatIcon name="more-vertical" :size="16" />
-          </button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="chat">{{ t('sidebar.openChat') }}</el-dropdown-item>
-              <el-dropdown-item command="block">
-                {{ contact.status === 2 ? t('sidebar.unblock') : t('sidebar.block') }}
-              </el-dropdown-item>
-              <el-dropdown-item divided command="remove">{{ t('sidebar.removeContact') }}</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+          <div class="item-avatar">{{ initialOf(contact.nickname || contact.username) }}</div>
+
+          <div class="item-body">
+            <div class="item-top-row">
+              <span class="item-name">{{ contact.nickname }}</span>
+              <span v-if="contact.status === 2" class="tag-inline tag-blocked">{{ t('sidebar.blockedTag') }}</span>
+            </div>
+            <div class="item-bottom-row">
+              <span class="item-preview">@{{ contact.username }}</span>
+            </div>
+          </div>
+
+          <el-dropdown
+            trigger="click"
+            @command="(cmd: string) => handleContactAction(cmd, contact)"
+          >
+            <button type="button" class="more-btn" aria-label="Contact actions" @click.stop>
+              <ChatIcon name="more-vertical" :size="16" />
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="chat">{{ t('sidebar.openChat') }}</el-dropdown-item>
+                <el-dropdown-item command="block">
+                  {{ contact.status === 2 ? t('sidebar.unblock') : t('sidebar.block') }}
+                </el-dropdown-item>
+                <el-dropdown-item divided command="remove">{{ t('sidebar.removeContact') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
       </div>
-    </div>
+    </template>
 
     <!-- 右键菜单 -->
     <div
@@ -204,7 +260,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -213,6 +269,7 @@ import { extractApiErrorMessage } from '@/api/http';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import type { UserProfile } from '@/types/auth';
 import type { ContactItem, LocalConversation } from '@/types/contact';
+import type { LocalMessage } from '@/types/message';
 import { logger } from '@/utils/logger';
 
 defineEmits<{
@@ -224,6 +281,12 @@ const { t } = useI18n();
 const store = useStore();
 const { settings: privacySettings } = usePrivacyGuard(false);
 const activeTab = ref<'chats' | 'contacts'>('chats');
+
+const searchQuery = ref('');
+const searchResults = ref<LocalMessage[]>([]);
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+const isSearchActive = computed(() => searchQuery.value.trim().length > 0);
 
 const currentUser = computed(() => store.getters.currentUser as UserProfile | null);
 const contacts = computed(() => store.state.contacts as ContactItem[]);
@@ -249,6 +312,76 @@ const contextMenu = reactive<{
 function initialOf(text: string): string {
   return (text.trim() || '?').slice(0, 1).toUpperCase();
 }
+
+function peerDisplayName(peerId: number): string {
+  const conv = conversations.value.find((c) => c.peerId === peerId);
+  if (conv) return conv.peerNickname || conv.peerUsername;
+  const contact = contacts.value.find((c) => c.peer_id === peerId);
+  if (contact) return contact.nickname || contact.username;
+  return `#${peerId}`;
+}
+
+function resultSourceText(msg: LocalMessage): string {
+  if (msg.plaintextPayload.text) return msg.plaintextPayload.text;
+  if (msg.plaintextPayload.media?.name) return msg.plaintextPayload.media.name;
+  return '';
+}
+
+function splitHighlight(source: string, query: string): Array<{ text: string; match: boolean }> {
+  const needle = query.trim();
+  if (!needle) return [{ text: source, match: false }];
+  const lowerSrc = source.toLowerCase();
+  const lowerNeedle = needle.toLowerCase();
+  const idx = lowerSrc.indexOf(lowerNeedle);
+  if (idx < 0) return [{ text: source.slice(0, 80), match: false }];
+
+  const start = Math.max(0, idx - 18);
+  const end = Math.min(source.length, idx + needle.length + 36);
+  const snippet = (start > 0 ? '…' : '') + source.slice(start, end) + (end < source.length ? '…' : '');
+  const relIdx = snippet.toLowerCase().indexOf(lowerNeedle);
+  if (relIdx < 0) return [{ text: snippet, match: false }];
+  return [
+    { text: snippet.slice(0, relIdx), match: false },
+    { text: snippet.slice(relIdx, relIdx + needle.length), match: true },
+    { text: snippet.slice(relIdx + needle.length), match: false }
+  ];
+}
+
+function clearSearch(): void {
+  searchQuery.value = '';
+  searchResults.value = [];
+}
+
+async function handleOpenSearchResult(msg: LocalMessage): Promise<void> {
+  clearSearch();
+  await store.dispatch('jumpToSearchResult', {
+    peerId: msg.peerId,
+    messageId: msg.id
+  });
+}
+
+watch(searchQuery, (val) => {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
+  const trimmed = val.trim();
+  if (!trimmed) {
+    searchResults.value = [];
+    return;
+  }
+  searchDebounceTimer = setTimeout(() => {
+    void (async () => {
+      const results = (await store.dispatch('searchLocalMessages', {
+        query: trimmed,
+        limit: 50
+      })) as LocalMessage[];
+      if (searchQuery.value.trim() === trimmed) {
+        searchResults.value = results;
+      }
+    })();
+  }, 200);
+});
 
 function isBlocked(peerId: number): boolean {
   const getter = store.getters.isPeerBlocked as (id: number) => boolean;
@@ -365,6 +498,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('click', closeContextMenu);
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
 });
 </script>
 
@@ -465,9 +599,78 @@ onBeforeUnmount(() => {
   }
 }
 
+.sidebar-search {
+  padding: 8px 10px 4px;
+}
+
+.search-capsule {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background-color: @composer-bg;
+  border: 1px solid transparent;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+
+  &:focus-within {
+    border-color: @accent-color;
+    background-color: @bg-surface;
+  }
+}
+
+.search-icon {
+  color: @text-muted;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  color: @text-primary;
+  outline: none;
+
+  &::placeholder {
+    color: @text-muted;
+  }
+}
+
+.search-clear-btn {
+  border: none;
+  background: transparent;
+  color: @text-muted;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 50%;
+  cursor: pointer;
+
+  &:hover {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
+}
+
+.search-zk-note {
+  padding: 4px 10px 8px;
+  font-size: 11px;
+  color: @text-muted;
+}
+
+.search-mark {
+  background-color: rgba(43, 130, 230, 0.22);
+  color: @text-primary;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
 .sidebar-tabs {
   display: flex;
-  padding: 8px 10px 6px;
+  padding: 6px 10px 6px;
   gap: 6px;
 }
 

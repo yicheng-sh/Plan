@@ -85,7 +85,10 @@ export default {
     deleteConvSuccess: 'Local conversation deleted',
     removeContactTitle: 'Remove Contact',
     removeContactConfirm: 'Remove "{name}" from your contacts?',
-    removeContactSuccess: 'Contact removed'
+    removeContactSuccess: 'Contact removed',
+    searchPlaceholder: 'Search local messages or files...',
+    searchEmpty: 'No local matches found',
+    searchZeroKnowledgeHint: 'Searched strictly in local IndexedDB — never sent to server'
   },
   addContact: {
     title: 'Add Contact',
@@ -159,7 +162,41 @@ export default {
     attachFile: 'Send encrypted photo or file',
     emoji: 'Emoji',
     quickBurnOn: 'Quick enable burn-after-reading (3s default)',
-    quickBurnOff: 'Burn timer active ({duration}), click to turn off'
+    quickBurnOff: 'Burn timer active ({duration}), click to turn off',
+    searchInChat: 'Search in chat',
+    searchInChatPlaceholder: 'Search this conversation...',
+    searchNoMatch: 'No matches',
+    edit: 'Edit',
+    editFull: 'Edit message',
+    editingLabel: 'Editing message: ',
+    editedTag: 'Edited',
+    editSaveBtn: 'Save edit',
+    editEmptyWarn: 'Edited message cannot be empty',
+    editSuccess: 'Message updated',
+    voiceStart: 'Record encrypted voice note',
+    voiceRecording: 'Recording',
+    voiceCancel: 'Cancel',
+    voiceSend: 'Encrypt & Send',
+    voiceTooShort: 'Voice note must be at least 1 second',
+    voiceMaxReached: 'Reached 120s maximum recording length',
+    voiceUnsupported: 'Voice recording is not supported in this browser',
+    voicePermissionDenied: 'Microphone access denied. Please check browser permissions.'
+  },
+  system: {
+    identityChanged: 'Safety number changed: peer device or encryption identity key changed. Open "⋮" → "Safety No." to re-verify.',
+    burnEnabledSelf: 'You set disappearing messages to {duration} (burns after read)',
+    burnDisabledSelf: 'You turned off disappearing messages',
+    burnEnabledPeer: 'Peer set disappearing messages to {duration} (burns after read)',
+    burnDisabledPeer: 'Peer turned off disappearing messages',
+    previewBurnEnabled: 'Burn timer: {duration}',
+    previewBurnDisabled: 'Burn timer off',
+    previewBurned: 'Message burned',
+    previewRevokedSelf: 'Message recalled',
+    previewRevokedPeer: 'Peer recalled a message',
+    previewImage: '[Photo]',
+    previewViewOnceImage: '[View-once photo]',
+    previewFile: '[File] {name}',
+    previewVoice: '[Voice {duration}]'
   },
   burn: {
     off: 'Off',
@@ -196,7 +233,9 @@ export default {
     keyMissing: 'Media decryption key is missing or already destroyed',
     decryptImageFailed: 'Failed to download or decrypt photo',
     decryptViewOnceFailed: 'Failed to decrypt view-once photo',
-    decryptFileFailed: 'Failed to download or decrypt file'
+    decryptFileFailed: 'Failed to download or decrypt file',
+    decryptAudioFailed: 'Failed to download or decrypt voice note',
+    voiceLabel: 'Encrypted voice note'
   },
   safety: {
     title: 'Encryption & Safety Number',
@@ -317,6 +356,17 @@ export default {
     clearAllBtn: 'Clear All Local Messages & Media Cache',
     clearAllTitle: 'Clear Local Chat Data',
     clearAllConfirm: 'This permanently deletes all local messages, conversations, and media cache on this device (identity keys are preserved). Continue?',
-    clearAllSuccess: 'All local messages and media cache cleared'
+    clearAllSuccess: 'All local messages and media cache cleared',
+    notificationsTitle: 'Privacy Desktop Notifications',
+    desktopNotifyLabel: 'Desktop message alerts',
+    desktopNotifyDesc: 'Shows only "New encrypted message" — never leaks sender name or plaintext',
+    soundNotifyLabel: 'Subtle message chime',
+    soundNotifyDesc: 'Play a locally synthesized chime for unmuted background messages',
+    notifyPermissionDenied: 'Browser notification permission was denied. Enable it in site settings.',
+    notifyUnsupported: 'Desktop notifications are not supported in this browser'
+  },
+  notification: {
+    title: 'CipherChat',
+    body: 'New encrypted message received'
   }
 };

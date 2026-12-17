@@ -2,11 +2,13 @@ package test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"Chat/src/config"
 	"Chat/src/dao"
@@ -376,5 +378,39 @@ func TestLoadDefaultConfigYAML(t *testing.T) {
 	}
 	if len(cfg.JWT.Whitelist) < 4 {
 		t.Fatalf("expected jwt.whitelist entries in config.example.yaml, got %v", cfg.JWT.Whitelist)
+	}
+}
+
+func TestRateLimiterMemoryFallbackExpiredCleanup(t *testing.T) {
+	rl := middleware.NewRateLimiter(nil)
+	ctx := context.Background()
+
+	// Insert 3 short-lived keys and 1 long-lived key
+	for _, k := range []string{"k1", "k2", "k3"} {
+		ok, err := rl.Allow(ctx, k, 2, 100*time.Millisecond)
+		if err != nil || !ok {
+			t.Fatalf("expected initial allow for %s", k)
+		}
+	}
+	if ok, _ := rl.Allow(ctx, "long_key", 2, 10*time.Second); !ok {
+		t.Fatalf("expected initial allow for long_key")
+	}
+	if got := rl.MemoryBucketCount(); got != 4 {
+		t.Fatalf("expected 4 active buckets before cleanup, got %d", got)
+	}
+
+	// Simulate time advancing past short-lived expiry while long_key remains active
+	removed := rl.CleanupExpiredMemoryBuckets(time.Now().Add(500 * time.Millisecond))
+	if removed != 3 {
+		t.Fatalf("expected 3 expired buckets purged, got %d", removed)
+	}
+	if got := rl.MemoryBucketCount(); got != 1 {
+		t.Fatalf("expected 1 active bucket remaining, got %d", got)
+	}
+
+	// Simulate time advancing past long_key expiry
+	removed = rl.CleanupExpiredMemoryBuckets(time.Now().Add(15 * time.Second))
+	if removed != 1 || rl.MemoryBucketCount() != 0 {
+		t.Fatalf("expected all expired buckets purged, removed=%d remaining=%d", removed, rl.MemoryBucketCount())
 	}
 }

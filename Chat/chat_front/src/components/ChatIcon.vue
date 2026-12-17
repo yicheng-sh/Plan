@@ -64,6 +64,10 @@
       <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
       <path d="m2 2 20 20" />
     </template>
+    <template v-else-if="name === 'bell'">
+      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+    </template>
     <template v-else-if="name === 'shield'">
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
       <path d="m9 12 2 2 4-4" />
@@ -71,6 +75,50 @@
     <template v-else-if="name === 'ban'">
       <circle cx="12" cy="12" r="10" />
       <path d="m4.9 4.9 14.2 14.2" />
+    </template>
+    <template v-else-if="name === 'eye'">
+      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+      <circle cx="12" cy="12" r="3" />
+    </template>
+    <template v-else-if="name === 'image'">
+      <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+      <circle cx="9" cy="9" r="2" />
+      <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+    </template>
+    <template v-else-if="name === 'file-text'">
+      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+      <path d="M10 9H8" />
+      <path d="M16 13H8" />
+      <path d="M16 17H8" />
+    </template>
+    <template v-else-if="name === 'mic'">
+      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+      <line x1="12" x2="12" y1="19" y2="22" />
+    </template>
+    <template v-else-if="name === 'play'">
+      <polygon points="6 3 20 12 6 21 6 3" fill="currentColor" stroke="none" />
+    </template>
+    <template v-else-if="name === 'pause'">
+      <rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none" />
+      <rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none" />
+    </template>
+    <template v-else-if="name === 'square'">
+      <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" stroke="none" />
+    </template>
+    <template v-else-if="name === 'search'">
+      <circle cx="11" cy="11" r="8" />
+      <path d="m21 21-4.3-4.3" />
+    </template>
+    <template v-else-if="name === 'edit-2'">
+      <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+    </template>
+    <template v-else-if="name === 'chevron-up'">
+      <path d="m18 15-6-6-6 6" />
+    </template>
+    <template v-else-if="name === 'chevron-down'">
+      <path d="m6 9 6 6 6-6" />
     </template>
   </svg>
 </template>
@@ -90,8 +138,20 @@ export type ChatIconName =
   | 'x'
   | 'pin'
   | 'bell-off'
+  | 'bell'
   | 'shield'
-  | 'ban';
+  | 'ban'
+  | 'eye'
+  | 'image'
+  | 'file-text'
+  | 'mic'
+  | 'play'
+  | 'pause'
+  | 'square'
+  | 'search'
+  | 'edit-2'
+  | 'chevron-up'
+  | 'chevron-down';
 
 withDefaults(
   defineProps<{

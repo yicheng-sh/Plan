@@ -119,6 +119,17 @@ export function isImageMime(mime: string): boolean {
   return /^image\/(png|jpeg|jpg|webp|gif)$/i.test(mime);
 }
 
+export function isAudioMime(mime: string): boolean {
+  return /^audio\//i.test(mime);
+}
+
+export function formatAudioDuration(seconds: number): string {
+  const safe = Math.max(0, Math.round(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;

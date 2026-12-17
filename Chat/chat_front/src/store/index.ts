@@ -19,6 +19,7 @@ import {
 } from '@/crypto/index';
 import {
   encryptMediaBytes,
+  formatAudioDuration,
   isImageMime,
   prepareFileForEncryption
 } from '@/crypto/mediaCrypto';
@@ -32,6 +33,8 @@ import {
 } from '@/utils/mediaUrlRegistry';
 import { chatWSClient, createClientMsgId } from '@/ws/wsClient';
 import { formatBurnDuration } from '@/composables/useBurnTimer';
+import { i18n } from '@/i18n/index';
+import { triggerIncomingPrivacyAlert } from '@/utils/notification';
 import type {
   AuthResponse,
   LoginPayload,
@@ -68,6 +71,7 @@ export interface RootState {
   contacts: ContactItem[];
   conversations: LocalConversation[];
   activePeerId: number | null;
+  jumpToMessageId: string | null;
   wsState: WSConnectionState;
   messagesByPeer: Record<number, LocalMessage[]>;
   typingByPeer: Record<number, boolean>;
@@ -76,11 +80,45 @@ export interface RootState {
 
 const typingClearTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
+function tr(key: string, params?: Record<string, unknown>): string {
+  const fn = i18n.global.t as (k: string, p?: Record<string, unknown>) => string;
+  return params ? fn(key, params) : fn(key);
+}
+
+function localizedBurnDuration(seconds: number): string {
+  switch (seconds) {
+    case 0:
+      return tr('burn.offShort');
+    case 3:
+      return tr('burn.s3Short');
+    case 5:
+      return tr('burn.s5Short');
+    case 10:
+      return tr('burn.s10Short');
+    case 30:
+      return tr('burn.s30Short');
+    case 60:
+      return tr('burn.m1Short');
+    case 3600:
+      return tr('burn.h1Short');
+    case 86400:
+      return tr('burn.h24Short');
+    default:
+      return formatBurnDuration(seconds);
+  }
+}
+
 function buildPreview(payload: MessagePlaintext): string {
   if (payload.type === 'image') {
-    return payload.view_once ? '[单次查看图片]' : '[图片]';
+    return payload.view_once ? tr('system.previewViewOnceImage') : tr('system.previewImage');
   }
-  if (payload.type === 'file') return `[文件] ${payload.media?.name || ''}`.trim();
+  if (payload.type === 'audio') {
+    const dur = formatAudioDuration(payload.media?.duration_sec ?? 0);
+    return tr('system.previewVoice', { duration: dur });
+  }
+  if (payload.type === 'file') {
+    return tr('system.previewFile', { name: payload.media?.name || '' }).trim();
+  }
   return payload.text.replace(/\s+/g, ' ').trim().slice(0, 60);
 }
 
@@ -94,6 +132,7 @@ export const store = createStore<RootState>({
       contacts: [],
       conversations: [],
       activePeerId: null,
+      jumpToMessageId: null,
       wsState: 'disconnected',
       messagesByPeer: {},
       typingByPeer: {},
@@ -155,6 +194,7 @@ export const store = createStore<RootState>({
       state.contacts = [];
       state.conversations = [];
       state.activePeerId = null;
+      state.jumpToMessageId = null;
       state.messagesByPeer = {};
       state.typingByPeer = {};
       state.presenceByPeer = {};
@@ -172,6 +212,9 @@ export const store = createStore<RootState>({
     },
     SET_ACTIVE_PEER_ID(state, peerId: number | null) {
       state.activePeerId = peerId;
+    },
+    SET_JUMP_TO_MESSAGE_ID(state, msgId: string | null) {
+      state.jumpToMessageId = msgId;
     },
     SET_WS_STATE(state, wsState: WSConnectionState) {
       state.wsState = wsState;
@@ -252,7 +295,7 @@ export const store = createStore<RootState>({
       const provider = activateSignalCryptoForUser(me.id, (peerId) => {
         void dispatch('insertSystemWarning', {
           peerId,
-          text: '安全码已变更：对方的设备或加密身份密钥发生变化，请点击右上角「⋮」更多菜单中的「安全码」重新核验。'
+          text: tr('system.identityChanged')
         });
       });
       await provider.ensureInitialized();
@@ -263,7 +306,7 @@ export const store = createStore<RootState>({
       const provider = activateSignalCryptoForUser(me.id, (peerId) => {
         void dispatch('insertSystemWarning', {
           peerId,
-          text: '安全码已变更：对方的设备或加密身份密钥发生变化，请点击右上角「⋮」更多菜单中的「安全码」重新核验。'
+          text: tr('system.identityChanged')
         });
       });
       provider.resetInitCache();
@@ -411,6 +454,210 @@ export const store = createStore<RootState>({
         chatWSClient.queryPresence(peerId);
         await dispatch('sendReadReceiptForPeer', peerId);
       }
+    },
+    async jumpToSearchResult(
+      { commit, dispatch },
+      payload: { peerId: number; messageId: string }
+    ): Promise<void> {
+      await dispatch('selectConversation', payload.peerId);
+      commit('SET_JUMP_TO_MESSAGE_ID', payload.messageId);
+    },
+    async searchLocalMessages(
+      { state },
+      payload: { query: string; peerId?: number; limit?: number }
+    ): Promise<LocalMessage[]> {
+      const me = state.user;
+      if (!me) return [];
+      const msgDAO = getMessageDAO(me.id);
+      return msgDAO.searchMessages(payload.query, {
+        peerId: payload.peerId,
+        limit: payload.limit
+      });
+    },
+    async editTextMessage(
+      { commit, state },
+      payload: { message: LocalMessage; newText: string }
+    ): Promise<LocalMessage | null> {
+      const me = state.user;
+      if (!me) return null;
+      const { message } = payload;
+      if (message.direction !== 'out' || message.contentType !== 'text' || message.status === 'revoked') {
+        return null;
+      }
+      const trimmed = payload.newText.trim();
+      if (trimmed.length === 0 || trimmed.length > 4000) {
+        return null;
+      }
+
+      const editedAt = Date.now();
+      const msgDAO = getMessageDAO(me.id);
+      const convDAO = getConversationDAO(me.id);
+      const updated = await msgDAO.editMessageText(message.id, trimmed, editedAt, me.id);
+      if (!updated) return null;
+
+      const updatedList = await msgDAO.listByPeer(message.peerId);
+      commit('SET_PEER_MESSAGES', { peerId: message.peerId, messages: updatedList });
+
+      const latestVisible = [...updatedList]
+        .reverse()
+        .find((m) => m.contentType !== 'system' && m.status !== 'revoked');
+      if (latestVisible && latestVisible.id === updated.id) {
+        await convDAO.touchWithMessage({
+          peerId: message.peerId,
+          preview: buildPreview(updated.plaintextPayload),
+          timestamp: updated.createdAt,
+          incrementUnread: false
+        });
+        commit('SET_CONVERSATIONS', await convDAO.listSorted());
+      }
+
+      const editControlPayload: MessagePlaintext = {
+        v: 1,
+        type: 'edit',
+        text: trimmed,
+        reply_to: null,
+        burn_ttl: 0,
+        view_once: false,
+        edit_target_id: message.id
+      };
+      try {
+        const encrypted = await getCryptoProvider().encrypt(message.peerId, editControlPayload);
+        chatWSClient.sendMessage({
+          client_msg_id: `edit_${createClientMsgId()}`,
+          to_user_id: message.peerId,
+          envelope_type: encrypted.envelopeType,
+          ciphertext: encrypted.ciphertext
+        });
+      } catch (err) {
+        logger.warn(
+          'chat',
+          'edit_message',
+          '发送端对端加密编辑同步帧失败',
+          { peer_id: message.peerId, target_msg_id: message.id },
+          err
+        );
+      }
+
+      logger.info('chat', 'edit_message', '已编辑本地文本消息并发送加密同步', {
+        peer_id: message.peerId,
+        target_msg_id: message.id
+      });
+      return updated;
+    },
+    async sendVoiceMessage(
+      { commit, state },
+      payload: {
+        peerId: number;
+        blob: Blob;
+        mime: string;
+        durationSec: number;
+        replyToId?: string | null;
+        onProgress?: (percent: number) => void;
+      }
+    ): Promise<LocalMessage | null> {
+      const me = state.user;
+      if (!me) return null;
+
+      const rawBytes = await payload.blob.arrayBuffer();
+      const encryptedMedia = await encryptMediaBytes(rawBytes);
+
+      const presign = await requestPresignUpload(encryptedMedia.ciphertext.byteLength);
+      await uploadEncryptedBlob(presign.upload_url, encryptedMedia.ciphertext, payload.onProgress);
+
+      const activeConv = state.conversations.find((c) => c.peerId === payload.peerId);
+      const burnTtl = activeConv?.burnTtlSeconds ?? 0;
+      const ext = payload.mime.includes('mp4') ? 'm4a' : 'webm';
+      const fileName = `voice_${Date.now()}.${ext}`;
+
+      const clientMsgId = createClientMsgId();
+      const now = Date.now();
+      const plaintext: MessagePlaintext = {
+        v: 1,
+        type: 'audio',
+        text: '',
+        reply_to: payload.replyToId ?? null,
+        burn_ttl: burnTtl,
+        view_once: false,
+        media: {
+          object_key: presign.object_key,
+          file_key_b64: encryptedMedia.fileKeyB64,
+          iv_b64: encryptedMedia.ivB64,
+          sha256: encryptedMedia.sha256Hex,
+          mime: payload.mime || 'audio/webm',
+          name: fileName,
+          size: rawBytes.byteLength,
+          duration_sec: Math.max(1, Math.round(payload.durationSec))
+        }
+      };
+
+      const localMsg: LocalMessage = {
+        id: clientMsgId,
+        serverMsgId: '',
+        peerId: payload.peerId,
+        senderId: me.id,
+        direction: 'out',
+        contentType: 'audio',
+        plaintextPayload: plaintext,
+        status: 'sending',
+        replyToId: payload.replyToId ?? null,
+        burnTtlSeconds: burnTtl,
+        burnAt: null,
+        isViewOnce: false,
+        viewOnceConsumed: false,
+        createdAt: now
+      };
+
+      const msgDAO = getMessageDAO(me.id);
+      const convDAO = getConversationDAO(me.id);
+      await msgDAO.put(localMsg);
+
+      const contact = state.contacts.find((c) => c.peer_id === payload.peerId);
+      await convDAO.touchWithMessage({
+        peerId: payload.peerId,
+        peerUsername: contact?.username,
+        peerNickname: contact?.nickname,
+        peerAvatar: contact?.avatar_url,
+        preview: buildPreview(plaintext),
+        timestamp: now,
+        incrementUnread: false
+      });
+
+      commit('SET_PEER_MESSAGES', {
+        peerId: payload.peerId,
+        messages: await msgDAO.listByPeer(payload.peerId)
+      });
+      commit('SET_CONVERSATIONS', await convDAO.listSorted());
+
+      try {
+        const encryptedEnvelope = await getCryptoProvider().encrypt(payload.peerId, plaintext);
+        const sent = chatWSClient.sendMessage({
+          client_msg_id: clientMsgId,
+          to_user_id: payload.peerId,
+          envelope_type: encryptedEnvelope.envelopeType,
+          ciphertext: encryptedEnvelope.ciphertext
+        });
+        if (!sent) {
+          await msgDAO.updateStatus(clientMsgId, 'failed');
+          commit('SET_PEER_MESSAGES', {
+            peerId: payload.peerId,
+            messages: await msgDAO.listByPeer(payload.peerId)
+          });
+        }
+      } catch (err) {
+        logger.error('media', 'send_voice', '加密语音条信封发送失败', { peer_id: payload.peerId }, err);
+        await msgDAO.updateStatus(clientMsgId, 'failed');
+        commit('SET_PEER_MESSAGES', {
+          peerId: payload.peerId,
+          messages: await msgDAO.listByPeer(payload.peerId)
+        });
+      }
+
+      logger.info('media', 'send_voice', '端侧加密语音条上传并发送完成', {
+        peer_id: payload.peerId,
+        object_key: presign.object_key,
+        duration_sec: plaintext.media?.duration_sec
+      });
+      return localMsg;
     },
     async sendTextMessage(
       { commit, state },
@@ -707,13 +954,17 @@ export const store = createStore<RootState>({
         const nextTtl = Math.max(0, plaintext.burn_ttl ?? 0);
         const contact = state.contacts.find((c) => c.peer_id === payload.from_user_id);
         const existingConv = await convDAO.getByPeerId(payload.from_user_id);
+        const durLabel = localizedBurnDuration(nextTtl);
         if (!existingConv) {
           await convDAO.touchWithMessage({
             peerId: payload.from_user_id,
             peerUsername: contact?.username,
             peerNickname: contact?.nickname,
             peerAvatar: contact?.avatar_url,
-            preview: nextTtl > 0 ? `阅后即焚：${formatBurnDuration(nextTtl)}` : '已关闭阅后即焚',
+            preview:
+              nextTtl > 0
+                ? tr('system.previewBurnEnabled', { duration: durLabel })
+                : tr('system.previewBurnDisabled'),
             timestamp: payload.created_at || Date.now(),
             incrementUnread: false
           });
@@ -723,9 +974,49 @@ export const store = createStore<RootState>({
 
         const sysText =
           nextTtl > 0
-            ? `对方已将本会话阅后即焚设为 ${formatBurnDuration(nextTtl)}（已读后自动销毁）`
-            : '对方已关闭本会话的阅后即焚';
+            ? tr('system.burnEnabledPeer', { duration: durLabel })
+            : tr('system.burnDisabledPeer');
         await dispatch('insertSystemWarning', { peerId: payload.from_user_id, text: sysText });
+
+        chatWSClient.sendAck({
+          server_msg_id: payload.server_msg_id,
+          client_msg_id: payload.client_msg_id,
+          ack_type: 'client_delivered',
+          peer_id: payload.from_user_id
+        });
+        return;
+      }
+
+      // Handle E2EE message edit control envelope (in-place update, owner verified, burn timer preserved)
+      if (plaintext.type === 'edit') {
+        const targetId = plaintext.edit_target_id?.trim();
+        if (targetId) {
+          const edited = await msgDAO.editMessageText(
+            targetId,
+            plaintext.text,
+            payload.created_at || Date.now(),
+            payload.from_user_id
+          );
+          if (edited) {
+            const updatedList = await msgDAO.listByPeer(payload.from_user_id);
+            commit('SET_PEER_MESSAGES', {
+              peerId: payload.from_user_id,
+              messages: updatedList
+            });
+            const latestVisible = [...updatedList]
+              .reverse()
+              .find((m) => m.contentType !== 'system' && m.status !== 'revoked');
+            if (latestVisible && latestVisible.id === edited.id) {
+              await convDAO.touchWithMessage({
+                peerId: payload.from_user_id,
+                preview: buildPreview(edited.plaintextPayload),
+                timestamp: edited.createdAt,
+                incrementUnread: false
+              });
+              commit('SET_CONVERSATIONS', await convDAO.listSorted());
+            }
+          }
+        }
 
         chatWSClient.sendAck({
           server_msg_id: payload.server_msg_id,
@@ -759,6 +1050,7 @@ export const store = createStore<RootState>({
 
         const isActive = state.activePeerId === payload.from_user_id;
         const contact = state.contacts.find((c) => c.peer_id === payload.from_user_id);
+        const existingConvBefore = await convDAO.getByPeerId(payload.from_user_id);
         await convDAO.touchWithMessage({
           peerId: payload.from_user_id,
           peerUsername: contact?.username,
@@ -774,6 +1066,11 @@ export const store = createStore<RootState>({
           messages: await msgDAO.listByPeer(payload.from_user_id)
         });
         commit('SET_CONVERSATIONS', await convDAO.listSorted());
+
+        triggerIncomingPrivacyAlert({
+          isConversationMuted: Boolean(existingConvBefore?.muted),
+          contentType: plaintext.type
+        });
       }
 
       // Immediately acknowledge delivery so server physically deletes offline_messages row
@@ -869,7 +1166,7 @@ export const store = createStore<RootState>({
       const msgDAO = getMessageDAO(me.id);
       // Strictly use local Date.now() instead of remote payload.read_at to prevent clock-skew instant burn.
       await msgDAO.markOutgoingReadUpTo(payload.peer_id, payload.up_to_msg_id, Date.now(), {
-        burnOnly: Boolean(me.hide_read_receipt && payload.force_burn_sync)
+        burnOnly: Boolean(payload.burn_only || (me.hide_read_receipt && payload.force_burn_sync))
       });
       commit('SET_PEER_MESSAGES', {
         peerId: payload.peer_id,
@@ -887,10 +1184,11 @@ export const store = createStore<RootState>({
       await convDAO.setBurnTtlSeconds(payload.peerId, nextTtl);
       commit('SET_CONVERSATIONS', await convDAO.listSorted());
 
+      const durLabel = localizedBurnDuration(nextTtl);
       const sysText =
         nextTtl > 0
-          ? `你已将本会话阅后即焚设为 ${formatBurnDuration(nextTtl)}（已读后自动销毁）`
-          : '你已关闭本会话的阅后即焚';
+          ? tr('system.burnEnabledSelf', { duration: durLabel })
+          : tr('system.burnDisabledSelf');
       await dispatch('insertSystemWarning', { peerId: payload.peerId, text: sysText });
 
       const controlPayload: MessagePlaintext = {
@@ -939,7 +1237,7 @@ export const store = createStore<RootState>({
         const latestVisible = [...remaining]
           .reverse()
           .find((m) => m.contentType !== 'system' && m.status !== 'revoked');
-        const preview = latestVisible ? buildPreview(latestVisible.plaintextPayload) : '消息已阅后即焚';
+        const preview = latestVisible ? buildPreview(latestVisible.plaintextPayload) : tr('system.previewBurned');
         const existingConv = await convDAO.getByPeerId(peerId);
         if (existingConv) {
           await convDAO.touchWithMessage({
@@ -973,7 +1271,7 @@ export const store = createStore<RootState>({
       if (last && last.id === message.id) {
         await convDAO.touchWithMessage({
           peerId: message.peerId,
-          preview: '消息已撤回',
+          preview: tr('system.previewRevokedSelf'),
           timestamp: last.createdAt,
           incrementUnread: false
         });
@@ -999,7 +1297,7 @@ export const store = createStore<RootState>({
         if (last && last.id === revoked.id) {
           await convDAO.touchWithMessage({
             peerId: revoked.peerId,
-            preview: '对方撤回了一条消息',
+            preview: tr('system.previewRevokedPeer'),
             timestamp: last.createdAt,
             incrementUnread: false
           });

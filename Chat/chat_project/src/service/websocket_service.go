@@ -30,6 +30,7 @@ type controlEventEnvelope struct {
 	UpToMsgID         string `json:"up_to_msg_id,omitempty"`
 	ReadAt            int64  `json:"read_at,omitempty"`
 	ForceBurnSync     bool   `json:"force_burn_sync,omitempty"`
+	BurnOnly          bool   `json:"burn_only,omitempty"`
 }
 
 type WebSocketService struct {
@@ -136,6 +137,7 @@ func (s *WebSocketService) deliverOfflineControlEvent(userID uint64, row webSock
 			UpToMsgID:     ctrl.UpToMsgID,
 			ReadAt:        ctrl.ReadAt,
 			ForceBurnSync: true,
+			BurnOnly:      ctrl.BurnOnly,
 			ServerMsgID:   row.ServerMsgID,
 		})
 		if err == nil && s.sink != nil {
@@ -319,17 +321,15 @@ func (s *WebSocketService) HandleMsgRead(ctx context.Context, readerID uint64, p
 	}
 
 	// Normal read receipts respect hide_read_receipt bidirectionally;
-	// force_burn_sync (burn-after-reading) bypasses hide_read_receipt so both sides burn reliably.
-	if !payload.ForceBurnSync {
-		readerPrivacy, _ := s.wsDAO.GetUserPrivacy(ctx, readerID)
-		if readerPrivacy.HideReadReceipt {
-			return
-		}
-		peerPrivacy, _ := s.wsDAO.GetUserPrivacy(ctx, payload.PeerID)
-		if peerPrivacy.HideReadReceipt {
-			return
-		}
+	// force_burn_sync (burn-after-reading) bypasses hide_read_receipt so both sides burn reliably,
+	// while marking burn_only=true whenever either side hides read receipts so normal messages stay private.
+	readerPrivacy, _ := s.wsDAO.GetUserPrivacy(ctx, readerID)
+	peerPrivacy, _ := s.wsDAO.GetUserPrivacy(ctx, payload.PeerID)
+	hideRead := readerPrivacy.HideReadReceipt || peerPrivacy.HideReadReceipt
+	if !payload.ForceBurnSync && hideRead {
+		return
 	}
+	burnOnly := payload.ForceBurnSync && hideRead
 
 	readAt := payload.ReadAt
 	if readAt == 0 {
@@ -343,6 +343,7 @@ func (s *WebSocketService) HandleMsgRead(ctx context.Context, readerID uint64, p
 			UpToMsgID:     payload.UpToMsgID,
 			ReadAt:        readAt,
 			ForceBurnSync: payload.ForceBurnSync,
+			BurnOnly:      burnOnly,
 		}); err == nil {
 			delivered = s.sink.SendToUser(payload.PeerID, frame)
 		}
@@ -355,6 +356,7 @@ func (s *WebSocketService) HandleMsgRead(ctx context.Context, readerID uint64, p
 			UpToMsgID:     payload.UpToMsgID,
 			ReadAt:        readAt,
 			ForceBurnSync: true,
+			BurnOnly:      burnOnly,
 		})
 		if err == nil {
 			_, _, saveErr := s.wsDAO.SaveOfflineMessage(ctx, &webSocket_model.OfflineMessage{

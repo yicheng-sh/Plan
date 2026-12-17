@@ -140,30 +140,50 @@ func (s *MediaService) PresignDownload(ctx context.Context, requesterID uint64, 
 		return nil, ErrMediaExpired
 	}
 
-	// IDOR guard: requester must be the uploader or a non-blocked contact of the uploader.
+	// IDOR guard: requester must be the uploader, or share an active (non-blocked) contact
+	// relationship in either direction (since contacts are stored unidirectionally, a peer who
+	// received a chat and replied with media may not have manually added the initiator back).
 	if requesterID != obj.UploaderID {
 		if s.contactDAO == nil {
 			return nil, ErrMediaForbidden
 		}
-		contact, contactErr := s.contactDAO.FindByPair(ctx, obj.UploaderID, requesterID)
-		if contactErr != nil {
-			if errors.Is(contactErr, dao.ErrContactNotFound) {
-				if global.Logger != nil {
-					global.Logger.Warnw("非联系人尝试下载加密媒体文件，已拦截",
-						"module", "media",
-						"op", "presign_download",
-						"user_id", requesterID,
-						"uploader_id", obj.UploaderID,
-						"object_key", cleanKey,
-					)
-				}
-				return nil, ErrMediaForbidden
-			}
-			return nil, contactErr
+		blockedByUploader, err := s.contactDAO.IsBlocked(ctx, obj.UploaderID, requesterID)
+		if err != nil {
+			return nil, err
 		}
-		if contact.Status != http_model.ContactStatusNormal {
+		blockedByRequester, err := s.contactDAO.IsBlocked(ctx, requesterID, obj.UploaderID)
+		if err != nil {
+			return nil, err
+		}
+		if blockedByUploader || blockedByRequester {
 			if global.Logger != nil {
-				global.Logger.Warnw("已拉黑联系人尝试下载加密媒体文件，已拦截",
+				global.Logger.Warnw("拉黑关系用户尝试下载加密媒体文件，已拦截",
+					"module", "media",
+					"op", "presign_download",
+					"user_id", requesterID,
+					"uploader_id", obj.UploaderID,
+					"object_key", cleanKey,
+				)
+			}
+			return nil, ErrMediaForbidden
+		}
+
+		hasNormalRelation := false
+		if c, cErr := s.contactDAO.FindByPair(ctx, obj.UploaderID, requesterID); cErr == nil && c.Status == http_model.ContactStatusNormal {
+			hasNormalRelation = true
+		} else if cErr != nil && !errors.Is(cErr, dao.ErrContactNotFound) {
+			return nil, cErr
+		}
+		if !hasNormalRelation {
+			if c, cErr := s.contactDAO.FindByPair(ctx, requesterID, obj.UploaderID); cErr == nil && c.Status == http_model.ContactStatusNormal {
+				hasNormalRelation = true
+			} else if cErr != nil && !errors.Is(cErr, dao.ErrContactNotFound) {
+				return nil, cErr
+			}
+		}
+		if !hasNormalRelation {
+			if global.Logger != nil {
+				global.Logger.Warnw("非联系人尝试下载加密媒体文件，已拦截",
 					"module", "media",
 					"op", "presign_download",
 					"user_id", requesterID,

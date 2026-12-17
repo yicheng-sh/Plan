@@ -201,6 +201,73 @@ func TestMediaPresignUploadDownloadAndLimit(t *testing.T) {
 	}
 }
 
+func TestMediaPresignDownloadBidirectionalContactAndEitherSideBlock(t *testing.T) {
+	r, _, _, _ := setupModule6TestEnv(t)
+	alice := registerTestUser(t, r, "alice_m6_bi", "Alice")
+	bob := registerTestUser(t, r, "bob_m6_bi", "Bob")
+	stranger := registerTestUser(t, r, "stranger_m6_bi", "Stranger")
+
+	// Alice adds Bob, but Bob has NOT added Alice
+	w, _ := doJSONRequest(t, r, http.MethodPost, "/api/v1/contacts", map[string]uint64{
+		"peer_id": bob.User.ID,
+	}, alice.Tokens.AccessToken)
+	if w.Code != http.StatusCreated && w.Code != http.StatusOK {
+		t.Fatalf("alice add bob failed: %d", w.Code)
+	}
+
+	// Bob uploads encrypted media (Bob did not add Alice)
+	w, env := doJSONRequest(t, r, http.MethodPost, "/api/v1/media/presign-upload", map[string]uint64{
+		"size_bytes": 4096,
+	}, bob.Tokens.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("bob presign upload failed: %d", w.Code)
+	}
+	var upResp http_model.PresignUploadResponse
+	_ = json.Unmarshal(env.Data, &upResp)
+
+	// Bidirectional contact allowance: Alice (who added Bob) CAN download Bob's media (200)
+	w, _ = doJSONRequest(t, r, http.MethodGet, fmt.Sprintf("/api/v1/media/presign-download/%s", upResp.ObjectKey), nil, alice.Tokens.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 when requester added uploader, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// Stranger is rejected with 403
+	w, _ = doJSONRequest(t, r, http.MethodGet, fmt.Sprintf("/api/v1/media/presign-download/%s", upResp.ObjectKey), nil, stranger.Tokens.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for stranger, got %d", w.Code)
+	}
+
+	// Requester Alice blocks uploader Bob -> Alice is now rejected with 403 (either-side block)
+	w, _ = doJSONRequest(t, r, http.MethodPatch, fmt.Sprintf("/api/v1/contacts/%d", bob.User.ID), map[string]int8{
+		"status": http_model.ContactStatusBlocked,
+	}, alice.Tokens.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("alice block bob failed: %d", w.Code)
+	}
+	w, _ = doJSONRequest(t, r, http.MethodGet, fmt.Sprintf("/api/v1/media/presign-download/%s", upResp.ObjectKey), nil, alice.Tokens.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when requester blocked uploader, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	// Alice unblocks Bob, then uploader Bob blocks Alice -> Alice is also rejected with 403
+	w, _ = doJSONRequest(t, r, http.MethodPatch, fmt.Sprintf("/api/v1/contacts/%d", bob.User.ID), map[string]int8{
+		"status": http_model.ContactStatusNormal,
+	}, alice.Tokens.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("alice unblock bob failed: %d", w.Code)
+	}
+	w, _ = doJSONRequest(t, r, http.MethodPatch, fmt.Sprintf("/api/v1/contacts/%d", alice.User.ID), map[string]int8{
+		"status": http_model.ContactStatusBlocked,
+	}, bob.Tokens.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("bob block alice failed: %d", w.Code)
+	}
+	w, _ = doJSONRequest(t, r, http.MethodGet, fmt.Sprintf("/api/v1/media/presign-download/%s", upResp.ObjectKey), nil, alice.Tokens.AccessToken)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when uploader blocked requester, got %d (%s)", w.Code, w.Body.String())
+	}
+}
+
 func TestMediaExpiredCleanupRemovesMinIOAndDBRecord(t *testing.T) {
 	_, db, mediaService, storage := setupModule6TestEnv(t)
 

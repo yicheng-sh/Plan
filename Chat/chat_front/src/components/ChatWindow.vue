@@ -88,6 +88,12 @@
             </button>
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item command="search">
+                  <span class="dropdown-item-row">
+                    <ChatIcon name="search" :size="15" />
+                    <span>{{ t('chat.searchInChat') }}</span>
+                  </span>
+                </el-dropdown-item>
                 <el-dropdown-item command="pin">
                   <span class="dropdown-item-row">
                     <ChatIcon name="pin" :size="15" />
@@ -118,9 +124,59 @@
         </div>
       </header>
 
-      <div v-if="wsState !== 'connected'" class="ws-banner">
-        {{ wsState === 'connecting' ? t('chat.wsConnecting') : t('chat.wsDisconnected') }}
+      <!-- 当前会话内零知识搜索栏（Cmd/Ctrl+K） -->
+      <div v-if="inChatSearchOpen" class="inchat-search-bar">
+        <ChatIcon name="search" :size="15" class="inchat-search-icon" />
+        <input
+          ref="inChatSearchInputRef"
+          v-model="inChatSearchQuery"
+          type="text"
+          class="inchat-search-input"
+          data-testid="inchat-search-input"
+          :placeholder="t('chat.searchInChatPlaceholder')"
+          @keydown.enter.prevent="stepInChatMatch(1)"
+          @keydown.esc.prevent="closeInChatSearch"
+        >
+        <span v-if="inChatSearchQuery.trim()" class="inchat-search-count">
+          {{
+            inChatMatches.length > 0
+              ? `${inChatMatchIndex + 1} / ${inChatMatches.length}`
+              : t('chat.searchNoMatch')
+          }}
+        </span>
+        <button
+          type="button"
+          class="icon-btn-sm"
+          :disabled="inChatMatches.length === 0"
+          aria-label="Previous match"
+          @click="stepInChatMatch(-1)"
+        >
+          <ChatIcon name="chevron-up" :size="16" />
+        </button>
+        <button
+          type="button"
+          class="icon-btn-sm"
+          :disabled="inChatMatches.length === 0"
+          aria-label="Next match"
+          @click="stepInChatMatch(1)"
+        >
+          <ChatIcon name="chevron-down" :size="16" />
+        </button>
+        <button
+          type="button"
+          class="icon-btn-sm"
+          :aria-label="t('common.close')"
+          @click="closeInChatSearch"
+        >
+          <ChatIcon name="x" :size="16" />
+        </button>
       </div>
+
+      <Transition name="ws-slide">
+        <div v-if="wsState !== 'connected'" class="ws-banner">
+          {{ wsState === 'connecting' ? t('chat.wsConnecting') : t('chat.wsDisconnected') }}
+        </div>
+      </Transition>
 
       <el-alert
         v-if="blocked"
@@ -172,7 +228,7 @@
               </button>
 
               <MediaMessageBubble
-                v-if="msg.contentType === 'image' || msg.contentType === 'file'"
+                v-if="msg.contentType === 'image' || msg.contentType === 'file' || msg.contentType === 'audio'"
                 :message="msg"
                 @open-lightbox="handleOpenLightbox"
               />
@@ -188,6 +244,7 @@
                   <ChatIcon name="flame" :size="11" :stroke-width="2" />
                   <span>{{ formatBurnRemaining(msg.burnAt, msg.burnTtlSeconds, burnNowTick) }}</span>
                 </span>
+                <span v-if="msg.editedAt" class="edited-tag">{{ t('chat.editedTag') }}</span>
                 <span class="msg-time">{{ formatMsgTime(msg.createdAt) }}</span>
                 <span v-if="msg.direction === 'out'" class="msg-status" :class="`st-${msg.status}`">
                   <button
@@ -224,10 +281,28 @@
               <button type="button" class="action-chip" @click="startReply(msg)">
                 {{ t('chat.reply') }}
               </button>
-              <button type="button" class="action-chip" @click="copyMessage(msg)">
+              <button
+                v-if="canEditMessage(msg)"
+                type="button"
+                class="action-chip"
+                @click="startEdit(msg)"
+              >
+                {{ t('chat.edit') }}
+              </button>
+              <button
+                v-if="msg.contentType === 'text'"
+                type="button"
+                class="action-chip"
+                @click="copyMessage(msg)"
+              >
                 {{ t('chat.copy') }}
               </button>
-              <button type="button" class="action-chip" @click="openForward(msg)">
+              <button
+                v-if="msg.contentType === 'text'"
+                type="button"
+                class="action-chip"
+                @click="openForward(msg)"
+              >
                 {{ t('chat.forward') }}
               </button>
               <button
@@ -250,8 +325,20 @@
         </div>
       </div>
 
+      <!-- 编辑提示条 -->
+      <div v-if="editingTarget" class="reply-bar edit-bar">
+        <div class="reply-bar-info">
+          <ChatIcon name="edit-2" :size="13" class="edit-bar-icon" />
+          <span class="reply-bar-label">{{ t('chat.editingLabel') }}</span>
+          <span class="reply-bar-text">{{ editingTarget.plaintextPayload.text }}</span>
+        </div>
+        <button type="button" class="icon-btn-sm" :aria-label="t('common.cancel')" @click="cancelEdit">
+          <ChatIcon name="x" :size="16" />
+        </button>
+      </div>
+
       <!-- 回复预览条 -->
-      <div v-if="replyTarget" class="reply-bar">
+      <div v-else-if="replyTarget" class="reply-bar">
         <div class="reply-bar-info">
           <span class="reply-bar-label">
             {{
@@ -290,7 +377,7 @@
         </div>
       </div>
 
-      <!-- 胶囊式一体输入区 -->
+      <!-- 加密语音录制条 / 胶囊式一体输入区 -->
       <footer class="composer">
         <input
           ref="fileInputRef"
@@ -298,89 +385,142 @@
           class="hidden-file-input"
           @change="handleFileInputChange"
         >
-        <div class="composer-capsule">
-          <button
-            type="button"
-            class="capsule-icon-btn"
-            :aria-label="t('chat.attachFile')"
-            :title="t('chat.attachFile')"
-            @click="triggerFilePicker"
-          >
-            <ChatIcon name="paperclip" :size="20" />
-          </button>
 
-          <div class="composer-input-wrap">
-            <textarea
-              ref="textareaRef"
-              v-model="draftText"
-              class="composer-textarea"
-              rows="1"
-              :maxlength="MAX_TEXT_LEN"
-              :placeholder="t('chat.composerPlaceholder')"
-              @input="handleDraftInput"
-              @keydown="handleKeydown"
-              @paste="handlePaste"
-            />
-            <span v-if="draftText.length > 3500" class="char-counter">
-              {{ draftText.length }} / {{ MAX_TEXT_LEN }}
-            </span>
+        <template v-if="isRecording">
+          <div class="voice-recording-bar">
+            <div class="voice-rec-status">
+              <span class="rec-dot" />
+              <span class="rec-label">{{ t('chat.voiceRecording') }}</span>
+              <span class="rec-timer">{{ formatVoiceTimer(voiceDurationSec) }}</span>
+            </div>
+            <div class="voice-rec-actions">
+              <el-button size="small" :disabled="uploadingVoice" @click="handleCancelVoice">
+                {{ t('chat.voiceCancel') }}
+              </el-button>
+              <el-button size="small" type="primary" :loading="uploadingVoice" @click="handleFinishVoice">
+                {{ t('chat.voiceSend') }}
+              </el-button>
+            </div>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="composer-capsule">
+            <button
+              type="button"
+              class="capsule-icon-btn"
+              :aria-label="t('chat.attachFile')"
+              :title="t('chat.attachFile')"
+              @click="triggerFilePicker"
+            >
+              <ChatIcon name="paperclip" :size="20" />
+            </button>
+
+            <div class="composer-input-wrap">
+              <textarea
+                ref="textareaRef"
+                v-model="draftText"
+                class="composer-textarea"
+                rows="1"
+                :maxlength="MAX_TEXT_LEN"
+                :placeholder="t('chat.composerPlaceholder')"
+                @input="handleDraftInput"
+                @keydown="handleKeydown"
+                @paste="handlePaste"
+                @focus="handleComposerFocus"
+              />
+              <span v-if="draftText.length > 3500" class="char-counter">
+                {{ draftText.length }} / {{ MAX_TEXT_LEN }}
+              </span>
+            </div>
+
+            <el-popover placement="top-end" :width="280" trigger="click">
+              <template #reference>
+                <button
+                  type="button"
+                  class="capsule-icon-btn"
+                  :aria-label="t('chat.emoji')"
+                  :title="t('chat.emoji')"
+                >
+                  <ChatIcon name="smile" :size="20" />
+                </button>
+              </template>
+              <div class="emoji-grid">
+                <button
+                  v-for="emoji in EMOJI_LIST"
+                  :key="emoji"
+                  type="button"
+                  class="emoji-cell"
+                  @click="appendEmoji(emoji)"
+                >
+                  {{ emoji }}
+                </button>
+              </div>
+            </el-popover>
+
+            <!-- 底部火焰与顶栏一致：带秒数角标并弹出 8 档菜单，防止误触关闭 -->
+            <el-dropdown trigger="click" placement="top-end" @command="handleBurnSelect">
+              <button
+                type="button"
+                class="capsule-icon-btn capsule-burn-btn"
+                :class="{ active: conversation.burnTtlSeconds > 0 }"
+                data-testid="quick-burn-btn"
+                :aria-label="t('chat.burnBtn')"
+                :title="
+                  conversation.burnTtlSeconds > 0
+                    ? `${t('chat.burnBtn')}: ${burnShortLabel(conversation.burnTtlSeconds)}`
+                    : t('chat.burnBtn')
+                "
+              >
+                <ChatIcon name="flame" :size="20" />
+                <span v-if="conversation.burnTtlSeconds > 0" class="capsule-burn-badge">
+                  {{ formatBurnCompact(conversation.burnTtlSeconds) }}
+                </span>
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item
+                    v-for="opt in BURN_DURATION_OPTIONS"
+                    :key="opt.seconds"
+                    :command="opt.seconds"
+                    :class="{ 'is-active-burn': conversation.burnTtlSeconds === opt.seconds }"
+                  >
+                    <span class="burn-menu-row">
+                      <span>{{ burnOptionLabel(opt.seconds) }}</span>
+                      <span v-if="opt.seconds === DEFAULT_QUICK_BURN_SECONDS" class="burn-default-tag">
+                        {{ t('burn.defaultTag') }}
+                      </span>
+                    </span>
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+
+            <button
+              v-if="!editingTarget"
+              type="button"
+              class="capsule-icon-btn"
+              data-testid="voice-record-btn"
+              :disabled="uploadingVoice"
+              :aria-label="t('chat.voiceStart')"
+              :title="t('chat.voiceStart')"
+              @click="handleStartVoice"
+            >
+              <ChatIcon name="mic" :size="20" />
+            </button>
           </div>
 
-          <el-popover placement="top-end" :width="280" trigger="click">
-            <template #reference>
-              <button
-                type="button"
-                class="capsule-icon-btn"
-                :aria-label="t('chat.emoji')"
-                :title="t('chat.emoji')"
-              >
-                <ChatIcon name="smile" :size="20" />
-              </button>
-            </template>
-            <div class="emoji-grid">
-              <button
-                v-for="emoji in EMOJI_LIST"
-                :key="emoji"
-                type="button"
-                class="emoji-cell"
-                @click="appendEmoji(emoji)"
-              >
-                {{ emoji }}
-              </button>
-            </div>
-          </el-popover>
-
           <button
             type="button"
-            class="capsule-icon-btn quick-burn-btn"
-            :class="{ active: conversation.burnTtlSeconds > 0 }"
-            data-testid="quick-burn-btn"
-            :aria-label="
-              conversation.burnTtlSeconds > 0
-                ? t('chat.quickBurnOff', { duration: burnShortLabel(conversation.burnTtlSeconds) })
-                : t('chat.quickBurnOn')
-            "
-            :title="
-              conversation.burnTtlSeconds > 0
-                ? t('chat.quickBurnOff', { duration: burnShortLabel(conversation.burnTtlSeconds) })
-                : t('chat.quickBurnOn')
-            "
-            @click="handleQuickBurnToggle"
+            class="send-circle-btn"
+            :disabled="!canSend"
+            :aria-label="editingTarget ? t('chat.editSaveBtn') : t('chat.sendBtn')"
+            :title="editingTarget ? t('chat.editSaveBtn') : t('chat.sendBtn')"
+            @click="handleSend"
           >
-            <ChatIcon name="flame" :size="20" />
+            <ChatIcon :name="editingTarget ? 'check' : 'send'" :size="18" />
           </button>
-        </div>
-
-        <button
-          type="button"
-          class="send-circle-btn"
-          :disabled="!canSend"
-          :aria-label="t('chat.sendBtn')"
-          :title="t('chat.sendBtn')"
-          @click="handleSend"
-        >
-          <ChatIcon name="send" :size="18" />
-        </button>
+        </template>
       </footer>
 
       <!-- 消息右键菜单 -->
@@ -391,8 +531,30 @@
         @click.stop
       >
         <button type="button" class="ctx-item" @click="runMsgMenu('reply')">{{ t('chat.replyFull') }}</button>
-        <button type="button" class="ctx-item" @click="runMsgMenu('copy')">{{ t('chat.copyFull') }}</button>
-        <button type="button" class="ctx-item" @click="runMsgMenu('forward')">{{ t('chat.forwardFull') }}</button>
+        <button
+          v-if="canEditMessage(msgMenu.msg)"
+          type="button"
+          class="ctx-item"
+          @click="runMsgMenu('edit')"
+        >
+          {{ t('chat.editFull') }}
+        </button>
+        <button
+          v-if="msgMenu.msg.contentType === 'text'"
+          type="button"
+          class="ctx-item"
+          @click="runMsgMenu('copy')"
+        >
+          {{ t('chat.copyFull') }}
+        </button>
+        <button
+          v-if="msgMenu.msg.contentType === 'text'"
+          type="button"
+          class="ctx-item"
+          @click="runMsgMenu('forward')"
+        >
+          {{ t('chat.forwardFull') }}
+        </button>
         <button
           v-if="msgMenu.msg.direction === 'out'"
           type="button"
@@ -443,6 +605,11 @@ import {
   formatBurnRemaining,
   useBurnNowTick
 } from '@/composables/useBurnTimer';
+import {
+  formatVoiceTimer,
+  useVoiceRecorder,
+  type VoiceRecordingResult
+} from '@/composables/useVoiceRecorder';
 import { extractApiErrorMessage } from '@/api/http';
 import type { ContactItem, LocalConversation } from '@/types/contact';
 import type { LocalMessage, PeerPresence, WSConnectionState } from '@/types/message';
@@ -516,10 +683,19 @@ function burnShortLabel(seconds: number): string {
 
 const draftText = ref('');
 const replyTarget = ref<LocalMessage | null>(null);
+const editingTarget = ref<LocalMessage | null>(null);
 const forwardTarget = ref<LocalMessage | null>(null);
 const forwardDialogVisible = ref(false);
 const safetyDrawerVisible = ref(false);
 const highlightedMsgId = ref<string | null>(null);
+
+// In-chat zero-knowledge search state
+const inChatSearchOpen = ref(false);
+const inChatSearchQuery = ref('');
+const inChatMatches = ref<LocalMessage[]>([]);
+const inChatMatchIndex = ref(0);
+const inChatSearchInputRef = ref<HTMLInputElement | null>(null);
+let inChatSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
 const messageListRef = ref<HTMLElement | null>(null);
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
@@ -532,6 +708,24 @@ const pendingCompress = ref(true);
 const uploadingMedia = ref(false);
 const uploadProgress = ref(0);
 const isDragActive = ref(false);
+const uploadingVoice = ref(false);
+
+const {
+  isRecording,
+  durationSec: voiceDurationSec,
+  startRecording,
+  stopRecording,
+  cancelRecording
+} = useVoiceRecorder((result, reason) => {
+  if (reason === 'too_short') {
+    ElMessage.warning(t('chat.voiceTooShort'));
+    return;
+  }
+  if (result) {
+    ElMessage.info(t('chat.voiceMaxReached'));
+    void sendRecordedVoice(result);
+  }
+});
 
 const lightbox = reactive<{
   visible: boolean;
@@ -569,6 +763,7 @@ const msgMenu = reactive<{
 
 const wsState = computed(() => store.state.wsState as WSConnectionState);
 const messages = computed(() => store.getters.activeMessages as LocalMessage[]);
+const pendingJumpMsgId = computed(() => store.state.jumpToMessageId as string | null);
 
 const peerInitial = computed(() => {
   const src = props.conversation?.peerNickname || props.conversation?.peerUsername || '?';
@@ -617,6 +812,10 @@ const canSend = computed(() => {
   return Boolean(props.conversation && trimmed.length > 0 && trimmed.length <= MAX_TEXT_LEN);
 });
 
+function canEditMessage(msg: LocalMessage): boolean {
+  return msg.direction === 'out' && msg.contentType === 'text' && msg.status !== 'revoked';
+}
+
 function setMessageEl(id: string, el: HTMLElement | null): void {
   if (el) {
     messageEls.set(id, el);
@@ -648,10 +847,12 @@ function getQuotedSnippet(replyId: string): string {
   return target.plaintextPayload.text.slice(0, 60);
 }
 
-function jumpToMessage(targetId: string): void {
+function jumpToMessage(targetId: string, silentIfMissing = false): void {
   const el = messageEls.get(targetId);
   if (!el) {
-    ElMessage.info(t('chat.origMsgNotFound'));
+    if (!silentIfMissing) {
+      ElMessage.info(t('chat.origMsgNotFound'));
+    }
     return;
   }
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -659,7 +860,7 @@ function jumpToMessage(targetId: string): void {
   if (highlightTimer) clearTimeout(highlightTimer);
   highlightTimer = setTimeout(() => {
     highlightedMsgId.value = null;
-  }, 1600);
+  }, 1800);
 }
 
 function scrollToBottom(): void {
@@ -678,9 +879,15 @@ function autoResizeTextarea(): void {
   el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
 }
 
+function handleComposerFocus(): void {
+  if (window.innerWidth <= 767) {
+    setTimeout(() => scrollToBottom(), 180);
+  }
+}
+
 function handleDraftInput(): void {
   autoResizeTextarea();
-  if (!props.conversation) return;
+  if (!props.conversation || editingTarget.value) return;
   const now = Date.now();
   if (now - lastTypingSentAt >= TYPING_THROTTLE_MS) {
     lastTypingSentAt = now;
@@ -697,6 +904,11 @@ function handleDraftInput(): void {
 }
 
 function handleKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && editingTarget.value) {
+    event.preventDefault();
+    cancelEdit();
+    return;
+  }
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
     void handleSend();
@@ -806,6 +1018,51 @@ async function handleSendMedia(): Promise<void> {
   }
 }
 
+async function handleStartVoice(): Promise<void> {
+  if (!props.conversation || uploadingVoice.value) return;
+  const errCode = await startRecording();
+  if (errCode === 'unsupported') {
+    ElMessage.warning(t('chat.voiceUnsupported'));
+  } else if (errCode === 'permission_denied') {
+    ElMessage.warning(t('chat.voicePermissionDenied'));
+  } else if (errCode === 'failed') {
+    ElMessage.error(t('common.operationFailed'));
+  }
+}
+
+function handleCancelVoice(): void {
+  cancelRecording();
+}
+
+async function sendRecordedVoice(result: VoiceRecordingResult): Promise<void> {
+  if (!props.conversation || uploadingVoice.value) return;
+  uploadingVoice.value = true;
+  try {
+    await store.dispatch('sendVoiceMessage', {
+      peerId: props.conversation.peerId,
+      blob: result.blob,
+      mime: result.mime,
+      durationSec: result.durationSec,
+      replyToId: replyTarget.value?.id ?? null
+    });
+    replyTarget.value = null;
+    scrollToBottom();
+  } catch (err) {
+    ElMessage.error(extractApiErrorMessage(err, t('chat.uploadFailed')));
+  } finally {
+    uploadingVoice.value = false;
+  }
+}
+
+async function handleFinishVoice(): Promise<void> {
+  const result = await stopRecording();
+  if (!result) {
+    ElMessage.warning(t('chat.voiceTooShort'));
+    return;
+  }
+  await sendRecordedVoice(result);
+}
+
 function handleOpenLightbox(payload: {
   url: string;
   fileName: string;
@@ -840,8 +1097,48 @@ async function handleCloseLightbox(): Promise<void> {
   }
 }
 
+function startEdit(msg: LocalMessage): void {
+  if (!canEditMessage(msg)) return;
+  replyTarget.value = null;
+  editingTarget.value = msg;
+  draftText.value = msg.plaintextPayload.text;
+  void nextTick(() => {
+    autoResizeTextarea();
+    textareaRef.value?.focus();
+  });
+}
+
+function cancelEdit(): void {
+  editingTarget.value = null;
+  draftText.value = '';
+  void nextTick(() => autoResizeTextarea());
+}
+
 async function handleSend(): Promise<void> {
-  if (!props.conversation || !canSend.value) return;
+  if (!props.conversation) return;
+  const trimmed = draftText.value.trim();
+
+  if (editingTarget.value) {
+    if (!trimmed) {
+      ElMessage.warning(t('chat.editEmptyWarn'));
+      return;
+    }
+    const target = editingTarget.value;
+    editingTarget.value = null;
+    draftText.value = '';
+    void nextTick(() => autoResizeTextarea());
+
+    const updated = await store.dispatch('editTextMessage', {
+      message: target,
+      newText: trimmed
+    });
+    if (updated) {
+      ElMessage.success(t('chat.editSuccess'));
+    }
+    return;
+  }
+
+  if (!canSend.value) return;
   const text = draftText.value;
   const replyToId = replyTarget.value?.id ?? null;
 
@@ -871,6 +1168,7 @@ async function handleRetry(msg: LocalMessage): Promise<void> {
 }
 
 function startReply(msg: LocalMessage): void {
+  editingTarget.value = null;
   replyTarget.value = msg;
   textareaRef.value?.focus();
 }
@@ -924,7 +1222,7 @@ async function handleLocalDelete(msg: LocalMessage): Promise<void> {
 function openMsgContextMenu(event: MouseEvent, msg: LocalMessage): void {
   msgMenu.visible = true;
   msgMenu.x = Math.min(event.clientX, window.innerWidth - 150);
-  msgMenu.y = Math.min(event.clientY, window.innerHeight - 190);
+  msgMenu.y = Math.min(event.clientY, window.innerHeight - 210);
   msgMenu.msg = msg;
 }
 
@@ -938,10 +1236,31 @@ async function runMsgMenu(action: string): Promise<void> {
   closeMsgContextMenu();
   if (!msg) return;
   if (action === 'reply') startReply(msg);
+  else if (action === 'edit') startEdit(msg);
   else if (action === 'copy') await copyMessage(msg);
   else if (action === 'forward') openForward(msg);
   else if (action === 'revoke') await handleRevoke(msg);
   else if (action === 'delete') await handleLocalDelete(msg);
+}
+
+function openInChatSearch(): void {
+  if (!props.conversation) return;
+  inChatSearchOpen.value = true;
+  void nextTick(() => inChatSearchInputRef.value?.focus());
+}
+
+function closeInChatSearch(): void {
+  inChatSearchOpen.value = false;
+  inChatSearchQuery.value = '';
+  inChatMatches.value = [];
+  inChatMatchIndex.value = 0;
+}
+
+function stepInChatMatch(delta: number): void {
+  const total = inChatMatches.value.length;
+  if (total === 0) return;
+  inChatMatchIndex.value = (inChatMatchIndex.value + delta + total) % total;
+  jumpToMessage(inChatMatches.value[inChatMatchIndex.value].id, true);
 }
 
 async function handleBurnSelect(seconds: number): Promise<void> {
@@ -952,14 +1271,10 @@ async function handleBurnSelect(seconds: number): Promise<void> {
   });
 }
 
-async function handleQuickBurnToggle(): Promise<void> {
-  if (!props.conversation) return;
-  const nextSeconds = props.conversation.burnTtlSeconds > 0 ? 0 : DEFAULT_QUICK_BURN_SECONDS;
-  await handleBurnSelect(nextSeconds);
-}
-
 async function handleMoreCommand(command: string): Promise<void> {
-  if (command === 'pin') {
+  if (command === 'search') {
+    openInChatSearch();
+  } else if (command === 'pin') {
     await handleTogglePin();
   } else if (command === 'mute') {
     await handleToggleMute();
@@ -994,30 +1309,106 @@ async function handleToggleBlock(): Promise<void> {
   }
 }
 
+function handleGlobalShortcut(event: KeyboardEvent): void {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    if (!props.conversation) return;
+    event.preventDefault();
+    if (inChatSearchOpen.value) {
+      closeInChatSearch();
+    } else {
+      openInChatSearch();
+    }
+  }
+}
+
+watch(inChatSearchQuery, (val) => {
+  if (inChatSearchTimer) {
+    clearTimeout(inChatSearchTimer);
+    inChatSearchTimer = null;
+  }
+  const trimmed = val.trim();
+  if (!trimmed || !props.conversation) {
+    inChatMatches.value = [];
+    inChatMatchIndex.value = 0;
+    return;
+  }
+  const peerId = props.conversation.peerId;
+  inChatSearchTimer = setTimeout(() => {
+    void (async () => {
+      const results = (await store.dispatch('searchLocalMessages', {
+        query: trimmed,
+        peerId,
+        limit: 50
+      })) as LocalMessage[];
+      if (inChatSearchQuery.value.trim() === trimmed) {
+        inChatMatches.value = results;
+        inChatMatchIndex.value = 0;
+        if (results.length > 0) {
+          jumpToMessage(results[0].id, true);
+        }
+      }
+    })();
+  }, 180);
+});
+
 watch(
   () => props.conversation?.peerId,
   () => {
     replyTarget.value = null;
+    editingTarget.value = null;
+    closeInChatSearch();
     closeMsgContextMenu();
-    scrollToBottom();
+    if (isRecording.value) {
+      cancelRecording();
+    }
+    if (!pendingJumpMsgId.value) {
+      scrollToBottom();
+    }
   }
 );
 
 watch(
   () => messages.value.length,
   () => {
+    if (pendingJumpMsgId.value) {
+      const targetId = pendingJumpMsgId.value;
+      void nextTick(() => {
+        if (messageEls.has(targetId)) {
+          jumpToMessage(targetId, true);
+          store.commit('SET_JUMP_TO_MESSAGE_ID', null);
+        }
+      });
+      return;
+    }
     scrollToBottom();
   }
 );
 
+watch(
+  pendingJumpMsgId,
+  (targetId) => {
+    if (!targetId) return;
+    void nextTick(() => {
+      if (messageEls.has(targetId)) {
+        jumpToMessage(targetId, true);
+        store.commit('SET_JUMP_TO_MESSAGE_ID', null);
+      }
+    });
+  },
+  { immediate: true }
+);
+
 onMounted(() => {
   window.addEventListener('click', closeMsgContextMenu);
+  window.addEventListener('keydown', handleGlobalShortcut);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('click', closeMsgContextMenu);
+  window.removeEventListener('keydown', handleGlobalShortcut);
   if (typingStopTimer) clearTimeout(typingStopTimer);
   if (highlightTimer) clearTimeout(highlightTimer);
+  if (inChatSearchTimer) clearTimeout(inChatSearchTimer);
 });
 </script>
 
@@ -1126,9 +1517,14 @@ onBeforeUnmount(() => {
   color: @text-muted;
   cursor: pointer;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background-color: @bg-hover;
     color: @text-primary;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
 }
 
@@ -1227,6 +1623,56 @@ onBeforeUnmount(() => {
   &.is-danger {
     color: @danger-color;
   }
+}
+
+.inchat-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 16px;
+  background-color: @bg-surface;
+  border-bottom: 1px solid @border-color;
+  flex-shrink: 0;
+}
+
+.inchat-search-icon {
+  color: @text-muted;
+}
+
+.inchat-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  color: @text-primary;
+  outline: none;
+
+  &::placeholder {
+    color: @text-muted;
+  }
+}
+
+.inchat-search-count {
+  font-size: 12px;
+  color: @text-muted;
+  white-space: nowrap;
+}
+
+.ws-slide-enter-active,
+.ws-slide-leave-active {
+  transition: max-height 0.22s ease, opacity 0.22s ease, padding 0.22s ease;
+  overflow: hidden;
+  max-height: 40px;
+}
+
+.ws-slide-enter-from,
+.ws-slide-leave-to {
+  max-height: 0;
+  opacity: 0;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 .ws-banner {
@@ -1385,6 +1831,12 @@ onBeforeUnmount(() => {
   color: @text-muted;
 }
 
+.edited-tag {
+  font-size: 10.5px;
+  color: @text-muted;
+  font-style: italic;
+}
+
 .burn-pill {
   display: inline-flex;
   align-items: center;
@@ -1459,6 +1911,11 @@ onBeforeUnmount(() => {
   background-color: @bg-surface;
   border-top: 1px solid @border-color;
   border-left: 3px solid @accent-color;
+}
+
+.edit-bar-icon {
+  color: @accent-color;
+  margin-right: 4px;
 }
 
 .reply-bar-info {
@@ -1543,10 +2000,61 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: flex-end;
   gap: 10px;
-  padding: 10px 18px 14px;
+  padding: 10px 18px calc(14px + env(safe-area-inset-bottom));
   background-color: @bg-surface;
   border-top: 1px solid @border-color;
   flex-shrink: 0;
+}
+
+.voice-recording-bar {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 24px;
+  background-color: @composer-bg;
+}
+
+.voice-rec-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: @text-primary;
+}
+
+.rec-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: @danger-color;
+  animation: rec-pulse 1.1s infinite ease-in-out;
+}
+
+@keyframes rec-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.82);
+  }
+}
+
+.rec-timer {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: @danger-color;
+}
+
+.voice-rec-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .composer-capsule {
@@ -1571,25 +2079,33 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
+  gap: 3px;
+  min-width: 34px;
   height: 34px;
+  padding: 0 7px;
   border: none;
-  border-radius: 50%;
+  border-radius: 999px;
   background: transparent;
   color: @text-secondary;
   cursor: pointer;
   flex-shrink: 0;
   transition: background-color 0.14s ease, color 0.14s ease;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background-color: @bg-hover;
     color: @text-primary;
   }
 
-  &.quick-burn-btn.active {
+  &.capsule-burn-btn.active {
     color: @burn-color;
     background-color: @burn-bg;
   }
+}
+
+.capsule-burn-badge {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
 }
 
 .emoji-grid {
@@ -1720,7 +2236,7 @@ onBeforeUnmount(() => {
   }
 
   .composer {
-    padding: 8px 10px 10px;
+    padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
   }
 
   .bubble-wrap {
