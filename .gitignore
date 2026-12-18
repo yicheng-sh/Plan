@@ -1,0 +1,39 @@
+# macOS / OS metadata
+.DS_Store
+**/.DS_Store
+._*
+Thumbs.db
+
+# IDE / Editor settings
+.idea/
+**/.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*~
+
+# Secrets & local configs (allow *.example templates)
+.env
+.env.*
+!.env.example
+config.yaml
+**/config.yaml
+!**/config.yaml.example
+*.pem
+*.key
+*.p12
+*.crt
+
+# Local databases & runtime logs
+*.db
+*.sqlite
+*.sqlite3
+*.log
+logs/
+
+# Dependencies & build outputs
+node_modules/
+dist/
+coverage/
+*.local
