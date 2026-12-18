@@ -21,7 +21,7 @@
 | **V1.2** | 已落盘（6/6 模块，待 V1.3 收口 3 处 UI 体验） | V1.1 缺陷修复（`edit_target_id` 透传、草稿隔离）、E2EE 表情回应、日期分隔与分页跳转、会话本地媒体库、多选与媒体转发、`ChatWindow` 解耦 | [`v1.2/01-V1.2-FIXES-AND-EXPERIENCE.md`](./v1.2/01-V1.2-FIXES-AND-EXPERIENCE.md) |
 | **V1.3** | 已落盘（Stage A + Stage B 全量完成） | 3 项 UI 缺陷修复、右键真实密文检视、可开关加解密与焚毁动效、已核验盾牌、收藏夹、回底按钮、发图预览配文、语音倍速、安全链接/代码渲染、加密历史备份 | [`v1.3/01-V1.3-POLISH-TRUST-AND-EXPERIENCE.md`](./v1.3/01-V1.3-POLISH-TRUST-AND-EXPERIENCE.md) |
 | **V1.3.1** | 已落盘（3 项审查收口修复完成） | 修复发消息动画密文源滞后、统一 Store 50 条分页窗口刷新、单条本地删除同步释放 ObjectURL 与侧栏预览 | [`v1.3/02-V1.3.1-AUDIT-POLISH.md`](./v1.3/02-V1.3.1-AUDIT-POLISH.md) |
-| **V1.4** | Stage 1 已落盘（4 阶段，待推进 Stage 2–4） | 旗舰级视觉美学精雕与气泡分组、头像本地裁切真上传与全站渲染、本地 PIN 锁屏与切后台防窥、安全体检卡、好友申请审批流、E2EE 消息置顶、桌面快捷键、Vite 拆包与移动端 PWA 收口 | [`v1.4/01-V1.4-SECURITY-SOCIAL-AESTHETICS.md`](./v1.4/01-V1.4-SECURITY-SOCIAL-AESTHETICS.md) |
+| **V1.4** | Stage 1–2 已落盘（2/4 阶段，待推进 Stage 3–4） | 旗舰级视觉美学精雕与气泡分组、头像本地裁切真上传与全站渲染、本地 PIN 锁屏与切后台防窥、安全体检卡、好友申请审批流、E2EE 消息置顶、桌面快捷键、Vite 拆包与移动端 PWA 收口 | [`v1.4/01-V1.4-SECURITY-SOCIAL-AESTHETICS.md`](./v1.4/01-V1.4-SECURITY-SOCIAL-AESTHETICS.md) |
 | **V2.0** | 待规划 | 加密群聊（Sender Keys / MLS）、多设备扫码同步、Capacitor 打包 Android APK、可选 Web3 防垃圾插件 | 预留 |
 
 ## 使用流程（配合 Antigravity）

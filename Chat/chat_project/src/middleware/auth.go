@@ -18,8 +18,17 @@ const (
 // AuthMiddleware verifies JWT Access Token for routes not listed in jwt.whitelist.
 func AuthMiddleware(jwtManager *utils.JWTManager, whitelist []string) gin.HandlerFunc {
 	whiteSet := make(map[string]struct{}, len(whitelist))
+	var whitePrefixes []string
 	for _, p := range whitelist {
-		whiteSet[strings.TrimSpace(p)] = struct{}{}
+		trimmed := strings.TrimSpace(p)
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasSuffix(trimmed, "/") {
+			whitePrefixes = append(whitePrefixes, trimmed)
+		} else {
+			whiteSet[trimmed] = struct{}{}
+		}
 	}
 
 	return func(c *gin.Context) {
@@ -27,6 +36,19 @@ func AuthMiddleware(jwtManager *utils.JWTManager, whitelist []string) gin.Handle
 		if _, allowed := whiteSet[path]; allowed {
 			c.Next()
 			return
+		}
+		// Public avatar read endpoint (<img> tags cannot attach Authorization header).
+		if (c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead) &&
+			strings.HasPrefix(path, "/api/v1/users/avatar/") &&
+			!strings.Contains(path, "..") {
+			c.Next()
+			return
+		}
+		for _, prefix := range whitePrefixes {
+			if strings.HasPrefix(path, prefix) && !strings.Contains(path, "..") {
+				c.Next()
+				return
+			}
 		}
 
 		authHeader := c.GetHeader("Authorization")

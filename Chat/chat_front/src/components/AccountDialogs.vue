@@ -3,14 +3,34 @@
   <el-dialog v-model="profileVisible" :title="t('account.profileTitle')" width="460px">
     <div class="profile-hero">
       <div class="hero-avatar-wrap">
-        <img
-          v-if="profileForm.avatar_url.trim() && !avatarBroken"
-          :src="profileForm.avatar_url.trim()"
-          alt="Avatar"
-          class="hero-avatar-img"
-          @error="avatarBroken = true"
+        <button
+          type="button"
+          class="hero-avatar-trigger"
+          data-testid="avatar-upload-trigger"
+          :disabled="uploadingAvatar"
+          :title="t('account.uploadAvatarTip')"
+          :aria-label="t('account.changeAvatar')"
+          @click="triggerAvatarPicker"
         >
-        <div v-else class="hero-avatar-fallback">{{ heroInitial }}</div>
+          <UserAvatar
+            :src="profileForm.avatar_url"
+            :name="profileForm.nickname.trim() || user?.username"
+            :seed="user?.id"
+            :size="64"
+          />
+          <span class="hero-camera-overlay" :class="{ 'is-uploading': uploadingAvatar }">
+            <span v-if="uploadingAvatar" class="avatar-spinner" aria-hidden="true" />
+            <ChatIcon v-else name="camera" :size="20" />
+          </span>
+        </button>
+        <input
+          ref="avatarFileInputRef"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          class="sr-only-input"
+          data-testid="avatar-file-input"
+          @change="handleAvatarFileChange"
+        >
         <span class="hero-e2ee-badge" aria-hidden="true">
           <ChatIcon name="shield-verified" :size="15" />
         </span>
@@ -19,6 +39,26 @@
         <div class="hero-name">{{ profileForm.nickname.trim() || user?.username || '—' }}</div>
         <div class="hero-handle">@{{ user?.username || '—' }}</div>
         <div v-if="profileForm.bio.trim()" class="hero-bio">{{ profileForm.bio.trim() }}</div>
+        <div class="hero-avatar-actions">
+          <button
+            type="button"
+            class="hero-text-action primary"
+            :disabled="uploadingAvatar"
+            @click="triggerAvatarPicker"
+          >
+            {{ t('account.changeAvatar') }}
+          </button>
+          <button
+            v-if="profileForm.avatar_url.trim()"
+            type="button"
+            class="hero-text-action danger"
+            data-testid="avatar-remove-btn"
+            :disabled="uploadingAvatar"
+            @click="handleRemoveAvatar"
+          >
+            {{ t('account.removeAvatar') }}
+          </button>
+        </div>
       </div>
     </div>
 
@@ -27,7 +67,7 @@
         <el-form-item :label="t('account.nickname')" prop="nickname">
           <el-input v-model="profileForm.nickname" maxlength="64" show-word-limit />
         </el-form-item>
-        <el-form-item :label="t('account.bio')" prop="bio">
+        <el-form-item :label="t('account.bio')" prop="bio" :class="{ 'last-item': !showExternalUrlInput }">
           <el-input
             v-model="profileForm.bio"
             type="textarea"
@@ -38,15 +78,31 @@
             :placeholder="t('account.bioPlaceholder')"
           />
         </el-form-item>
-        <el-form-item :label="t('account.avatarUrl')" prop="avatar_url" class="last-item">
-          <el-input
-            v-model="profileForm.avatar_url"
-            maxlength="255"
-            placeholder="https://..."
-            clearable
-            @input="avatarBroken = false"
-          />
-        </el-form-item>
+
+        <div class="external-url-disclosure">
+          <button
+            type="button"
+            class="disclosure-toggle"
+            data-testid="toggle-external-avatar-url"
+            @click="showExternalUrlInput = !showExternalUrlInput"
+          >
+            <span>{{ t('account.externalAvatarToggle') }}</span>
+            <ChatIcon :name="showExternalUrlInput ? 'chevron-up' : 'chevron-down'" :size="14" />
+          </button>
+          <el-form-item
+            v-if="showExternalUrlInput"
+            :label="t('account.avatarUrl')"
+            prop="avatar_url"
+            class="last-item external-url-item"
+          >
+            <el-input
+              v-model="profileForm.avatar_url"
+              maxlength="255"
+              placeholder="https://..."
+              clearable
+            />
+          </el-form-item>
+        </div>
       </div>
 
       <div class="tg-card privacy-card">
@@ -139,10 +195,12 @@ import { useI18n } from 'vue-i18n';
 import type { FormInstance, FormRules } from 'element-plus';
 import { ElMessage } from 'element-plus';
 import ChatIcon from '@/components/ChatIcon.vue';
+import UserAvatar from '@/components/UserAvatar.vue';
 import { changePassword } from '@/api/auth';
 import { extractApiErrorMessage } from '@/api/http';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import type { UserProfile } from '@/types/auth';
+import { cropAndCompressAvatar, resolveAvatarUrl } from '@/utils/avatar';
 import { logger } from '@/utils/logger';
 
 const { t } = useI18n();
@@ -159,11 +217,13 @@ const logoutVisible = ref(false);
 const savingProfile = ref(false);
 const savingPassword = ref(false);
 const loggingOut = ref(false);
+const uploadingAvatar = ref(false);
+const showExternalUrlInput = ref(false);
 const clearLocalRecords = ref(false);
-const avatarBroken = ref(false);
 
 const profileFormRef = ref<FormInstance>();
 const passwordFormRef = ref<FormInstance>();
+const avatarFileInputRef = ref<HTMLInputElement | null>(null);
 
 const profileForm = reactive({
   nickname: '',
@@ -179,17 +239,29 @@ const passwordForm = reactive({
   confirm_password: ''
 });
 
-const heroInitial = computed(() => {
-  const src = profileForm.nickname.trim() || user.value?.username || '?';
-  return src.slice(0, 1).toUpperCase();
-});
-
 const profileRules = computed<FormRules>(() => ({
   nickname: [
     { required: true, message: t('account.nicknameRequired'), trigger: 'blur' },
     { min: 1, max: 64, message: t('account.nicknameLength'), trigger: 'blur' }
   ],
-  bio: [{ max: 120, message: t('account.bioMax'), trigger: 'blur' }]
+  bio: [{ max: 120, message: t('account.bioMax'), trigger: 'blur' }],
+  avatar_url: [
+    {
+      validator: (_rule, value: string, callback) => {
+        const trimmed = (value ?? '').trim();
+        if (!trimmed) {
+          callback();
+          return;
+        }
+        if (!resolveAvatarUrl(trimmed)) {
+          callback(new Error(t('account.avatarUrlInvalid')));
+          return;
+        }
+        callback();
+      },
+      trigger: 'blur'
+    }
+  ]
 }));
 
 const passwordRules = computed<FormRules>(() => ({
@@ -214,13 +286,67 @@ const passwordRules = computed<FormRules>(() => ({
 }));
 
 function openProfile(): void {
-  avatarBroken.value = false;
+  showExternalUrlInput.value = false;
   profileForm.nickname = user.value?.nickname ?? '';
   profileForm.bio = user.value?.bio ?? '';
   profileForm.avatar_url = user.value?.avatar_url ?? '';
   profileForm.hide_online = user.value?.hide_online ?? false;
   profileForm.hide_read_receipt = user.value?.hide_read_receipt ?? false;
   profileVisible.value = true;
+}
+
+function triggerAvatarPicker(): void {
+  if (uploadingAvatar.value) return;
+  avatarFileInputRef.value?.click();
+}
+
+async function handleAvatarFileChange(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement | null;
+  const file = input?.files?.[0];
+  if (input) {
+    input.value = '';
+  }
+  if (!file) return;
+
+  uploadingAvatar.value = true;
+  try {
+    const cropped = await cropAndCompressAvatar(file);
+    const updated = (await store.dispatch('uploadAvatar', {
+      blob: cropped.blob,
+      filename: cropped.filename
+    })) as UserProfile;
+    profileForm.avatar_url = updated.avatar_url ?? '';
+    ElMessage.success(t('account.avatarUploaded'));
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : '';
+    if (errMsg === 'type') {
+      ElMessage.warning(t('account.avatarInvalidType'));
+    } else if (errMsg === 'size') {
+      ElMessage.warning(t('account.avatarTooLarge'));
+    } else {
+      ElMessage.error(extractApiErrorMessage(err, t('account.avatarUploadFailed')));
+    }
+    logger.warn('account', 'upload_avatar', '上传头像失败', undefined, err);
+  } finally {
+    uploadingAvatar.value = false;
+  }
+}
+
+async function handleRemoveAvatar(): Promise<void> {
+  if (uploadingAvatar.value) return;
+  uploadingAvatar.value = true;
+  try {
+    const updated = (await store.dispatch('updateProfile', {
+      avatar_url: ''
+    })) as UserProfile;
+    profileForm.avatar_url = updated.avatar_url ?? '';
+    ElMessage.success(t('account.avatarRemoved'));
+  } catch (err) {
+    ElMessage.error(extractApiErrorMessage(err, t('account.profileUpdateFailed')));
+    logger.warn('account', 'remove_avatar', '移除头像失败', undefined, err);
+  } finally {
+    uploadingAvatar.value = false;
+  }
 }
 
 function openPassword(): void {
@@ -314,28 +440,142 @@ defineExpose({
 
 .hero-avatar-wrap {
   position: relative;
-  width: 58px;
-  height: 58px;
+  width: 64px;
+  height: 64px;
   flex-shrink: 0;
 }
 
-.hero-avatar-img,
-.hero-avatar-fallback {
-  width: 58px;
-  height: 58px;
-  border-radius: 50%;
-  object-fit: cover;
-}
-
-.hero-avatar-fallback {
-  background: linear-gradient(135deg, #2b82e6 0%, #10b981 100%);
-  color: #ffffff;
-  font-size: 22px;
-  font-weight: 700;
-  display: flex;
+.hero-avatar-trigger {
+  position: relative;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 6px 16px rgba(43, 130, 230, 0.28);
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.16s @ease-spring;
+
+  &:hover:not(:disabled) {
+    .hero-camera-overlay {
+      opacity: 1;
+    }
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  &:disabled {
+    cursor: wait;
+  }
+}
+
+.hero-camera-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.48);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+
+  &.is-uploading {
+    opacity: 1;
+    background: rgba(15, 23, 42, 0.56);
+  }
+}
+
+.avatar-spinner {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  animation: avatar-spin 0.72s linear infinite;
+}
+
+@keyframes avatar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sr-only-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hero-avatar-actions {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hero-text-action {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.14s ease;
+
+  &.primary {
+    color: @accent-color;
+  }
+
+  &.danger {
+    color: @danger-color;
+  }
+
+  &:hover:not(:disabled) {
+    opacity: 0.78;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.external-url-disclosure {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid @border-subtle;
+}
+
+.disclosure-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: @text-secondary;
+  cursor: pointer;
+  transition: color 0.14s ease;
+
+  &:hover {
+    color: @text-primary;
+  }
+}
+
+.external-url-item {
+  margin-top: 10px;
 }
 
 .hero-e2ee-badge {

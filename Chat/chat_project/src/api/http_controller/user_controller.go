@@ -2,7 +2,9 @@ package http_controller
 
 import (
 	"errors"
+	"io"
 	"net/http"
+	"strconv"
 
 	"Chat/src/dao"
 	"Chat/src/middleware"
@@ -12,6 +14,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+const avatarMultipartOverheadBytes = 64 * 1024
 
 type UserController struct {
 	userService *service.UserService
@@ -57,7 +61,9 @@ func (ctl *UserController) UpdateMe(c *gin.Context) {
 	profile, err := ctl.userService.UpdateMe(c.Request.Context(), userID, req)
 	if err != nil {
 		switch {
-		case errors.Is(err, service.ErrNicknameInvalid), errors.Is(err, service.ErrBioTooLong):
+		case errors.Is(err, service.ErrNicknameInvalid),
+			errors.Is(err, service.ErrBioTooLong),
+			errors.Is(err, service.ErrInvalidAvatarURL):
 			utils.Fail(c, http.StatusBadRequest, 40006, err.Error())
 		case errors.Is(err, dao.ErrUserNotFound):
 			utils.Fail(c, http.StatusNotFound, 40401, "用户不存在")
@@ -68,6 +74,93 @@ func (ctl *UserController) UpdateMe(c *gin.Context) {
 	}
 
 	utils.OK(c, profile)
+}
+
+func (ctl *UserController) UploadAvatar(c *gin.Context) {
+	userID, ok := middleware.GetCurrentUserID(c)
+	if !ok {
+		utils.Fail(c, http.StatusUnauthorized, 40101, "未登录")
+		return
+	}
+
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.MaxAvatarSizeBytes+avatarMultipartOverheadBytes)
+
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			utils.Fail(c, http.StatusBadRequest, 40008, service.ErrAvatarTooLarge.Error())
+			return
+		}
+		utils.Fail(c, http.StatusBadRequest, 40008, "请上传头像图片文件（字段名 file）")
+		return
+	}
+	if fileHeader.Size > service.MaxAvatarSizeBytes {
+		utils.Fail(c, http.StatusBadRequest, 40008, service.ErrAvatarTooLarge.Error())
+		return
+	}
+
+	f, err := fileHeader.Open()
+	if err != nil {
+		utils.Fail(c, http.StatusBadRequest, 40008, "读取上传文件失败")
+		return
+	}
+	defer func() {
+		_ = f.Close()
+	}()
+
+	data, err := io.ReadAll(io.LimitReader(f, service.MaxAvatarSizeBytes+1))
+	if err != nil {
+		utils.Fail(c, http.StatusBadRequest, 40008, "读取上传文件内容失败")
+		return
+	}
+
+	profile, err := ctl.userService.UploadAvatar(c.Request.Context(), userID, data)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrAvatarEmpty),
+			errors.Is(err, service.ErrAvatarTooLarge),
+			errors.Is(err, service.ErrAvatarUnsupportedType):
+			utils.Fail(c, http.StatusBadRequest, 40008, err.Error())
+		case errors.Is(err, dao.ErrUserNotFound):
+			utils.Fail(c, http.StatusNotFound, 40401, "用户不存在")
+		case errors.Is(err, service.ErrMediaStorageUnavailable):
+			utils.Fail(c, http.StatusServiceUnavailable, 50301, err.Error())
+		default:
+			utils.Fail(c, http.StatusInternalServerError, 50008, "头像上传失败")
+		}
+		return
+	}
+
+	utils.OK(c, profile)
+}
+
+func (ctl *UserController) GetAvatar(c *gin.Context) {
+	userID, err := strconv.ParseUint(c.Param("userId"), 10, 64)
+	if err != nil || userID == 0 {
+		utils.Fail(c, http.StatusBadRequest, 40009, service.ErrInvalidAvatarParams.Error())
+		return
+	}
+	filename := c.Param("filename")
+
+	data, contentType, err := ctl.userService.GetAvatar(c.Request.Context(), userID, filename)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrInvalidAvatarParams):
+			utils.Fail(c, http.StatusBadRequest, 40009, err.Error())
+		case errors.Is(err, service.ErrAvatarNotFound):
+			utils.Fail(c, http.StatusNotFound, 40409, err.Error())
+		case errors.Is(err, service.ErrMediaStorageUnavailable):
+			utils.Fail(c, http.StatusServiceUnavailable, 50301, err.Error())
+		default:
+			utils.Fail(c, http.StatusInternalServerError, 50009, "读取头像失败")
+		}
+		return
+	}
+
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Cache-Control", "public, max-age=86400")
+	c.Data(http.StatusOK, contentType, data)
 }
 
 func (ctl *UserController) SearchByUsername(c *gin.Context) {

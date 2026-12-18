@@ -212,6 +212,10 @@
       <polyline points="16 17 21 12 16 7" />
       <line x1="21" x2="9" y1="12" y2="12" />
     </template>
+    <template v-else-if="name === 'camera'">
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+      <circle cx="12" cy="13" r="3.25" />
+    </template>
   </svg>
 </template>
 
@@ -260,7 +264,8 @@ export type ChatIconName =
   | 'user-plus'
   | 'user'
   | 'key'
-  | 'log-out';
+  | 'log-out'
+  | 'camera';
 
 withDefaults(
   defineProps<{

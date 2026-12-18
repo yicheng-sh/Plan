@@ -13,9 +13,7 @@
         data-testid="forward-saved-messages-row"
         @click="$emit('select', savedContactTarget)"
       >
-        <span class="avatar saved-avatar">
-          <ChatIcon name="bookmark" :size="16" />
-        </span>
+        <UserAvatar :saved="true" :size="38" />
         <span class="meta">
           <span class="name">{{ t('savedMessages.title') }}</span>
           <span class="handle">{{ t('savedMessages.subtitle') }}</span>
@@ -36,7 +34,12 @@
         class="contact-row"
         @click="$emit('select', contact)"
       >
-        <span class="avatar">{{ (contact.nickname || contact.username).slice(0, 1).toUpperCase() }}</span>
+        <UserAvatar
+          :src="contact.avatar_url"
+          :name="contact.nickname || contact.username"
+          :seed="contact.peer_id"
+          :size="38"
+        />
         <span class="meta">
           <span class="name">{{ contact.nickname }}</span>
           <span class="handle">@{{ contact.username }}</span>
@@ -54,6 +57,7 @@ import { computed } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import ChatIcon from '@/components/ChatIcon.vue';
+import UserAvatar from '@/components/UserAvatar.vue';
 import type { UserProfile } from '@/types/auth';
 import { CONTACT_STATUS_NORMAL, type ContactItem } from '@/types/contact';
 
@@ -139,25 +143,6 @@ const forwardableContacts = computed(() => {
     background-color: @accent-soft;
     border-color: rgba(43, 130, 230, 0.16);
     margin-bottom: 4px;
-  }
-}
-
-.avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #2b82e6 0%, #4f46e5 100%);
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-
-  &.saved-avatar {
-    background: linear-gradient(135deg, #2b82e6 0%, #3b82f6 55%, #6366f1 100%);
-    box-shadow: 0 3px 10px rgba(43, 130, 230, 0.25);
   }
 }
 

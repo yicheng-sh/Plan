@@ -7,10 +7,14 @@
   >
     <div v-if="conversation" class="drawer-content">
       <div class="peer-card">
-        <div class="peer-avatar" :class="{ 'saved-avatar': isSavedMessages }">
-          <ChatIcon v-if="isSavedMessages" name="bookmark" :size="18" />
-          <template v-else>{{ peerInitial }}</template>
-        </div>
+        <UserAvatar
+          :src="conversation.peerAvatar"
+          :name="conversation.peerNickname || conversation.peerUsername"
+          :seed="conversation.peerId"
+          :saved="Boolean(isSavedMessages)"
+          :verified="Boolean(conversation.safetyVerifiedDigits)"
+          :size="46"
+        />
         <div>
           <div class="peer-name">
             {{ isSavedMessages ? t('savedMessages.title') : (conversation.peerNickname || conversation.peerUsername) }}
@@ -221,6 +225,7 @@ import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import ChatIcon from '@/components/ChatIcon.vue';
+import UserAvatar from '@/components/UserAvatar.vue';
 import { getActiveSignalProvider } from '@/crypto/index';
 import {
   decryptMediaBytes,
@@ -261,11 +266,6 @@ const decryptingIds = reactive<Record<string, boolean>>({});
 const loading = ref(false);
 const errorMsg = ref('');
 const safetyInfo = ref<SafetyNumberInfo | null>(null);
-
-const peerInitial = computed(() => {
-  const src = props.conversation?.peerNickname || props.conversation?.peerUsername || '?';
-  return src.slice(0, 1).toUpperCase();
-});
 
 const isSafetyVerified = computed(() => {
   if (!props.conversation?.safetyVerifiedDigits || !safetyInfo.value) return false;
@@ -471,25 +471,6 @@ watch(
   gap: 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid @border-color;
-}
-
-.peer-avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #2b82e6 0%, #4f46e5 100%);
-  color: #ffffff;
-  font-size: 16px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(43, 130, 230, 0.24);
-
-  &.saved-avatar {
-    background: linear-gradient(135deg, #2b82e6 0%, #3b82f6 55%, #6366f1 100%);
-  }
 }
 
 .peer-name {

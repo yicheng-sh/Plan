@@ -112,7 +112,13 @@
         class="conv-item search-result-item"
         @click="handleOpenSearchResult(item)"
       >
-        <div class="item-avatar">{{ initialOf(peerDisplayName(item.peerId)) }}</div>
+        <UserAvatar
+          :src="peerAvatarOf(item.peerId)"
+          :name="peerDisplayName(item.peerId)"
+          :seed="item.peerId"
+          :saved="isSelfPeer(item.peerId)"
+          :size="40"
+        />
         <div class="item-body">
           <div class="item-top-row">
             <span class="item-name">{{ peerDisplayName(item.peerId) }}</span>
@@ -153,7 +159,12 @@
         </button>
 
         <div v-else-if="remoteUser" class="remote-found-card" data-testid="remote-found-card">
-          <div class="item-avatar remote-avatar">{{ initialOf(remoteUser.nickname || remoteUser.username) }}</div>
+          <UserAvatar
+            :src="remoteUser.avatar_url"
+            :name="remoteUser.nickname || remoteUser.username"
+            :seed="remoteUser.id"
+            :size="38"
+          />
           <div class="remote-found-meta">
             <div class="item-name">{{ remoteUser.nickname || remoteUser.username }}</div>
             <div class="item-preview">@{{ remoteUser.username }}</div>
@@ -335,7 +346,12 @@
           :class="{ active: activePeerId === contact.peer_id }"
           @click="handleOpenContact(contact)"
         >
-          <div class="item-avatar">{{ initialOf(contact.nickname || contact.username) }}</div>
+          <UserAvatar
+            :src="contact.avatar_url"
+            :name="contact.nickname || contact.username"
+            :seed="contact.peer_id"
+            :size="42"
+          />
 
           <div class="item-body">
             <div class="item-top-row">
@@ -474,8 +490,18 @@ const contextMenu = reactive<{
   conv: null
 });
 
-function initialOf(text: string): string {
-  return (text.trim() || '?').slice(0, 1).toUpperCase();
+function isSelfPeer(peerId: number): boolean {
+  return Boolean(currentUser.value && peerId === currentUser.value.id);
+}
+
+function peerAvatarOf(peerId: number): string {
+  if (currentUser.value && peerId === currentUser.value.id) {
+    return currentUser.value.avatar_url || '';
+  }
+  const conv = conversations.value.find((c) => c.peerId === peerId);
+  if (conv?.peerAvatar) return conv.peerAvatar;
+  const contact = contacts.value.find((c) => c.peer_id === peerId);
+  return contact?.avatar_url || '';
 }
 
 function peerDisplayName(peerId: number): string {
@@ -765,21 +791,6 @@ onBeforeUnmount(() => {
   }
 }
 
-.self-avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #2b82e6 0%, #10b981 100%);
-  color: #ffffff;
-  font-size: 14px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  box-shadow: 0 3px 10px rgba(43, 130, 230, 0.24);
-}
-
 .sidebar-menu-row {
   display: inline-flex;
   align-items: center;
@@ -984,12 +995,6 @@ onBeforeUnmount(() => {
   border: 1px solid @border-color;
 }
 
-.remote-avatar {
-  width: 36px;
-  height: 36px;
-  font-size: 14px;
-}
-
 .remote-found-meta {
   flex: 1;
   min-width: 0;
@@ -1102,26 +1107,6 @@ onBeforeUnmount(() => {
 .saved-entry {
   margin-bottom: 6px;
   border-bottom: 1px solid @border-subtle;
-}
-
-.saved-bookmark-avatar {
-  background: linear-gradient(135deg, #2b82e6 0%, #3b82f6 55%, #6366f1 100%) !important;
-  color: #ffffff;
-  box-shadow: 0 3px 10px rgba(43, 130, 230, 0.24);
-}
-
-.item-avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background-color: #475569;
-  color: #ffffff;
-  font-size: 16px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
 }
 
 .item-body {

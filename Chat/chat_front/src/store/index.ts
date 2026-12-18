@@ -2,7 +2,7 @@ import { createStore, type Commit } from 'vuex';
 import { getServerUrl, resetServerUrl, setServerUrl } from '@/config';
 import { tokenStorage } from '@/api/http';
 import { loginAccount, registerAccount } from '@/api/auth';
-import { fetchMyProfile, updateMyProfile } from '@/api/user';
+import { fetchMyProfile, updateMyProfile, uploadMyAvatar } from '@/api/user';
 import {
   addContact,
   deleteContact,
@@ -345,10 +345,49 @@ export const store = createStore<RootState>({
         return false;
       }
     },
-    async updateProfile({ commit }, payload: UpdateProfilePayload): Promise<UserProfile> {
+    async updateProfile({ commit, state }, payload: UpdateProfilePayload): Promise<UserProfile> {
       const updated = await updateMyProfile(payload);
       commit('SET_USER', updated);
+      if (state.user) {
+        const convDAO = getConversationDAO(state.user.id);
+        await convDAO.syncExistingPeerProfiles([
+          {
+            peer_id: updated.id,
+            username: updated.username,
+            nickname: updated.nickname || updated.username,
+            avatar_url: updated.avatar_url || '',
+            bio: updated.bio || '',
+            status: CONTACT_STATUS_NORMAL,
+            created_at: updated.created_at
+          }
+        ]);
+        commit('SET_CONVERSATIONS', await convDAO.listSorted());
+      }
       logger.info('store', 'update_profile', '个人资料更新成功', { user_id: updated.id });
+      return updated;
+    },
+    async uploadAvatar(
+      { commit, state },
+      payload: { blob: Blob; filename: string }
+    ): Promise<UserProfile> {
+      const updated = await uploadMyAvatar(payload.blob, payload.filename);
+      commit('SET_USER', updated);
+      if (state.user) {
+        const convDAO = getConversationDAO(state.user.id);
+        await convDAO.syncExistingPeerProfiles([
+          {
+            peer_id: updated.id,
+            username: updated.username,
+            nickname: updated.nickname || updated.username,
+            avatar_url: updated.avatar_url || '',
+            bio: updated.bio || '',
+            status: CONTACT_STATUS_NORMAL,
+            created_at: updated.created_at
+          }
+        ]);
+        commit('SET_CONVERSATIONS', await convDAO.listSorted());
+      }
+      logger.info('store', 'upload_avatar', '个人头像上传成功', { user_id: updated.id });
       return updated;
     },
     async initCryptoKeys({ commit, dispatch, state }): Promise<void> {

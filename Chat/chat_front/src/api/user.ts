@@ -10,3 +10,10 @@ export async function updateMyProfile(payload: UpdateProfilePayload): Promise<Us
   const res = await httpClient.patch<ApiEnvelope<UserProfile>>('/users/me', payload);
   return res.data.data;
 }
+
+export async function uploadMyAvatar(blob: Blob, filename: string): Promise<UserProfile> {
+  const formData = new FormData();
+  formData.append('file', blob, filename);
+  const res = await httpClient.post<ApiEnvelope<UserProfile>>('/users/me/avatar', formData);
+  return res.data.data;
+}

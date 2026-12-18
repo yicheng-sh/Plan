@@ -25,7 +25,12 @@
     </div>
 
     <div v-if="foundUser" class="found-card">
-      <div class="found-avatar">{{ avatarInitial }}</div>
+      <UserAvatar
+        :src="foundUser.avatar_url"
+        :name="foundUser.nickname || foundUser.username"
+        :seed="foundUser.id"
+        :size="46"
+      />
       <div class="found-meta">
         <div class="found-name">{{ foundUser.nickname }}</div>
         <div class="found-username">@{{ foundUser.username }}</div>
@@ -50,6 +55,7 @@ import { computed, ref } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
+import UserAvatar from '@/components/UserAvatar.vue';
 import { searchUserByExactUsername } from '@/api/contact';
 import { extractApiErrorMessage } from '@/api/http';
 import type { UserProfile } from '@/types/auth';
@@ -81,10 +87,6 @@ const alreadyContact = computed(() => {
   if (!foundUser.value) return false;
   const contacts = store.state.contacts as ContactItem[];
   return contacts.some((c) => c.peer_id === foundUser.value?.id);
-});
-const avatarInitial = computed(() => {
-  const src = foundUser.value?.nickname || foundUser.value?.username || '?';
-  return src.slice(0, 1).toUpperCase();
 });
 
 function resetState(): void {
@@ -168,21 +170,6 @@ async function handleAddContact(): Promise<void> {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-.found-avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #2b82e6 0%, #10b981 100%);
-  color: #ffffff;
-  font-size: 16px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(43, 130, 230, 0.24);
 }
 
 .found-meta {

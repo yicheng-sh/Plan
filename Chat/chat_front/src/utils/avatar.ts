@@ -68,3 +68,123 @@ export function resolveAvatarUrl(
     return '';
   }
 }
+
+export const AVATAR_ACCEPTED_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp'
+] as const;
+
+export const AVATAR_TARGET_SIZE = 256;
+export const AVATAR_MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
+const AVATAR_MAX_SOURCE_BYTES = 20 * 1024 * 1024;
+
+export interface AvatarCropResult {
+  blob: Blob;
+  filename: string;
+  mime: string;
+}
+
+export function validateAvatarSourceFile(file: File): {
+  valid: boolean;
+  reason?: 'empty' | 'type' | 'size';
+} {
+  if (!file || file.size <= 0) {
+    return { valid: false, reason: 'empty' };
+  }
+  if (file.size > AVATAR_MAX_SOURCE_BYTES) {
+    return { valid: false, reason: 'size' };
+  }
+  const mime = (file.type || '').toLowerCase();
+  const name = (file.name || '').toLowerCase();
+  const mimeOk = (AVATAR_ACCEPTED_MIME_TYPES as readonly string[]).includes(mime);
+  const extOk =
+    !mime &&
+    (name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.png') || name.endsWith('.webp'));
+  if (!mimeOk && !extOk) {
+    return { valid: false, reason: 'type' };
+  }
+  return { valid: true };
+}
+
+export function computeCenterSquareCrop(
+  width: number,
+  height: number
+): { sx: number; sy: number; side: number } {
+  const safeW = Math.max(1, Math.floor(width));
+  const safeH = Math.max(1, Math.floor(height));
+  const side = Math.min(safeW, safeH);
+  const sx = Math.floor((safeW - side) / 2);
+  const sy = Math.floor((safeH - side) / 2);
+  return { sx, sy, side };
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), type, quality);
+  });
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Failed to decode avatar image'));
+    img.src = src;
+  });
+}
+
+/**
+ * Center-crops an image file into a 256×256 square using Canvas and compresses it to WebP (fallback JPEG) at quality 0.86.
+ * Always revokes any temporary ObjectURL in `finally` to prevent memory leaks.
+ */
+export async function cropAndCompressAvatar(
+  file: File,
+  targetSize = AVATAR_TARGET_SIZE,
+  quality = 0.86
+): Promise<AvatarCropResult> {
+  const check = validateAvatarSourceFile(file);
+  if (!check.valid) {
+    throw new Error(check.reason ?? 'type');
+  }
+
+  const tempUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadImageElement(tempUrl);
+    const naturalW = img.naturalWidth || img.width;
+    const naturalH = img.naturalHeight || img.height;
+    const { sx, sy, side } = computeCenterSquareCrop(naturalW, naturalH);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetSize;
+    canvas.height = targetSize;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas 2D context unavailable');
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, sx, sy, side, side, 0, 0, targetSize, targetSize);
+
+    let blob = await canvasToBlob(canvas, 'image/webp', quality);
+    let mime = 'image/webp';
+    let filename = 'avatar.webp';
+
+    if (!blob || blob.type !== 'image/webp') {
+      blob = await canvasToBlob(canvas, 'image/jpeg', quality);
+      mime = 'image/jpeg';
+      filename = 'avatar.jpg';
+    }
+
+    if (!blob || blob.size === 0) {
+      throw new Error('Avatar encoding failed');
+    }
+    if (blob.size > AVATAR_MAX_UPLOAD_BYTES) {
+      throw new Error('size');
+    }
+
+    return { blob, filename, mime };
+  } finally {
+    URL.revokeObjectURL(tempUrl);
+  }
+}

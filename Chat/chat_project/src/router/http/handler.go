@@ -33,6 +33,9 @@ func RegisterRoutes(v1 *gin.RouterGroup, h Handlers, limiter *middleware.RateLim
 	{
 		users.GET("/me", h.User.GetMe)
 		users.PATCH("/me", h.User.UpdateMe)
+		users.PUT("/me", h.User.UpdateMe)
+		users.POST("/me/avatar", h.User.UploadAvatar)
+		users.GET("/avatar/:userId/:filename", h.User.GetAvatar)
 		users.GET("/search", h.User.SearchByUsername)
 	}
 

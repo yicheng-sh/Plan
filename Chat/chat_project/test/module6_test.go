@@ -28,6 +28,10 @@ import (
 type fakeObjectStorage struct {
 	mu      sync.Mutex
 	removed []string
+	objects map[string]struct {
+		data        []byte
+		contentType string
+	}
 }
 
 func (f *fakeObjectStorage) PresignPutObject(_ context.Context, objectKey string, _ time.Duration) (string, error) {
@@ -38,9 +42,40 @@ func (f *fakeObjectStorage) PresignGetObject(_ context.Context, objectKey string
 	return "https://minio.local/chat-media/" + objectKey + "?op=get&sig=test", nil
 }
 
+func (f *fakeObjectStorage) PutObject(_ context.Context, objectKey string, data []byte, contentType string) error {
+	f.mu.Lock()
+	if f.objects == nil {
+		f.objects = make(map[string]struct {
+			data        []byte
+			contentType string
+		})
+	}
+	copied := make([]byte, len(data))
+	copy(copied, data)
+	f.objects[objectKey] = struct {
+		data        []byte
+		contentType string
+	}{data: copied, contentType: contentType}
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeObjectStorage) GetObject(_ context.Context, objectKey string) ([]byte, string, error) {
+	f.mu.Lock()
+	item, ok := f.objects[objectKey]
+	f.mu.Unlock()
+	if !ok {
+		return nil, "", service.ErrMediaObjectNotFound
+	}
+	copied := make([]byte, len(item.data))
+	copy(copied, item.data)
+	return copied, item.contentType, nil
+}
+
 func (f *fakeObjectStorage) RemoveObject(_ context.Context, objectKey string) error {
 	f.mu.Lock()
 	f.removed = append(f.removed, objectKey)
+	delete(f.objects, objectKey)
 	f.mu.Unlock()
 	return nil
 }

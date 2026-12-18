@@ -111,6 +111,9 @@ export function createHttpClient(): AxiosInstance {
     if (accessToken && !isPublicAuthPath(config.url)) {
       config.headers.Authorization = `Bearer ${accessToken}`;
     }
+    if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+      config.headers.delete('Content-Type');
+    }
     return config;
   });
 

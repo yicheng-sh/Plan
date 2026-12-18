@@ -347,25 +347,6 @@ defineExpose({ focusSearchInput });
   width: 36px;
 }
 
-.peer-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #2b82e6 0%, #4f46e5 100%);
-  color: #ffffff;
-  font-size: 15px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  box-shadow: 0 3px 10px rgba(43, 130, 230, 0.22);
-
-  &.saved-avatar {
-    background: linear-gradient(135deg, #2b82e6 0%, #3b82f6 55%, #6366f1 100%);
-  }
-}
-
 .peer-meta {
   min-width: 0;
 }
