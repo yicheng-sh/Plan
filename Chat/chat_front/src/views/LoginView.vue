@@ -358,7 +358,7 @@ onMounted(() => {
   -webkit-backdrop-filter: blur(24px) saturate(160%);
   border: 1px solid @glass-border;
   border-radius: 26px;
-  box-shadow: @elevated-shadow;
+  box-shadow: @elevated-shadow, @top-highlight;
   padding: 22px 26px 28px;
 }
 

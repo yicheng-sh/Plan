@@ -269,7 +269,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background-image: radial-gradient(rgba(134, 144, 156, 0.14) 1px, transparent 1px);
+  background-image: radial-gradient(@canvas-dot 1px, transparent 1px);
   background-size: 22px 22px;
 }
 
@@ -281,7 +281,7 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(18px) saturate(160%);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
   border: 1px solid @glass-border;
-  box-shadow: @elevated-shadow;
+  box-shadow: @elevated-shadow, @top-highlight;
   text-align: center;
   color: @text-secondary;
 

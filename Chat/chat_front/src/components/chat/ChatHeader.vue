@@ -9,10 +9,14 @@
       >
         <ChatIcon name="arrow-left" :size="20" />
       </button>
-      <div v-if="isSavedMessages" class="peer-avatar saved-avatar" aria-hidden="true">
-        <ChatIcon name="bookmark" :size="19" :stroke-width="2" />
-      </div>
-      <div v-else class="peer-avatar">{{ peerInitial }}</div>
+      <UserAvatar
+        :src="conversation.peerAvatar"
+        :name="conversation.peerNickname || conversation.peerUsername || peerInitial"
+        :seed="conversation.peerId"
+        :size="40"
+        :online="!isSavedMessages && isPeerOnline"
+        :saved="Boolean(isSavedMessages)"
+      />
       <div class="peer-meta">
         <div class="peer-name-row">
           <span class="peer-name">
@@ -180,6 +184,7 @@
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ChatIcon from '@/components/ChatIcon.vue';
+import UserAvatar from '@/components/UserAvatar.vue';
 import {
   BURN_DURATION_OPTIONS,
   DEFAULT_QUICK_BURN_SECONDS,
@@ -444,6 +449,7 @@ defineExpose({ focusSearchInput });
 .burn-badge {
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
@@ -504,6 +510,7 @@ defineExpose({ focusSearchInput });
 
 .inchat-search-count {
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: @text-muted;
   white-space: nowrap;
 }

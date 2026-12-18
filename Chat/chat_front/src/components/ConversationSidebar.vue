@@ -3,7 +3,12 @@
     <header class="sidebar-header">
       <el-dropdown trigger="click" @command="$emit('account-command', $event)">
         <button type="button" class="self-trigger" :title="t('menu.settings')">
-          <span class="self-avatar">{{ selfInitial }}</span>
+          <UserAvatar
+            :src="currentUser?.avatar_url"
+            :name="currentUser?.nickname || currentUser?.username"
+            :seed="currentUser?.id"
+            :size="38"
+          />
           <span class="self-info">
             <span class="self-name">{{ currentUser?.nickname || currentUser?.username }}</span>
             <span class="self-handle">@{{ currentUser?.username }}</span>
@@ -74,6 +79,7 @@
       <div class="search-capsule">
         <ChatIcon name="search" :size="15" class="search-icon" />
         <input
+          ref="searchInputRef"
           v-model="searchQuery"
           type="text"
           class="search-input"
@@ -90,6 +96,7 @@
         >
           <ChatIcon name="x" :size="14" />
         </button>
+        <kbd v-else class="search-kbd" aria-hidden="true">⌘K</kbd>
       </div>
     </div>
 
@@ -201,9 +208,7 @@
           data-testid="saved-messages-entry"
           @click="handleOpenSavedMessages"
         >
-          <div class="item-avatar saved-bookmark-avatar" aria-hidden="true">
-            <ChatIcon name="bookmark" :size="18" :stroke-width="2" />
-          </div>
+          <UserAvatar :saved="true" :size="44" />
           <div class="item-body">
             <div class="item-top-row">
               <span class="item-name">{{ t('savedMessages.title') }}</span>
@@ -237,21 +242,33 @@
           @click="handleSelectConversation(conv.peerId)"
           @contextmenu.prevent="openContextMenu($event, conv)"
         >
-          <div class="item-avatar" :style="{ background: avatarGradient(conv.peerId) }">
-            {{ initialOf(conv.peerNickname || conv.peerUsername) }}
-          </div>
+          <UserAvatar
+            :src="conv.peerAvatar"
+            :name="conv.peerNickname || conv.peerUsername"
+            :seed="conv.peerId"
+            :size="44"
+            :verified="Boolean(conv.safetyVerifiedDigits)"
+          />
 
           <div class="item-body">
             <div class="item-top-row">
               <span class="item-name">
                 {{ conv.peerNickname || conv.peerUsername }}
               </span>
-              <span class="item-time">{{ formatTimestamp(conv.lastMsgAt) }}</span>
+              <span class="item-top-meta">
+                <ChatIcon
+                  v-if="conv.pinned"
+                  name="pin"
+                  :size="12"
+                  class="pin-mini-icon"
+                  :title="t('sidebar.pinnedTag')"
+                />
+                <span class="item-time">{{ formatTimestamp(conv.lastMsgAt) }}</span>
+              </span>
             </div>
 
             <div class="item-bottom-row">
               <span class="item-preview">
-                <span v-if="conv.pinned" class="tag-inline">{{ t('sidebar.pinnedTag') }}</span>
                 <span v-if="conv.muted" class="tag-inline">{{ t('sidebar.mutedTag') }}</span>
                 <span v-if="isBlocked(conv.peerId)" class="tag-inline tag-blocked">{{ t('sidebar.blockedTag') }}</span>
                 <template v-if="activePeerId !== conv.peerId && conv.draftText && conv.draftText.trim()">
@@ -385,6 +402,7 @@ import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import ChatIcon from '@/components/ChatIcon.vue';
+import UserAvatar from '@/components/UserAvatar.vue';
 import { searchUserByExactUsername } from '@/api/contact';
 import { extractApiErrorMessage } from '@/api/http';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
@@ -405,6 +423,7 @@ const activeTab = ref<'chats' | 'contacts'>('chats');
 
 const USERNAME_LOOKUP_PATTERN = /^[a-zA-Z0-9_]{3,32}$/;
 
+const searchInputRef = ref<HTMLInputElement | null>(null);
 const searchQuery = ref('');
 const searchResults = ref<LocalMessage[]>([]);
 const remoteSearching = ref(false);
@@ -436,9 +455,12 @@ const canOfferRemoteLookup = computed(() => {
   return true;
 });
 
-const selfInitial = computed(() =>
-  initialOf(currentUser.value?.nickname || currentUser.value?.username || '?')
-);
+function focusSearch(): void {
+  searchInputRef.value?.focus();
+  searchInputRef.value?.select();
+}
+
+defineExpose({ focusSearch });
 
 const contextMenu = reactive<{
   visible: boolean;
@@ -451,19 +473,6 @@ const contextMenu = reactive<{
   y: 0,
   conv: null
 });
-
-const AVATAR_GRADIENTS = [
-  'linear-gradient(135deg, #2b82e6 0%, #4f46e5 100%)',
-  'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-  'linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%)',
-  'linear-gradient(135deg, #f59e0b 0%, #ea580c 100%)',
-  'linear-gradient(135deg, #06b6d4 0%, #2563eb 100%)',
-  'linear-gradient(135deg, #ec4899 0%, #e11d48 100%)'
-] as const;
-
-function avatarGradient(peerId: number): string {
-  return AVATAR_GRADIENTS[Math.abs(peerId) % AVATAR_GRADIENTS.length];
-}
 
 function initialOf(text: string): string {
   return (text.trim() || '?').slice(0, 1).toUpperCase();
@@ -834,16 +843,31 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 10px;
+  padding: 7px 11px;
   border-radius: 999px;
-  background-color: @composer-bg;
-  border: 1px solid transparent;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  background-color: @bg-subtle;
+  border: 1px solid @border-subtle;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
 
   &:focus-within {
     border-color: @accent-color;
     background-color: @bg-surface;
+    box-shadow: 0 0 0 3px @accent-soft;
   }
+}
+
+.search-kbd {
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: @text-muted;
+  background-color: @bg-surface;
+  border: 1px solid @border-color;
+  border-radius: 6px;
+  padding: 1px 5px;
+  line-height: 1.4;
+  flex-shrink: 0;
+  user-select: none;
 }
 
 .search-icon {
@@ -1071,6 +1095,7 @@ onBeforeUnmount(() => {
 
   &.active {
     background-color: @bg-active;
+    box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.12);
   }
 }
 
@@ -1121,8 +1146,21 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.item-top-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.pin-mini-icon {
+  color: @text-muted;
+  opacity: 0.78;
+}
+
 .item-time {
   font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
   color: @text-muted;
   flex-shrink: 0;
 }
@@ -1172,6 +1210,7 @@ onBeforeUnmount(() => {
   color: #ffffff;
   font-size: 11px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   display: inline-flex;
   align-items: center;
   justify-content: center;

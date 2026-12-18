@@ -67,6 +67,10 @@
             :class="[
               msg.direction === 'out' ? 'is-out' : 'is-in',
               {
+                'is-group-first': groupMetaList[index]?.isFirstInGroup,
+                'is-group-last': groupMetaList[index]?.isLastInGroup,
+                'is-grouped-prev': groupMetaList[index]?.isGroupedWithPrev,
+                'is-grouped-next': groupMetaList[index]?.isGroupedWithNext,
                 'is-highlighted': highlightedMsgId === msg.id,
                 'is-selectable': selectionMode && isSelectableMessage(msg),
                 'is-selected': selectionMode && selectedIds.has(msg.id),
@@ -341,12 +345,13 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ChatIcon from '@/components/ChatIcon.vue';
 import MediaMessageBubble from '@/components/MediaMessageBubble.vue';
 import FormattedMessageText from '@/components/chat/FormattedMessageText.vue';
 import { formatBurnRemaining } from '@/composables/useBurnTimer';
+import { computeMessageGrouping } from '@/utils/messageGrouping';
 import {
   animatingMessages,
   burningOutIds,
@@ -399,6 +404,10 @@ const ctxMenuRef = ref<HTMLElement | null>(null);
 const messageEls = new Map<string, HTMLElement>();
 const showScrollFab = ref(false);
 const unreadWhileScrolledUp = ref(0);
+
+const groupMetaList = computed(() =>
+  computeMessageGrouping(props.messages, { firstUnreadMsgId: props.firstUnreadMsgId })
+);
 
 interface CryptoWaveFrame {
   plainHead: string;
@@ -889,11 +898,11 @@ defineExpose({
 .message-list {
   flex: 1;
   overflow-y: auto;
-  padding: 20px 24px 16px;
+  padding: 20px 24px 18px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  background-image: radial-gradient(rgba(134, 144, 156, 0.14) 1px, transparent 1px);
+  gap: 2px;
+  background-image: radial-gradient(@canvas-dot 1px, transparent 1px);
   background-size: 22px 22px;
 }
 
@@ -1106,10 +1115,15 @@ defineExpose({
   flex-direction: row;
   align-items: flex-start;
   width: 100%;
+  margin-top: 8px;
   transition: background-color 0.2s ease, opacity 260ms cubic-bezier(0.4, 0, 1, 1),
     transform 260ms cubic-bezier(0.4, 0, 1, 1), filter 260ms cubic-bezier(0.4, 0, 1, 1);
   border-radius: @radius-md;
-  padding: 3px 6px;
+  padding: 1px 6px;
+
+  &.is-grouped-prev {
+    margin-top: 0;
+  }
 
   &.is-highlighted {
     background-color: rgba(250, 204, 21, 0.26);
@@ -1329,25 +1343,63 @@ defineExpose({
 }
 
 .msg-bubble {
-  padding: 8px 12px 7px;
-  border-radius: 16px;
-  border-bottom-left-radius: 4px;
+  padding: 8px 13px 7px;
+  border-radius: 18px 18px 18px 4px;
   background-color: @bubble-in-bg;
-  box-shadow: @bubble-shadow;
+  border: 1px solid @bubble-in-border;
+  box-shadow: @bubble-shadow, @top-highlight;
   color: @text-primary;
   word-break: break-word;
   min-width: 72px;
+  transition: border-radius 0.16s ease, box-shadow 0.16s ease;
+}
+
+/* 连发气泡圆角收敛（对方消息：左侧内角 18px -> 6px，仅末条保留 4px 尾角） */
+.is-in.is-group-first.is-grouped-next .msg-bubble {
+  border-radius: 18px 18px 18px 6px;
+}
+
+.is-in.is-grouped-prev.is-grouped-next .msg-bubble {
+  border-radius: 6px 18px 18px 6px;
+}
+
+.is-in.is-grouped-prev.is-group-last .msg-bubble {
+  border-radius: 6px 18px 18px 4px;
 }
 
 .is-out .msg-bubble {
   background: @bubble-out-bg;
   border: 1px solid @bubble-out-border;
-  border-bottom-left-radius: 16px;
-  border-bottom-right-radius: 4px;
+  border-radius: 18px 18px 4px 18px;
+  box-shadow: @bubble-shadow, @top-highlight;
 
   :deep(.safe-link-btn) {
     color: @link-out-color;
   }
+}
+
+/* 连发气泡圆角收敛（己方消息：右侧内角 18px -> 6px，仅末条保留 4px 尾角） */
+.is-out.is-group-first.is-grouped-next .msg-bubble {
+  border-radius: 18px 18px 6px 18px;
+}
+
+.is-out.is-grouped-prev.is-grouped-next .msg-bubble {
+  border-radius: 18px 6px 6px 18px;
+}
+
+.is-out.is-grouped-prev.is-group-last .msg-bubble {
+  border-radius: 18px 6px 4px 18px;
+}
+
+/* 组内非末条气泡元信息柔和弱化，悬停立即清晰展示，还原 Telegram / iMessage 呼吸密度 */
+.msg-row.is-grouped-next .msg-meta {
+  opacity: 0.62;
+  margin-top: 2px;
+  transition: opacity 0.15s ease;
+}
+
+.msg-row.is-grouped-next .bubble-wrap:hover .msg-meta {
+  opacity: 1;
 }
 
 .reply-quote {
@@ -1401,6 +1453,7 @@ defineExpose({
   justify-content: flex-end;
   gap: 5px;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   color: @text-muted;
 }
@@ -1443,6 +1496,7 @@ defineExpose({
   align-items: center;
   gap: 2px;
   font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
   color: @burn-color;
   background-color: @burn-bg;
   padding: 2px 6px;
@@ -1519,6 +1573,7 @@ defineExpose({
 .reaction-count {
   font-size: 11px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: @text-secondary;
 }
 

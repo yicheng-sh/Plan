@@ -597,10 +597,10 @@ defineExpose({ focusTextarea, autoResize });
 .composer {
   display: flex;
   align-items: flex-end;
+  justify-content: center;
   gap: 10px;
-  padding: 10px 18px calc(14px + env(safe-area-inset-bottom));
-  background-color: @bg-surface;
-  border-top: 1px solid @border-color;
+  padding: 8px 20px calc(16px + env(safe-area-inset-bottom));
+  background: transparent;
   flex-shrink: 0;
 }
 
@@ -610,15 +610,19 @@ defineExpose({ focusTextarea, autoResize });
 
 .batch-capsule {
   flex: 1;
-  min-height: 44px;
+  max-width: 820px;
+  min-height: 46px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 5px 10px 5px 16px;
-  border-radius: 24px;
-  background-color: @composer-bg;
+  border-radius: 26px;
+  background: @composer-bg;
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
   border: 1px solid @glass-border;
+  box-shadow: @bubble-shadow, @top-highlight;
 }
 
 .batch-info {
@@ -739,19 +743,24 @@ defineExpose({ focusTextarea, autoResize });
 
 .composer-capsule {
   flex: 1;
+  max-width: 768px;
   min-width: 0;
   display: flex;
   align-items: flex-end;
   gap: 4px;
-  padding: 5px 8px;
-  border-radius: 24px;
-  background-color: @composer-bg;
-  border: 1px solid transparent;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  padding: 5px 9px;
+  border-radius: 26px;
+  background: @composer-bg;
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid @glass-border;
+  box-shadow: @bubble-shadow, @top-highlight;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.18s ease;
 
   &:focus-within {
     border-color: @accent-color;
     background-color: @bg-surface;
+    box-shadow: 0 0 0 3px @accent-soft, @bubble-shadow;
   }
 }
 
@@ -785,6 +794,7 @@ defineExpose({ focusTextarea, autoResize });
 .capsule-burn-badge {
   font-size: 11px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
@@ -857,6 +867,7 @@ defineExpose({ focusTextarea, autoResize });
   right: 6px;
   bottom: 2px;
   font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
   color: @text-muted;
 }
 
