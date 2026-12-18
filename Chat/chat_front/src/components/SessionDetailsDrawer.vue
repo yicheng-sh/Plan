@@ -474,16 +474,22 @@ watch(
 }
 
 .peer-avatar {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background-color: @accent-color;
+  background: linear-gradient(135deg, #2b82e6 0%, #4f46e5 100%);
   color: #ffffff;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(43, 130, 230, 0.24);
+
+  &.saved-avatar {
+    background: linear-gradient(135deg, #2b82e6 0%, #3b82f6 55%, #6366f1 100%);
+  }
 }
 
 .peer-name {
@@ -591,10 +597,11 @@ watch(
 .qr-wrap {
   display: flex;
   justify-content: center;
-  padding: 12px;
+  padding: 14px;
   background-color: #ffffff;
-  border: 1px solid @border-color;
-  border-radius: @radius-sm;
+  border: 1px solid @glass-border;
+  border-radius: @radius-lg;
+  box-shadow: @bubble-shadow;
 }
 
 .qr-img {
@@ -607,10 +614,10 @@ watch(
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
-  padding: 12px;
+  padding: 14px;
   background-color: @bg-subtle;
   border: 1px solid @border-color;
-  border-radius: @radius-sm;
+  border-radius: @radius-lg;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 14px;
   font-weight: 600;
@@ -683,24 +690,29 @@ watch(
 
 .media-subtabs {
   display: flex;
-  gap: 6px;
+  gap: 4px;
+  padding: 3px;
+  background-color: @bg-subtle;
+  border-radius: 12px;
+  border: 1px solid @border-subtle;
 }
 
 .subtab-btn {
   flex: 1;
-  border: 1px solid @border-color;
-  background-color: @bg-surface;
+  border: none;
+  background-color: transparent;
   color: @text-secondary;
   font-size: 12.5px;
+  font-weight: 600;
   padding: 6px 8px;
-  border-radius: @radius-sm;
+  border-radius: 9px;
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 
   &.active {
-    border-color: @accent-color;
-    color: @accent-color;
-    background-color: @bg-active;
-    font-weight: 600;
+    color: @text-primary;
+    background-color: @bg-surface;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
   }
 }
 

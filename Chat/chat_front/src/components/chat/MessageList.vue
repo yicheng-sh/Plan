@@ -1341,6 +1341,10 @@ defineExpose({
   border: 1px solid @bubble-out-border;
   border-bottom-left-radius: 16px;
   border-bottom-right-radius: 4px;
+
+  :deep(.safe-link-btn) {
+    color: @link-out-color;
+  }
 }
 
 .reply-quote {

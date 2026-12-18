@@ -53,7 +53,7 @@ const privacyDialogVisible = ref(false);
 const settingsDialogVisible = ref(false);
 const accountDialogsRef = ref<InstanceType<typeof AccountDialogs>>();
 
-const { lockNow, resetOnLogout } = usePrivacyGuard(true);
+const { lockNow } = usePrivacyGuard(true);
 
 useBurnTimer(
   () => (store.getters.currentUser as UserProfile | null)?.id,
@@ -81,7 +81,6 @@ function handleAccountCommand(command: string): void {
   } else if (command === 'lock_now') {
     lockNow();
   } else if (command === 'logout') {
-    resetOnLogout();
     accountDialogsRef.value?.openLogout();
   }
 }

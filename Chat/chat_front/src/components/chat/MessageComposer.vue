@@ -814,12 +814,14 @@ defineExpose({ focusTextarea, autoResize });
   border: none;
   background: transparent;
   font-size: 20px;
-  padding: 4px;
-  border-radius: 6px;
+  padding: 5px;
+  border-radius: 10px;
   cursor: pointer;
+  transition: background-color 0.14s ease, transform 0.16s @ease-spring;
 
   &:hover {
-    background-color: @bg-subtle;
+    background-color: @bg-hover;
+    transform: scale(1.2);
   }
 }
 
@@ -863,25 +865,28 @@ defineExpose({ focusTextarea, autoResize });
   height: 42px;
   border: none;
   border-radius: 50%;
-  background-color: @accent-color;
+  background: linear-gradient(135deg, #2b82e6 0%, #1d6fd1 100%);
   color: #ffffff;
+  box-shadow: 0 4px 12px rgba(43, 130, 230, 0.28);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+  transition: transform 0.14s @ease-spring, box-shadow 0.16s ease, opacity 0.15s ease;
 
   &:hover:not(:disabled) {
-    background-color: @accent-hover;
+    box-shadow: 0 6px 16px rgba(43, 130, 230, 0.38);
+    transform: scale(1.04);
   }
 
   &:active:not(:disabled) {
-    transform: scale(0.95);
+    transform: scale(0.94);
   }
 
   &:disabled {
     opacity: 0.4;
+    box-shadow: none;
     cursor: not-allowed;
   }
 }
@@ -889,6 +894,16 @@ defineExpose({ focusTextarea, autoResize });
 @media (max-width: 767px) {
   .composer {
     padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .attachment-bar {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+  }
+
+  .attachment-actions {
+    width: 100%;
+    justify-content: flex-end;
   }
 }
 </style>

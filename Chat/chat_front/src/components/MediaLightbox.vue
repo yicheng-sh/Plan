@@ -1,46 +1,73 @@
 <template>
-  <div
-    v-if="visible && imageUrl"
-    class="lightbox-backdrop"
-    role="dialog"
-    aria-modal="true"
-    @click.self="handleClose"
-    @contextmenu.prevent
-  >
-    <header class="lightbox-toolbar">
-      <div class="toolbar-left">
-        <span v-if="viewOnce" class="view-once-badge">{{ t('media.viewOnceBanner') }}</span>
-        <span v-else class="file-title">{{ fileName }}</span>
-      </div>
+  <Transition name="lb-fade">
+    <div
+      v-if="visible && imageUrl"
+      class="lightbox-backdrop"
+      role="dialog"
+      aria-modal="true"
+      @click.self="handleClose"
+      @contextmenu.prevent
+      @wheel.prevent="handleWheelZoom"
+    >
+      <header class="lightbox-toolbar">
+        <div class="toolbar-left">
+          <span v-if="viewOnce" class="view-once-badge">
+            <ChatIcon name="flame" :size="14" />
+            <span>{{ t('media.viewOnceBanner') }}</span>
+          </span>
+          <span v-else class="file-title">
+            <ChatIcon name="shield-verified" :size="15" class="lb-shield" />
+            <span>{{ fileName }}</span>
+          </span>
+        </div>
 
-      <div class="toolbar-right">
-        <button type="button" class="tool-btn" @click="zoomOut">－</button>
-        <span class="zoom-label">{{ Math.round(scale * 100) }}%</span>
-        <button type="button" class="tool-btn" @click="zoomIn">＋</button>
-        <button type="button" class="tool-btn" @click="scale = 1">{{ t('media.resetZoom') }}</button>
-        <button v-if="!viewOnce" type="button" class="tool-btn primary" @click="handleSave">
-          {{ t('media.saveLocal') }}
-        </button>
-        <button type="button" class="tool-btn close" @click="handleClose">{{ t('common.close') }} ✕</button>
-      </div>
-    </header>
+        <div class="toolbar-right">
+          <div class="zoom-group">
+            <button type="button" class="lb-icon-btn" aria-label="Zoom out" @click="zoomOut">−</button>
+            <button type="button" class="zoom-label-btn" :title="t('media.resetZoom')" @click="scale = 1">
+              {{ Math.round(scale * 100) }}%
+            </button>
+            <button type="button" class="lb-icon-btn" aria-label="Zoom in" @click="zoomIn">+</button>
+          </div>
+          <button
+            v-if="!viewOnce"
+            type="button"
+            class="lb-pill-btn primary"
+            @click="handleSave"
+          >
+            <ChatIcon name="download" :size="14" />
+            <span>{{ t('media.saveLocal') }}</span>
+          </button>
+          <button
+            type="button"
+            class="lb-close-btn"
+            :aria-label="t('common.close')"
+            :title="t('common.close')"
+            @click="handleClose"
+          >
+            <ChatIcon name="x" :size="18" />
+          </button>
+        </div>
+      </header>
 
-    <div class="lightbox-stage" @click.self="handleClose">
-      <img
-        :src="imageUrl"
-        :alt="fileName"
-        class="lightbox-img"
-        :style="{ transform: `scale(${scale})` }"
-        draggable="false"
-        @contextmenu.prevent
-      >
+      <div class="lightbox-stage" @click.self="handleClose">
+        <img
+          :src="imageUrl"
+          :alt="fileName"
+          class="lightbox-img"
+          :style="{ transform: `scale(${scale})` }"
+          draggable="false"
+          @contextmenu.prevent
+        >
+      </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import ChatIcon from '@/components/ChatIcon.vue';
 
 const props = defineProps<{
   visible: boolean;
@@ -62,6 +89,14 @@ function zoomIn(): void {
 
 function zoomOut(): void {
   scale.value = Math.max(0.5, Number((scale.value - 0.25).toFixed(2)));
+}
+
+function handleWheelZoom(event: WheelEvent): void {
+  if (event.deltaY < 0) {
+    zoomIn();
+  } else if (event.deltaY > 0) {
+    zoomOut();
+  }
 }
 
 function handleSave(): void {
@@ -103,23 +138,38 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="less">
+@import '@/styles/variables.less';
+
+.lb-fade-enter-active,
+.lb-fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.lb-fade-enter-from,
+.lb-fade-leave-to {
+  opacity: 0;
+}
+
 .lightbox-backdrop {
   position: fixed;
   inset: 0;
   z-index: 3200;
-  background-color: rgba(15, 23, 42, 0.92);
+  background-color: rgba(8, 13, 24, 0.88);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
   display: flex;
   flex-direction: column;
   user-select: none;
 }
 
 .lightbox-toolbar {
-  height: 54px;
-  padding: 0 18px;
+  height: 64px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background-color: rgba(15, 23, 42, 0.85);
+  gap: 12px;
+  background: linear-gradient(180deg, rgba(8, 13, 24, 0.72) 0%, transparent 100%);
   color: #f8fafc;
   flex-shrink: 0;
 }
@@ -132,54 +182,132 @@ onBeforeUnmount(() => {
 }
 
 .view-once-badge {
-  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(253, 230, 138, 0.3);
+  font-size: 12.5px;
   font-weight: 600;
   color: #fde68a;
 }
 
 .file-title {
-  font-size: 13px;
-  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f1f5f9;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 300px;
+  max-width: 320px;
+}
+
+.lb-shield {
+  color: @verified-color;
+  flex-shrink: 0;
 }
 
 .toolbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
-.zoom-label {
-  font-size: 12px;
-  color: #cbd5e1;
-  min-width: 44px;
-  text-align: center;
+.zoom-group {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 2px;
 }
 
-.tool-btn {
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background-color: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
+.lb-icon-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #f8fafc;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.16);
+  }
+}
+
+.zoom-label-btn {
+  border: none;
+  background: transparent;
+  color: #e2e8f0;
   font-size: 12px;
-  padding: 5px 10px;
-  border-radius: 6px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  min-width: 46px;
+  padding: 0 4px;
   cursor: pointer;
 
   &:hover {
-    background-color: rgba(255, 255, 255, 0.18);
+    color: #ffffff;
   }
+}
+
+.lb-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ffffff;
+  cursor: pointer;
+  transition: transform 0.14s @ease-spring, filter 0.14s ease;
 
   &.primary {
-    background-color: #2563eb;
-    border-color: #2563eb;
+    background: linear-gradient(135deg, #2b82e6 0%, #1d6fd1 100%);
+    box-shadow: 0 4px 14px rgba(43, 130, 230, 0.35);
   }
 
-  &.close {
-    background-color: #dc2626;
-    border-color: #dc2626;
+  &:hover {
+    filter: brightness(1.08);
+  }
+
+  &:active {
+    transform: scale(0.96);
+  }
+}
+
+.lb-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease, transform 0.14s @ease-spring;
+
+  &:hover {
+    background: rgba(239, 68, 68, 0.85);
+    border-color: transparent;
+    transform: scale(1.06);
   }
 }
 
@@ -189,14 +317,15 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 20px 28px 32px;
 }
 
 .lightbox-img {
   max-width: 90vw;
   max-height: 82vh;
   object-fit: contain;
-  transition: transform 0.15s ease;
-  border-radius: 6px;
+  transition: transform 0.18s @ease-spring;
+  border-radius: 14px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
 }
 </style>

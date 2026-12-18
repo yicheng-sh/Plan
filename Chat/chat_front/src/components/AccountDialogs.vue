@@ -141,12 +141,14 @@ import { ElMessage } from 'element-plus';
 import ChatIcon from '@/components/ChatIcon.vue';
 import { changePassword } from '@/api/auth';
 import { extractApiErrorMessage } from '@/api/http';
+import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import type { UserProfile } from '@/types/auth';
 import { logger } from '@/utils/logger';
 
 const { t } = useI18n();
 const store = useStore();
 const router = useRouter();
+const { resetOnLogout } = usePrivacyGuard(false);
 
 const user = computed(() => store.getters.currentUser as UserProfile | null);
 
@@ -279,6 +281,7 @@ async function handleChangePassword(): Promise<void> {
 async function handleLogout(): Promise<void> {
   loggingOut.value = true;
   try {
+    resetOnLogout();
     await store.dispatch('logout', { clearLocalRecords: clearLocalRecords.value });
     logoutVisible.value = false;
     ElMessage.success(t('account.logoutSuccess'));

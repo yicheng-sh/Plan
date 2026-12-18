@@ -237,7 +237,9 @@
           @click="handleSelectConversation(conv.peerId)"
           @contextmenu.prevent="openContextMenu($event, conv)"
         >
-          <div class="item-avatar">{{ initialOf(conv.peerNickname || conv.peerUsername) }}</div>
+          <div class="item-avatar" :style="{ background: avatarGradient(conv.peerId) }">
+            {{ initialOf(conv.peerNickname || conv.peerUsername) }}
+          </div>
 
           <div class="item-body">
             <div class="item-top-row">
@@ -349,7 +351,7 @@
       </div>
     </template>
 
-    <!-- 右键菜单 -->
+    <!-- 侧边栏毛玻璃右键菜单 -->
     <div
       v-if="contextMenu.visible && contextMenu.conv"
       class="context-menu"
@@ -357,16 +359,21 @@
       @click.stop
     >
       <button type="button" class="ctx-item" @click="runContextAction('pin')">
-        {{ contextMenu.conv.pinned ? t('sidebar.unpin') : t('sidebar.pin') }}
+        <ChatIcon name="pin" :size="15" />
+        <span>{{ contextMenu.conv.pinned ? t('sidebar.unpin') : t('sidebar.pin') }}</span>
       </button>
       <button type="button" class="ctx-item" @click="runContextAction('mute')">
-        {{ contextMenu.conv.muted ? t('sidebar.unmute') : t('sidebar.mute') }}
+        <ChatIcon :name="contextMenu.conv.muted ? 'bell' : 'bell-off'" :size="15" />
+        <span>{{ contextMenu.conv.muted ? t('sidebar.unmute') : t('sidebar.mute') }}</span>
       </button>
       <button type="button" class="ctx-item" @click="runContextAction('block')">
-        {{ isBlocked(contextMenu.conv.peerId) ? t('sidebar.unblock') : t('sidebar.block') }}
+        <ChatIcon name="ban" :size="15" />
+        <span>{{ isBlocked(contextMenu.conv.peerId) ? t('sidebar.unblock') : t('sidebar.block') }}</span>
       </button>
+      <div class="ctx-divider" />
       <button type="button" class="ctx-item danger" @click="runContextAction('delete')">
-        {{ t('sidebar.deleteLocal') }}
+        <ChatIcon name="trash" :size="15" />
+        <span>{{ t('sidebar.deleteLocal') }}</span>
       </button>
     </div>
   </aside>
@@ -444,6 +451,19 @@ const contextMenu = reactive<{
   y: 0,
   conv: null
 });
+
+const AVATAR_GRADIENTS = [
+  'linear-gradient(135deg, #2b82e6 0%, #4f46e5 100%)',
+  'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+  'linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%)',
+  'linear-gradient(135deg, #f59e0b 0%, #ea580c 100%)',
+  'linear-gradient(135deg, #06b6d4 0%, #2563eb 100%)',
+  'linear-gradient(135deg, #ec4899 0%, #e11d48 100%)'
+] as const;
+
+function avatarGradient(peerId: number): string {
+  return AVATAR_GRADIENTS[Math.abs(peerId) % AVATAR_GRADIENTS.length];
+}
 
 function initialOf(text: string): string {
   return (text.trim() || '?').slice(0, 1).toUpperCase();
@@ -591,8 +611,8 @@ function formatTimestamp(ms: number): string {
 
 function openContextMenu(event: MouseEvent, conv: LocalConversation): void {
   contextMenu.visible = true;
-  contextMenu.x = Math.min(event.clientX, window.innerWidth - 160);
-  contextMenu.y = Math.min(event.clientY, window.innerHeight - 160);
+  contextMenu.x = Math.max(12, Math.min(event.clientX, window.innerWidth - 208));
+  contextMenu.y = Math.max(12, Math.min(event.clientY, window.innerHeight - 208));
   contextMenu.conv = conv;
 }
 
@@ -978,29 +998,34 @@ onBeforeUnmount(() => {
 
 .sidebar-tabs {
   display: flex;
-  padding: 6px 10px 6px;
-  gap: 6px;
+  margin: 8px 10px 6px;
+  padding: 3px;
+  gap: 4px;
+  border-radius: 12px;
+  background-color: @bg-subtle;
+  border: 1px solid @border-subtle;
 }
 
 .tab-btn {
   flex: 1;
   border: none;
   background: transparent;
-  padding: 7px 10px;
-  border-radius: 999px;
+  padding: 6px 10px;
+  border-radius: 9px;
   font-size: 13px;
+  font-weight: 600;
   color: @text-secondary;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 
   &:hover {
-    background-color: @bg-hover;
+    color: @text-primary;
   }
 
   &.active {
-    background-color: @bg-subtle;
+    background-color: @bg-surface;
     color: @text-primary;
-    font-weight: 600;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
   }
 }
 
@@ -1181,32 +1206,54 @@ onBeforeUnmount(() => {
 .context-menu {
   position: fixed;
   z-index: 2000;
-  min-width: 148px;
-  background-color: @bg-surface;
-  border: 1px solid @border-color;
-  border-radius: @radius-md;
-  padding: 5px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+  min-width: 184px;
+  background: @glass-bg;
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid @glass-border;
+  border-radius: 16px;
+  padding: 6px;
+  box-shadow: @elevated-shadow;
   display: flex;
   flex-direction: column;
+  gap: 2px;
+}
+
+.ctx-divider {
+  height: 1px;
+  background-color: @glass-border;
+  margin: 4px 8px;
 }
 
 .ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   border: none;
   background: transparent;
   text-align: left;
-  padding: 8px 12px;
-  font-size: 13px;
+  padding: 8px 11px;
+  font-size: 13.5px;
+  font-weight: 500;
   color: @text-primary;
-  border-radius: @radius-sm;
+  border-radius: 10px;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s @ease-spring;
 
   &:hover {
     background-color: @bg-hover;
   }
 
+  &:active {
+    transform: scale(0.985);
+  }
+
   &.danger {
     color: @danger-color;
+
+    &:hover {
+      background-color: @danger-soft;
+    }
   }
 }
 

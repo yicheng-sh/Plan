@@ -48,14 +48,10 @@
         </div>
       </Transition>
 
-      <el-alert
-        v-if="blocked && !isSavedMessages"
-        :title="t('chat.blockedBanner')"
-        type="error"
-        :closable="false"
-        show-icon
-        class="blocked-banner"
-      />
+      <div v-if="blocked && !isSavedMessages" class="blocked-banner">
+        <ChatIcon name="ban" :size="15" />
+        <span>{{ t('chat.blockedBanner') }}</span>
+      </div>
 
       <MessageList
         ref="listRef"
@@ -273,30 +269,40 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 24px;
+  background-image: radial-gradient(rgba(134, 144, 156, 0.14) 1px, transparent 1px);
+  background-size: 22px 22px;
 }
 
 .empty-card {
   max-width: 360px;
+  padding: 28px 26px;
+  border-radius: 24px;
+  background: @glass-bg;
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid @glass-border;
+  box-shadow: @elevated-shadow;
   text-align: center;
   color: @text-secondary;
 
   .empty-icon {
-    width: 56px;
-    height: 56px;
-    margin: 0 auto 14px;
-    border-radius: 50%;
-    background-color: @bg-surface;
-    color: @accent-color;
+    width: 60px;
+    height: 60px;
+    margin: 0 auto 16px;
+    border-radius: 20px;
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    color: #ffffff;
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: @bubble-shadow;
+    box-shadow: 0 10px 26px @verified-glow;
   }
 
   h2 {
     margin: 0 0 8px;
-    font-size: 19px;
-    font-weight: 600;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
     color: @text-primary;
   }
 
@@ -332,7 +338,16 @@ onBeforeUnmount(() => {
 }
 
 .blocked-banner {
-  border-radius: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background-color: @danger-soft;
+  color: @danger-color;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-bottom: 1px solid rgba(239, 68, 68, 0.18);
 }
 
 .drop-overlay {

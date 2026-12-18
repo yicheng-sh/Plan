@@ -2,14 +2,33 @@
   <el-dialog
     :model-value="modelValue"
     :title="t('chat.forwardTitle')"
-    width="390px"
+    width="400px"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <div v-if="forwardableContacts.length === 0" class="empty-tip">
-      {{ t('chat.forwardEmpty') }}
-    </div>
+    <div class="contact-list">
+      <button
+        v-if="savedContactTarget"
+        type="button"
+        class="contact-row saved-row"
+        data-testid="forward-saved-messages-row"
+        @click="$emit('select', savedContactTarget)"
+      >
+        <span class="avatar saved-avatar">
+          <ChatIcon name="bookmark" :size="16" />
+        </span>
+        <span class="meta">
+          <span class="name">{{ t('savedMessages.title') }}</span>
+          <span class="handle">{{ t('savedMessages.subtitle') }}</span>
+        </span>
+        <span class="row-arrow">
+          <ChatIcon name="forward" :size="15" />
+        </span>
+      </button>
 
-    <div v-else class="contact-list">
+      <div v-if="forwardableContacts.length === 0 && !savedContactTarget" class="empty-tip">
+        {{ t('chat.forwardEmpty') }}
+      </div>
+
       <button
         v-for="contact in forwardableContacts"
         :key="contact.peer_id"
@@ -35,6 +54,7 @@ import { computed } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import ChatIcon from '@/components/ChatIcon.vue';
+import type { UserProfile } from '@/types/auth';
 import { CONTACT_STATUS_NORMAL, type ContactItem } from '@/types/contact';
 
 defineProps<{
@@ -48,6 +68,22 @@ defineEmits<{
 
 const { t } = useI18n();
 const store = useStore();
+
+const currentUser = computed(() => store.getters.currentUser as UserProfile | null);
+
+const savedContactTarget = computed<ContactItem | null>(() => {
+  const me = currentUser.value;
+  if (!me) return null;
+  return {
+    peer_id: me.id,
+    username: me.username,
+    nickname: t('savedMessages.title'),
+    avatar_url: me.avatar_url || '',
+    bio: '',
+    status: CONTACT_STATUS_NORMAL,
+    created_at: new Date().toISOString()
+  };
+});
 
 const forwardableContacts = computed(() => {
   const list = store.state.contacts as ContactItem[];
@@ -69,7 +105,7 @@ const forwardableContacts = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 340px;
+  max-height: 360px;
   overflow-y: auto;
 }
 
@@ -98,6 +134,12 @@ const forwardableContacts = computed(() => {
   &:active {
     transform: scale(0.985);
   }
+
+  &.saved-row {
+    background-color: @accent-soft;
+    border-color: rgba(43, 130, 230, 0.16);
+    margin-bottom: 4px;
+  }
 }
 
 .avatar {
@@ -112,6 +154,11 @@ const forwardableContacts = computed(() => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+
+  &.saved-avatar {
+    background: linear-gradient(135deg, #2b82e6 0%, #3b82f6 55%, #6366f1 100%);
+    box-shadow: 0 3px 10px rgba(43, 130, 230, 0.25);
+  }
 }
 
 .meta {
