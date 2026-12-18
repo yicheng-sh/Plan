@@ -155,8 +155,13 @@
         @focus="actions.handleComposerFocus"
       />
 
-      <ForwardDialog v-model="actions.forwardDialogVisible.value" @select="actions.handleForwardToContact" />
+      <ForwardDialog
+        v-if="actions.forwardDialogVisible.value"
+        v-model="actions.forwardDialogVisible.value"
+        @select="actions.handleForwardToContact"
+      />
       <SessionDetailsDrawer
+        v-if="actions.safetyDrawerVisible.value"
         v-model="actions.safetyDrawerVisible.value"
         :conversation="conversation"
         :is-saved-messages="isSavedMessages"
@@ -164,6 +169,7 @@
         @open-lightbox="actions.handleOpenLightbox"
       />
       <MediaLightbox
+        v-if="actions.lightbox.visible"
         :visible="actions.lightbox.visible"
         :image-url="actions.lightbox.url"
         :file-name="actions.lightbox.fileName"
@@ -171,6 +177,7 @@
         @close="actions.handleCloseLightbox"
       />
       <CryptoProofDialog
+        v-if="actions.cryptoProofVisible.value"
         v-model="actions.cryptoProofVisible.value"
         :message="actions.cryptoProofTarget.value"
       />
@@ -179,22 +186,24 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, toRef } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, toRef } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import ChatIcon from '@/components/ChatIcon.vue';
 import ChatHeader from '@/components/chat/ChatHeader.vue';
 import MessageList from '@/components/chat/MessageList.vue';
 import MessageComposer from '@/components/chat/MessageComposer.vue';
-import ForwardDialog from '@/components/ForwardDialog.vue';
-import SessionDetailsDrawer from '@/components/SessionDetailsDrawer.vue';
-import MediaLightbox from '@/components/MediaLightbox.vue';
-import CryptoProofDialog from '@/components/chat/CryptoProofDialog.vue';
 import { useBurnNowTick } from '@/composables/useBurnTimer';
 import { useChatWindowActions } from '@/composables/useChatWindowActions';
+import { useMobileViewport } from '@/composables/useMobileViewport';
 import type { UserProfile } from '@/types/auth';
 import type { LocalConversation } from '@/types/contact';
 import type { LocalMessage, PeerPresence, WSConnectionState } from '@/types/message';
+
+const ForwardDialog = defineAsyncComponent(() => import('@/components/ForwardDialog.vue'));
+const SessionDetailsDrawer = defineAsyncComponent(() => import('@/components/SessionDetailsDrawer.vue'));
+const MediaLightbox = defineAsyncComponent(() => import('@/components/MediaLightbox.vue'));
+const CryptoProofDialog = defineAsyncComponent(() => import('@/components/chat/CryptoProofDialog.vue'));
 
 const props = defineProps<{ conversation: LocalConversation | null }>();
 defineEmits<{ (e: 'back'): void }>();
@@ -279,6 +288,14 @@ onMounted(() => window.addEventListener('keydown', actions.handleGlobalShortcut)
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', actions.handleGlobalShortcut);
   actions.cleanup();
+});
+
+useMobileViewport({
+  onKeyboardOpen: () => {
+    if (props.conversation && listRef.value?.isNearBottom()) {
+      listRef.value.scrollToBottom(true);
+    }
+  }
 });
 </script>
 

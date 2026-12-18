@@ -21,47 +21,85 @@
       @back="handleMobileBack"
     />
 
-    <AddContactDialog v-model="addDialogVisible" />
-    <KeyBackupDialog v-model="backupDialogVisible" />
-    <PrivacySettingsDialog v-model="privacyDialogVisible" />
+    <AddContactDialog v-if="addDialogMounted || addDialogVisible" v-model="addDialogVisible" />
+    <KeyBackupDialog v-if="backupDialogMounted || backupDialogVisible" v-model="backupDialogVisible" />
+    <PrivacySettingsDialog v-if="privacyDialogMounted || privacyDialogVisible" v-model="privacyDialogVisible" />
     <SettingsDialog
+      v-if="settingsDialogMounted || settingsDialogVisible"
       v-model="settingsDialogVisible"
       @open-backup="handleOpenBackupFromSettings"
     />
-    <AccountDialogs ref="accountDialogsRef" />
+    <AccountDialogs v-if="accountDialogsMounted" ref="accountDialogsRef" />
     <PrivacyOverlay />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import ConversationSidebar from '@/components/ConversationSidebar.vue';
 import ChatWindow from '@/components/ChatWindow.vue';
-import AddContactDialog from '@/components/AddContactDialog.vue';
-import KeyBackupDialog from '@/components/KeyBackupDialog.vue';
-import PrivacySettingsDialog from '@/components/PrivacySettingsDialog.vue';
-import SettingsDialog from '@/components/SettingsDialog.vue';
 import PrivacyOverlay from '@/components/PrivacyOverlay.vue';
-import AccountDialogs from '@/components/AccountDialogs.vue';
 import { useBurnTimer } from '@/composables/useBurnTimer';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
+import { useMobileViewport } from '@/composables/useMobileViewport';
 import { extractApiErrorMessage } from '@/api/http';
 import type { UserProfile } from '@/types/auth';
 import type { LocalConversation } from '@/types/contact';
 import type { LocalMessage } from '@/types/message';
 import { logger } from '@/utils/logger';
 
+const AddContactDialog = defineAsyncComponent(() => import('@/components/AddContactDialog.vue'));
+const KeyBackupDialog = defineAsyncComponent(() => import('@/components/KeyBackupDialog.vue'));
+const PrivacySettingsDialog = defineAsyncComponent(() => import('@/components/PrivacySettingsDialog.vue'));
+const SettingsDialog = defineAsyncComponent(() => import('@/components/SettingsDialog.vue'));
+const AccountDialogs = defineAsyncComponent(() => import('@/components/AccountDialogs.vue'));
+
+interface AccountDialogsHandle {
+  openProfile: () => void;
+  openPassword: () => void;
+  openLogout: () => void;
+}
+
 const { t } = useI18n();
 const store = useStore();
 const addDialogVisible = ref(false);
+const addDialogMounted = ref(false);
 const backupDialogVisible = ref(false);
+const backupDialogMounted = ref(false);
 const privacyDialogVisible = ref(false);
+const privacyDialogMounted = ref(false);
 const settingsDialogVisible = ref(false);
-const accountDialogsRef = ref<InstanceType<typeof AccountDialogs>>();
+const settingsDialogMounted = ref(false);
+const accountDialogsMounted = ref(false);
+const pendingAccountCommand = ref<'profile' | 'password' | 'logout' | null>(null);
+const accountDialogsRef = ref<AccountDialogsHandle | null>(null);
 const sidebarRef = ref<InstanceType<typeof ConversationSidebar>>();
+
+useMobileViewport();
+
+watch(addDialogVisible, (v) => {
+  if (v) addDialogMounted.value = true;
+});
+watch(backupDialogVisible, (v) => {
+  if (v) backupDialogMounted.value = true;
+});
+watch(privacyDialogVisible, (v) => {
+  if (v) privacyDialogMounted.value = true;
+});
+watch(settingsDialogVisible, (v) => {
+  if (v) settingsDialogMounted.value = true;
+});
+watch(accountDialogsRef, (inst) => {
+  if (!inst || !pendingAccountCommand.value) return;
+  const cmd = pendingAccountCommand.value;
+  pendingAccountCommand.value = null;
+  if (cmd === 'profile') inst.openProfile();
+  else if (cmd === 'password') inst.openPassword();
+  else if (cmd === 'logout') inst.openLogout();
+});
 
 const { isLocked, lockNow } = usePrivacyGuard(true);
 
@@ -77,21 +115,31 @@ const activeConversation = computed(
   () => store.getters.activeConversation as LocalConversation | null
 );
 
+function triggerAccountDialog(cmd: 'profile' | 'password' | 'logout'): void {
+  accountDialogsMounted.value = true;
+  if (accountDialogsRef.value) {
+    if (cmd === 'profile') accountDialogsRef.value.openProfile();
+    else if (cmd === 'password') accountDialogsRef.value.openPassword();
+    else if (cmd === 'logout') accountDialogsRef.value.openLogout();
+    return;
+  }
+  pendingAccountCommand.value = cmd;
+}
+
 function handleAccountCommand(command: string): void {
-  if (command === 'profile') {
-    accountDialogsRef.value?.openProfile();
-  } else if (command === 'password') {
-    accountDialogsRef.value?.openPassword();
+  if (command === 'profile' || command === 'password' || command === 'logout') {
+    triggerAccountDialog(command);
   } else if (command === 'backup') {
+    backupDialogMounted.value = true;
     backupDialogVisible.value = true;
   } else if (command === 'privacy') {
+    privacyDialogMounted.value = true;
     privacyDialogVisible.value = true;
   } else if (command === 'settings') {
+    settingsDialogMounted.value = true;
     settingsDialogVisible.value = true;
   } else if (command === 'lock_now') {
     lockNow();
-  } else if (command === 'logout') {
-    accountDialogsRef.value?.openLogout();
   }
 }
 
@@ -133,9 +181,11 @@ onBeforeUnmount(() => {
 <style scoped lang="less">
 .chat-shell {
   width: 100%;
-  height: 100dvh;
+  height: var(--app-dvh, 100dvh);
   display: flex;
   overflow: hidden;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 @media (max-width: 767px) {

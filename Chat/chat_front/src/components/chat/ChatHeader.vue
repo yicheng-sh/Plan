@@ -277,8 +277,8 @@ defineExpose({ focusSearchInput });
 @import '@/styles/variables.less';
 
 .chat-header {
-  height: 62px;
-  padding: 0 18px;
+  min-height: calc(62px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 18px 0;
   background: @glass-bg;
   backdrop-filter: blur(18px) saturate(160%);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
@@ -502,7 +502,7 @@ defineExpose({ focusSearchInput });
   }
 
   .chat-header {
-    padding: 0 10px;
+    padding: env(safe-area-inset-top) 10px 0;
   }
 }
 </style>

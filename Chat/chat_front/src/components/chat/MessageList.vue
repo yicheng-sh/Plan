@@ -1250,6 +1250,8 @@ defineExpose({
   display: flex;
   flex-direction: column;
   gap: 4px;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 
   &:hover .hover-actions {
     opacity: 1;

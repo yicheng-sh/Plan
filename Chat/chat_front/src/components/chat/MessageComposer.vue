@@ -921,6 +921,10 @@ defineExpose({ focusTextarea, autoResize });
     padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
   }
 
+  .batch-bar {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+
   .attachment-bar {
     flex-wrap: wrap;
     padding: 10px 12px;

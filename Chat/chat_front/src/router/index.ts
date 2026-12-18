@@ -1,19 +1,17 @@
 import { createRouter, createWebHistory, RouteRecordRaw } from 'vue-router';
 import { store } from '@/store';
-import LoginView from '@/views/LoginView.vue';
-import ChatView from '@/views/ChatView.vue';
 
 const routes: RouteRecordRaw[] = [
   {
     path: '/login',
     name: 'login',
-    component: LoginView,
+    component: () => import('@/views/LoginView.vue'),
     meta: { guestOnly: true }
   },
   {
     path: '/',
     name: 'home',
-    component: ChatView,
+    component: () => import('@/views/ChatView.vue'),
     meta: { requiresAuth: true }
   },
   {

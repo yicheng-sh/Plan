@@ -881,8 +881,8 @@ onBeforeUnmount(() => {
 }
 
 .sidebar-header {
-  height: 60px;
-  padding: 0 12px 0 14px;
+  min-height: calc(60px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 12px 0 14px;
   border-bottom: 1px solid @border-color;
   display: flex;
   align-items: center;
