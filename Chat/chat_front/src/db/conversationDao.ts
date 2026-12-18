@@ -171,6 +171,30 @@ export class ConversationDAO {
   async deleteLocal(peerId: number): Promise<void> {
     await this.db.conversations.delete(peerId);
   }
+
+  async setPinnedMessage(
+    peerId: number,
+    pinnedMessageId: string | null,
+    pinnedPreview = ''
+  ): Promise<void> {
+    await this.db.conversations.update(peerId, {
+      pinnedMessageId,
+      pinnedPreview: pinnedMessageId ? pinnedPreview : ''
+    });
+  }
+
+  async clearPinnedMessageIfMatches(peerId: number, targetIds: string[]): Promise<boolean> {
+    if (targetIds.length === 0) return false;
+    const conv = await this.db.conversations.get(peerId);
+    if (!conv?.pinnedMessageId || !targetIds.includes(conv.pinnedMessageId)) {
+      return false;
+    }
+    await this.db.conversations.update(peerId, {
+      pinnedMessageId: null,
+      pinnedPreview: ''
+    });
+    return true;
+  }
 }
 
 export function getConversationDAO(userId?: number | null): ConversationDAO {

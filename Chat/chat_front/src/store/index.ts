@@ -5,10 +5,14 @@ import { loginAccount, registerAccount } from '@/api/auth';
 import { fetchMyProfile, updateMyProfile, uploadMyAvatar } from '@/api/user';
 import {
   addContact,
+  createFriendRequest,
   deleteContact,
   fetchContacts,
+  fetchFriendRequests,
+  respondFriendRequest,
   updateContactStatus
 } from '@/api/contact';
+import { ElMessage } from 'element-plus';
 import { deleteChatLocalDB } from '@/db/index';
 import { getConversationDAO } from '@/db/conversationDao';
 import { getMessageDAO, type SharedMediaCategory } from '@/db/messageDao';
@@ -53,12 +57,19 @@ import type {
 import {
   CONTACT_STATUS_BLOCKED,
   CONTACT_STATUS_NORMAL,
+  FRIEND_REQUEST_STATUS_PENDING,
   type AddContactPayload,
   type ContactItem,
   type ContactStatus,
-  type LocalConversation
+  type CreateFriendRequestPayload,
+  type CreateFriendRequestResponse,
+  type FriendRequestItem,
+  type LocalConversation,
+  type RespondFriendRequestResponse
 } from '@/types/contact';
 import type {
+  ContactAcceptedEventPayload,
+  ContactRequestEventPayload,
   LocalMessage,
   MessagePlaintext,
   MsgAckPayload,
@@ -77,6 +88,8 @@ export interface RootState {
   accessToken: string | null;
   initialized: boolean;
   contacts: ContactItem[];
+  incomingFriendRequests: FriendRequestItem[];
+  outgoingFriendRequests: FriendRequestItem[];
   conversations: LocalConversation[];
   activePeerId: number | null;
   jumpToMessageId: string | null;
@@ -163,6 +176,8 @@ export const store = createStore<RootState>({
       accessToken: tokenStorage.getAccessToken(),
       initialized: false,
       contacts: [],
+      incomingFriendRequests: [],
+      outgoingFriendRequests: [],
       conversations: [],
       activePeerId: null,
       jumpToMessageId: null,
@@ -199,6 +214,11 @@ export const store = createStore<RootState>({
     },
     isActiveSavedMessages(state): boolean {
       return state.user !== null && state.activePeerId === state.user.id;
+    },
+    pendingIncomingRequestCount(state): number {
+      return state.incomingFriendRequests.filter(
+        (r) => r.status === FRIEND_REQUEST_STATUS_PENDING
+      ).length;
     },
     isPeerBlocked:
       (state) =>
@@ -238,6 +258,8 @@ export const store = createStore<RootState>({
       state.user = null;
       state.accessToken = null;
       state.contacts = [];
+      state.incomingFriendRequests = [];
+      state.outgoingFriendRequests = [];
       state.conversations = [];
       state.activePeerId = null;
       state.jumpToMessageId = null;
@@ -254,6 +276,13 @@ export const store = createStore<RootState>({
     },
     SET_CONTACTS(state, contacts: ContactItem[]) {
       state.contacts = contacts;
+    },
+    SET_FRIEND_REQUESTS(
+      state,
+      payload: { incoming: FriendRequestItem[]; outgoing: FriendRequestItem[] }
+    ) {
+      state.incomingFriendRequests = payload.incoming;
+      state.outgoingFriendRequests = payload.outgoing;
     },
     SET_CONVERSATIONS(state, conversations: LocalConversation[]) {
       state.conversations = conversations;
@@ -497,6 +526,12 @@ export const store = createStore<RootState>({
         onPresence: (presence) => {
           commit('SET_PEER_PRESENCE', presence);
         },
+        onContactRequest: (payload) => {
+          void dispatch('handleIncomingContactRequest', payload);
+        },
+        onContactAccepted: (payload) => {
+          void dispatch('handleIncomingContactAccepted', payload);
+        },
         onSendTimeout: (clientMsgId) => {
           void dispatch('markMessageFailed', clientMsgId);
         }
@@ -516,16 +551,99 @@ export const store = createStore<RootState>({
       if (!userId) return;
 
       const dao = getConversationDAO(userId);
-      const contacts = await fetchContacts();
+      const [contacts, reqList] = await Promise.all([
+        fetchContacts(),
+        fetchFriendRequests().catch(() => ({ incoming: [], outgoing: [] }))
+      ]);
       commit('SET_CONTACTS', contacts);
+      commit('SET_FRIEND_REQUESTS', reqList);
 
       await dao.syncExistingPeerProfiles(contacts);
       const conversations = await dao.listSorted();
       commit('SET_CONVERSATIONS', conversations);
-      logger.info('store', 'load_workspace', '已加载联系人与本地会话列表', {
+      logger.info('store', 'load_workspace', '已加载联系人、好友申请与本地会话列表', {
         contact_count: contacts.length,
+        incoming_requests: reqList.incoming.length,
         conversation_count: conversations.length
       });
+    },
+    async loadFriendRequests({ commit, state }): Promise<void> {
+      if (!state.user?.id) return;
+      const reqList = await fetchFriendRequests();
+      commit('SET_FRIEND_REQUESTS', reqList);
+    },
+    async sendFriendRequest(
+      { commit, dispatch, state },
+      payload: CreateFriendRequestPayload
+    ): Promise<CreateFriendRequestResponse> {
+      const res = await createFriendRequest(payload);
+      await dispatch('loadFriendRequests');
+
+      if (res.auto_accepted && res.contact && state.user?.id) {
+        const contacts = await fetchContacts();
+        commit('SET_CONTACTS', contacts);
+        const dao = getConversationDAO(state.user.id);
+        await dao.upsertFromContact(res.contact, true);
+        commit('SET_CONVERSATIONS', await dao.listSorted());
+        await dispatch('selectConversation', res.contact.peer_id);
+      }
+
+      logger.info('store', 'send_friend_request', '已发送好友申请', {
+        request_id: res.request.id,
+        auto_accepted: res.auto_accepted
+      });
+      return res;
+    },
+    async respondToFriendRequest(
+      { commit, dispatch, state },
+      payload: { requestId: number; action: 'accept' | 'reject' }
+    ): Promise<RespondFriendRequestResponse> {
+      const res = await respondFriendRequest(payload.requestId, payload.action);
+      await dispatch('loadFriendRequests');
+
+      if (payload.action === 'accept' && res.contact && state.user?.id) {
+        const contacts = await fetchContacts();
+        commit('SET_CONTACTS', contacts);
+        const dao = getConversationDAO(state.user.id);
+        await dao.upsertFromContact(res.contact, true);
+        commit('SET_CONVERSATIONS', await dao.listSorted());
+        await dispatch('selectConversation', res.contact.peer_id);
+      }
+
+      logger.info('store', 'respond_friend_request', '已处理好友申请', {
+        request_id: payload.requestId,
+        action: payload.action
+      });
+      return res;
+    },
+    async handleIncomingContactRequest(
+      { dispatch },
+      payload: ContactRequestEventPayload
+    ): Promise<void> {
+      await dispatch('loadFriendRequests');
+      const displayName = payload.nickname || payload.username || `#${payload.from_user_id}`;
+      ElMessage.info(tr('sidebar.friendRequestIncomingToast', { name: displayName }));
+    },
+    async handleIncomingContactAccepted(
+      { commit, dispatch, state },
+      payload: ContactAcceptedEventPayload
+    ): Promise<void> {
+      if (!state.user?.id) return;
+      const [contacts] = await Promise.all([
+        fetchContacts(),
+        dispatch('loadFriendRequests')
+      ]);
+      commit('SET_CONTACTS', contacts);
+      const dao = getConversationDAO(state.user.id);
+      const acceptedContact = contacts.find((c) => c.peer_id === payload.peer_id);
+      if (acceptedContact) {
+        await dao.upsertFromContact(acceptedContact, true);
+      } else {
+        await dao.syncExistingPeerProfiles(contacts);
+      }
+      commit('SET_CONVERSATIONS', await dao.listSorted());
+      const displayName = payload.nickname || payload.username || `#${payload.peer_id}`;
+      ElMessage.success(tr('sidebar.friendRequestAcceptedToast', { name: displayName }));
     },
     async loadMessages({ commit, state }, peerId: number): Promise<void> {
       const userId = state.user?.id;
@@ -772,6 +890,7 @@ export const store = createStore<RootState>({
       const msgDAO = getMessageDAO(me.id);
       const convDAO = getConversationDAO(me.id);
       await msgDAO.deleteLocalBatch(payload.messageIds);
+      await convDAO.clearPinnedMessageIfMatches(payload.peerId, payload.messageIds);
 
       const updatedWindow = await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
 
@@ -1425,6 +1544,40 @@ export const store = createStore<RootState>({
         return;
       }
 
+      // Handle E2EE pin_update control message
+      if (plaintext.type === 'pin_update') {
+        const targetId = plaintext.pin_target_id ? plaintext.pin_target_id.trim() : null;
+        if (targetId) {
+          const targetMsg = await msgDAO.getById(targetId);
+          if (!targetMsg || (targetMsg.status !== 'revoked' && !targetMsg.isViewOnce)) {
+            const preview = targetMsg
+              ? buildPreview(targetMsg.plaintextPayload)
+              : (plaintext.text || '').slice(0, 60);
+            await convDAO.setPinnedMessage(payload.from_user_id, targetId, preview);
+            commit('SET_CONVERSATIONS', await convDAO.listSorted());
+            await dispatch('insertSystemWarning', {
+              peerId: payload.from_user_id,
+              text: tr('chat.pinSystemPeer')
+            });
+          }
+        } else {
+          await convDAO.setPinnedMessage(payload.from_user_id, null, '');
+          commit('SET_CONVERSATIONS', await convDAO.listSorted());
+          await dispatch('insertSystemWarning', {
+            peerId: payload.from_user_id,
+            text: tr('chat.unpinSystemPeer')
+          });
+        }
+
+        chatWSClient.sendAck({
+          server_msg_id: payload.server_msg_id,
+          client_msg_id: payload.client_msg_id,
+          ack_type: 'client_delivered',
+          peer_id: payload.from_user_id
+        });
+        return;
+      }
+
       // Handle E2EE message reaction control envelope (owner verified, no unread/order/notify side effects)
       if (plaintext.type === 'reaction') {
         const rx = plaintext.reaction;
@@ -1691,14 +1844,20 @@ export const store = createStore<RootState>({
       if (!me || expired.length === 0) return;
 
       const affectedPeers = new Set<number>();
+      const expiredIdsByPeer = new Map<number, string[]>();
       for (const m of expired) {
         revokeMediaObjectUrl(m.id);
         affectedPeers.add(m.peerId);
+        const list = expiredIdsByPeer.get(m.peerId) ?? [];
+        list.push(m.id);
+        expiredIdsByPeer.set(m.peerId, list);
       }
 
       const convDAO = getConversationDAO(me.id);
 
       for (const peerId of affectedPeers) {
+        const peerExpiredIds = expiredIdsByPeer.get(peerId) ?? [];
+        await convDAO.clearPinnedMessageIfMatches(peerId, peerExpiredIds);
         const remaining = await refreshPeerMessageWindow(commit, state, me.id, peerId, 0);
 
         const latestVisible = [...remaining]
@@ -1733,6 +1892,7 @@ export const store = createStore<RootState>({
       const convDAO = getConversationDAO(me.id);
       revokeMediaObjectUrl(message.id);
       await msgDAO.markRevoked(message.id);
+      const unpinned = await convDAO.clearPinnedMessageIfMatches(message.peerId, [message.id]);
       const updatedList = await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
 
       const last = updatedList[updatedList.length - 1];
@@ -1743,6 +1903,8 @@ export const store = createStore<RootState>({
           timestamp: last.createdAt,
           incrementUnread: false
         });
+        commit('SET_CONVERSATIONS', await convDAO.listSorted());
+      } else if (unpinned) {
         commit('SET_CONVERSATIONS', await convDAO.listSorted());
       }
       logger.info('chat', 'revoke_message', '已双向撤回消息', {
@@ -1758,6 +1920,7 @@ export const store = createStore<RootState>({
 
       const revoked = await msgDAO.markRevoked(payload.target_client_msg_id);
       if (revoked) {
+        const unpinned = await convDAO.clearPinnedMessageIfMatches(revoked.peerId, [revoked.id]);
         const updatedList = await refreshPeerMessageWindow(commit, state, me.id, revoked.peerId, 0);
 
         const last = updatedList[updatedList.length - 1];
@@ -1768,6 +1931,8 @@ export const store = createStore<RootState>({
             timestamp: last.createdAt,
             incrementUnread: false
           });
+          commit('SET_CONVERSATIONS', await convDAO.listSorted());
+        } else if (unpinned) {
           commit('SET_CONVERSATIONS', await convDAO.listSorted());
         }
       }
@@ -1814,6 +1979,58 @@ export const store = createStore<RootState>({
       const sorted = await dao.listSorted();
       commit('SET_CONVERSATIONS', sorted);
       logger.info('store', 'toggle_pin', '已切换会话置顶状态', { peer_id: peerId, pinned });
+    },
+    async setConversationPinnedMessage(
+      { commit, dispatch, state },
+      payload: { peerId: number; message: LocalMessage | null }
+    ): Promise<boolean> {
+      const me = state.user;
+      if (!me) return false;
+      const target = payload.message;
+      if (target && (target.isViewOnce || target.status === 'revoked' || target.contentType === 'system')) {
+        return false;
+      }
+
+      const pinnedMessageId = target ? target.id : null;
+      const pinnedPreview = target ? buildPreview(target.plaintextPayload) : '';
+      const convDAO = getConversationDAO(me.id);
+      await convDAO.setPinnedMessage(payload.peerId, pinnedMessageId, pinnedPreview);
+      commit('SET_CONVERSATIONS', await convDAO.listSorted());
+
+      await dispatch('insertSystemWarning', {
+        peerId: payload.peerId,
+        text: pinnedMessageId ? tr('chat.pinSystemSelf') : tr('chat.unpinSystemSelf')
+      });
+
+      // Saved Messages (self chat) stays strictly local with zero WebSocket traffic
+      if (payload.peerId !== me.id) {
+        const controlPlaintext: MessagePlaintext = {
+          v: 1,
+          type: 'pin_update',
+          text: pinnedPreview,
+          reply_to: null,
+          burn_ttl: 0,
+          view_once: false,
+          pin_target_id: pinnedMessageId
+        };
+        try {
+          const encrypted = await getCryptoProvider().encrypt(payload.peerId, controlPlaintext);
+          chatWSClient.sendMessage({
+            client_msg_id: createClientMsgId(),
+            to_user_id: payload.peerId,
+            envelope_type: encrypted.envelopeType,
+            ciphertext: encrypted.ciphertext
+          });
+        } catch (err) {
+          logger.warn('chat', 'pin_update', '发送 E2EE 置顶消息同步帧失败', { peer_id: payload.peerId }, err);
+        }
+      }
+
+      logger.info('chat', 'pin_message', pinnedMessageId ? '已置顶会话消息' : '已取消会话置顶消息', {
+        peer_id: payload.peerId,
+        pinned_msg_id: pinnedMessageId
+      });
+      return true;
     },
     async toggleMuteConversation({ commit, state }, peerId: number): Promise<void> {
       const dao = getConversationDAO(state.user?.id);

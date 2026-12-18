@@ -130,3 +130,99 @@ func (ctl *ContactController) Delete(c *gin.Context) {
 
 	utils.OK(c, gin.H{"deleted": true, "peer_id": peerID})
 }
+
+func (ctl *ContactController) CreateRequest(c *gin.Context) {
+	userID, ok := middleware.GetCurrentUserID(c)
+	if !ok {
+		utils.Fail(c, http.StatusUnauthorized, 40101, "未登录")
+		return
+	}
+
+	var req http_model.CreateFriendRequestPayload
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.Fail(c, http.StatusBadRequest, 40011, "好友申请参数不合法（验证消息最多 120 字）")
+		return
+	}
+
+	resp, err := ctl.contactService.CreateFriendRequest(c.Request.Context(), userID, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrContactTargetInvalid),
+			errors.Is(err, service.ErrCannotAddSelf),
+			errors.Is(err, service.ErrFriendRequestMsgTooLong):
+			utils.Fail(c, http.StatusBadRequest, 40011, err.Error())
+		case errors.Is(err, dao.ErrUserNotFound):
+			utils.Fail(c, http.StatusNotFound, 40402, "目标用户不存在或未开启用户名搜索")
+		case errors.Is(err, dao.ErrFriendRequestAlreadyPending):
+			utils.Fail(c, http.StatusConflict, 40901, "已发送过好友申请，请等待对方处理")
+		case errors.Is(err, dao.ErrAlreadyMutualContacts):
+			utils.Fail(c, http.StatusConflict, 40902, "你们已经是互为好友")
+		case errors.Is(err, dao.ErrContactBlocked):
+			utils.Fail(c, http.StatusForbidden, 40301, "无法向该用户发送好友申请")
+		default:
+			utils.Fail(c, http.StatusInternalServerError, 50012, "发送好友申请失败")
+		}
+		return
+	}
+
+	if resp.AutoAccepted {
+		utils.OK(c, resp)
+		return
+	}
+	utils.Created(c, resp)
+}
+
+func (ctl *ContactController) ListRequests(c *gin.Context) {
+	userID, ok := middleware.GetCurrentUserID(c)
+	if !ok {
+		utils.Fail(c, http.StatusUnauthorized, 40101, "未登录")
+		return
+	}
+
+	list, err := ctl.contactService.ListFriendRequests(c.Request.Context(), userID)
+	if err != nil {
+		utils.Fail(c, http.StatusInternalServerError, 50013, "获取好友申请列表失败")
+		return
+	}
+
+	utils.OK(c, list)
+}
+
+func (ctl *ContactController) RespondRequest(c *gin.Context) {
+	userID, ok := middleware.GetCurrentUserID(c)
+	if !ok {
+		utils.Fail(c, http.StatusUnauthorized, 40101, "未登录")
+		return
+	}
+
+	requestID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || requestID == 0 {
+		utils.Fail(c, http.StatusBadRequest, 40012, "无效的好友申请 ID")
+		return
+	}
+
+	var req http_model.RespondFriendRequestPayload
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.Fail(c, http.StatusBadRequest, 40012, "审批操作仅支持 accept 或 reject")
+		return
+	}
+
+	resp, err := ctl.contactService.RespondFriendRequest(c.Request.Context(), userID, requestID, req.Action)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrFriendRequestActionValid):
+			utils.Fail(c, http.StatusBadRequest, 40012, err.Error())
+		case errors.Is(err, dao.ErrFriendRequestNotFound):
+			utils.Fail(c, http.StatusNotFound, 40404, "好友申请不存在")
+		case errors.Is(err, dao.ErrFriendRequestForbidden), errors.Is(err, dao.ErrContactBlocked):
+			utils.Fail(c, http.StatusForbidden, 40302, "无权处理该好友申请")
+		case errors.Is(err, dao.ErrFriendRequestNotPending):
+			utils.Fail(c, http.StatusConflict, 40903, "该好友申请已被处理")
+		default:
+			utils.Fail(c, http.StatusInternalServerError, 50014, "处理好友申请失败")
+		}
+		return
+	}
+
+	utils.OK(c, resp)
+}

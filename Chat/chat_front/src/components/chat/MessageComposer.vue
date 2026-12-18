@@ -325,6 +325,7 @@ const emit = defineEmits<{
   (e: 'batch-forward'): void;
   (e: 'batch-delete'): void;
   (e: 'exit-select'): void;
+  (e: 'edit-last-own'): void;
   (e: 'focus'): void;
 }>();
 
@@ -401,6 +402,19 @@ function onTextareaKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && props.editingTarget) {
     event.preventDefault();
     emit('cancel-edit');
+    return;
+  }
+  if (
+    event.key === 'ArrowUp' &&
+    !props.draftText &&
+    !props.editingTarget &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.shiftKey
+  ) {
+    event.preventDefault();
+    emit('edit-last-own');
     return;
   }
   if (event.key === 'Enter' && !event.shiftKey) {

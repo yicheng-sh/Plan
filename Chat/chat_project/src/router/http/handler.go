@@ -44,6 +44,9 @@ func RegisterRoutes(v1 *gin.RouterGroup, h Handlers, limiter *middleware.RateLim
 		{
 			contacts.GET("", h.Contact.List)
 			contacts.POST("", h.Contact.Add)
+			contacts.POST("/requests", h.Contact.CreateRequest)
+			contacts.GET("/requests", h.Contact.ListRequests)
+			contacts.POST("/requests/:id/respond", h.Contact.RespondRequest)
 			contacts.PATCH("/:peer_id", h.Contact.UpdateStatus)
 			contacts.DELETE("/:peer_id", h.Contact.Delete)
 		}

@@ -11,9 +11,11 @@ const (
 	EventMsgRead       = "msg.read"
 	EventMsgRevoke     = "msg.revoke"
 	EventTyping        = "typing"
-	EventPresenceQuery = "presence.query"
-	EventPresence      = "presence"
-	EventError         = "error"
+	EventPresenceQuery   = "presence.query"
+	EventPresence        = "presence"
+	EventContactRequest  = "contact_request"
+	EventContactAccepted = "contact_accepted"
+	EventError           = "error"
 
 	AckTypeServerReceived  = "server_received"
 	AckTypeClientDelivered = "client_delivered"
@@ -82,6 +84,25 @@ type PresencePayload struct {
 	Online   bool   `json:"online"`
 	LastSeen int64  `json:"last_seen"`
 	Hidden   bool   `json:"hidden,omitempty"`
+}
+
+type ContactRequestEventPayload struct {
+	RequestID  uint64 `json:"request_id"`
+	FromUserID uint64 `json:"from_user_id"`
+	Username   string `json:"username"`
+	Nickname   string `json:"nickname"`
+	AvatarURL  string `json:"avatar_url"`
+	Message    string `json:"message"`
+	CreatedAt  int64  `json:"created_at"`
+}
+
+type ContactAcceptedEventPayload struct {
+	RequestID uint64 `json:"request_id"`
+	PeerID    uint64 `json:"peer_id"`
+	Username  string `json:"username"`
+	Nickname  string `json:"nickname"`
+	AvatarURL string `json:"avatar_url"`
+	AcceptedAt int64 `json:"accepted_at"`
 }
 
 type ErrorPayload struct {

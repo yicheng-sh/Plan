@@ -30,6 +30,12 @@ export function parseDecryptedPlaintext(json: string): MessagePlaintext {
       ? parsed.edit_target_id.trim()
       : undefined;
   const reaction = parseReaction(parsed.reaction);
+  const pinTargetId =
+    parsed.pin_target_id === null
+      ? null
+      : typeof parsed.pin_target_id === 'string' && parsed.pin_target_id.trim().length > 0
+        ? parsed.pin_target_id.trim()
+        : undefined;
 
   return {
     v: 1,
@@ -40,6 +46,7 @@ export function parseDecryptedPlaintext(json: string): MessagePlaintext {
     view_once: Boolean(parsed.view_once),
     media: parsed.media,
     edit_target_id: editTargetId,
-    reaction
+    reaction,
+    pin_target_id: pinTargetId
   };
 }

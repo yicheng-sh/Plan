@@ -105,6 +105,9 @@ func (s *UserService) UpdateMe(ctx context.Context, userID uint64, req http_mode
 	if req.HideReadReceipt != nil {
 		updates["hide_read_receipt"] = *req.HideReadReceipt
 	}
+	if req.AllowSearchByUsername != nil {
+		updates["allow_search_by_username"] = *req.AllowSearchByUsername
+	}
 
 	updated, err := s.userDAO.UpdateProfile(ctx, userID, updates)
 	if err != nil {
@@ -390,6 +393,10 @@ func (s *UserService) SearchByExactUsername(ctx context.Context, requesterID uin
 			)
 		}
 		return nil, err
+	}
+
+	if user.ID != requesterID && !user.AllowSearchByUsername {
+		return nil, dao.ErrUserNotFound
 	}
 
 	summary := http_model.ToPublicUserSummary(user)

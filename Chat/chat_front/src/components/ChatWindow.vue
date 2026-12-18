@@ -53,6 +53,36 @@
         <span>{{ t('chat.blockedBanner') }}</span>
       </div>
 
+      <!-- 会话置顶消息纤细毛玻璃条 -->
+      <div
+        v-if="conversation.pinnedMessageId"
+        class="pinned-message-bar"
+        data-testid="pinned-message-bar"
+        role="button"
+        tabindex="0"
+        @click="actions.handleJumpToMessage(conversation.pinnedMessageId)"
+        @keydown.enter.prevent="actions.handleJumpToMessage(conversation.pinnedMessageId)"
+      >
+        <span class="pinned-accent-bar" aria-hidden="true" />
+        <ChatIcon name="pin" :size="14" class="pinned-bar-icon" />
+        <div class="pinned-bar-copy">
+          <div class="pinned-bar-label">{{ t('chat.pinnedBarLabel') }}</div>
+          <div class="pinned-bar-preview">
+            {{ conversation.pinnedPreview || t('chat.origMsgFallback') }}
+          </div>
+        </div>
+        <button
+          type="button"
+          class="pinned-unpin-btn"
+          data-testid="unpin-banner-btn"
+          :aria-label="t('chat.unpinMessage')"
+          :title="t('chat.unpinMessage')"
+          @click.stop="actions.handleUnpinMessage"
+        >
+          <ChatIcon name="x" :size="15" />
+        </button>
+      </div>
+
       <MessageList
         ref="listRef"
         :conversation="conversation"
@@ -79,6 +109,7 @@
         @revoke="actions.handleRevoke"
         @delete-local="actions.handleLocalDelete"
         @toggle-reaction="(p) => store.dispatch('toggleMessageReaction', p)"
+        @toggle-pin="actions.handleTogglePinMessage"
         @enter-select="actions.enterSelectionMode"
         @toggle-select="actions.toggleSelection"
       />
@@ -120,6 +151,7 @@
         @batch-forward="actions.openBatchForward"
         @batch-delete="actions.handleBatchDelete"
         @exit-select="actions.exitSelectionMode"
+        @edit-last-own="actions.handleEditLastOwnMessage"
         @focus="actions.handleComposerFocus"
       />
 
@@ -348,6 +380,77 @@ onBeforeUnmount(() => {
   font-size: 12.5px;
   font-weight: 600;
   border-bottom: 1px solid rgba(239, 68, 68, 0.18);
+}
+
+.pinned-message-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  background: @glass-bg;
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border-bottom: 1px solid @glass-border;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+
+  &:hover {
+    background-color: @bg-hover;
+  }
+}
+
+.pinned-accent-bar {
+  width: 3px;
+  height: 28px;
+  border-radius: 999px;
+  background-color: @accent-color;
+  flex-shrink: 0;
+}
+
+.pinned-bar-icon {
+  color: @accent-color;
+  flex-shrink: 0;
+}
+
+.pinned-bar-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.pinned-bar-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: @accent-color;
+  line-height: 1.2;
+}
+
+.pinned-bar-preview {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: @text-primary;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pinned-unpin-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: @text-muted;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease;
+
+  &:hover {
+    background-color: @bg-subtle;
+    color: @text-primary;
+  }
 }
 
 .drop-overlay {

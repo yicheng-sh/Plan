@@ -15,17 +15,17 @@ async function registerUser(page: Page, username: string, nickname: string, pass
   await expect(page.locator('.sidebar')).toBeVisible();
 }
 
-async function addContactByExactUsername(page: Page, peerUsername: string): Promise<void> {
-  await page.locator('.sidebar-header').getByRole('button', { name: /\+ 添加|\+ Add/i }).click();
+async function sendFriendRequestByExactUsername(page: Page, peerUsername: string): Promise<void> {
+  await page.locator('[data-testid="add-contact-btn"]').click();
   const dialog = page.locator('.el-dialog:visible');
-  await dialog.locator('input').fill(peerUsername);
+  await dialog.locator('input').first().fill(peerUsername);
   await dialog.getByRole('button', { name: /搜索|Search/i }).click();
   await expect(dialog.locator('.found-card')).toBeVisible();
-  await dialog.getByRole('button', { name: /添加并会话|Add & Chat|发消息|Message/i }).click();
+  await dialog.locator('[data-testid="found-action-btn"]').click();
   await expect(dialog).toBeHidden();
 }
 
-test('V1.0 E2E Smoke: dual register -> add contact -> Signal E2EE chat -> 5s burn-after-reading', async ({
+test('V1.0+V1.4 E2E Smoke: dual register -> friend request approval -> Signal E2EE chat -> 5s burn-after-reading', async ({
   browser
 }) => {
   const suffix = String(Date.now()).slice(-6);
@@ -47,9 +47,19 @@ test('V1.0 E2E Smoke: dual register -> add contact -> Signal E2EE chat -> 5s bur
     await expect(alicePage.locator('.ws-banner')).toHaveCount(0);
     await expect(bobPage.locator('.ws-banner')).toHaveCount(0);
 
-    // 2. Mutual exact-username search & add contact
-    await addContactByExactUsername(alicePage, bobUser);
-    await addContactByExactUsername(bobPage, aliceUser);
+    // 2. Stage 3 Friend Request flow: Alice sends request -> Bob receives WS badge & accepts -> mutual chat opens
+    await sendFriendRequestByExactUsername(alicePage, bobUser);
+
+    await expect(bobPage.locator('[data-testid="contacts-request-badge"]')).toBeVisible({
+      timeout: 8_000
+    });
+    await bobPage.locator('[data-testid="sidebar-contacts-tab"]').click();
+    await expect(bobPage.locator('[data-testid="friend-requests-section"]')).toBeVisible();
+    await bobPage.locator('[data-testid="accept-friend-request-btn"]').first().click();
+
+    // Alice receives live contact_accepted WS push and opens conversation with Bob
+    await expect(alicePage.locator('.conv-item').first()).toBeVisible({ timeout: 8_000 });
+    await alicePage.locator('.conv-item').first().click();
 
     // 3. True Signal Protocol E2EE chat (X3DH + Double Ratchet)
     const msg1 = `Hello Bob E2EE ${suffix}`;

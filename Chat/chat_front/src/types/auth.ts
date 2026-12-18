@@ -12,6 +12,7 @@ export interface UserProfile {
   bio: string;
   hide_online: boolean;
   hide_read_receipt: boolean;
+  allow_search_by_username?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -51,6 +52,7 @@ export interface UpdateProfilePayload {
   bio?: string;
   hide_online?: boolean;
   hide_read_receipt?: boolean;
+  allow_search_by_username?: boolean;
 }
 
 export interface ChangePasswordPayload {

@@ -291,6 +291,18 @@
             <ChatIcon name="forward" :size="15" />
             <span>{{ t('chat.forwardFull') }}</span>
           </button>
+          <button
+            v-if="canPinMessage(ctxMenu.msg)"
+            type="button"
+            class="ctx-item"
+            data-testid="ctx-pin-message-btn"
+            @click="runCtx('pin')"
+          >
+            <ChatIcon name="pin" :size="15" />
+            <span>
+              {{ conversation.pinnedMessageId === ctxMenu.msg.id ? t('chat.unpinMessage') : t('chat.pinMessage') }}
+            </span>
+          </button>
           <button type="button" class="ctx-item" @click="runCtx('select')">
             <ChatIcon name="check" :size="15" />
             <span>{{ t('chat.selectMessages') }}</span>
@@ -394,6 +406,7 @@ const emit = defineEmits<{
   (e: 'revoke', msg: LocalMessage): void;
   (e: 'delete-local', msg: LocalMessage): void;
   (e: 'toggle-reaction', payload: { message: LocalMessage; emoji: string }): void;
+  (e: 'toggle-pin', msg: LocalMessage): void;
   (e: 'enter-select', msgId: string): void;
   (e: 'toggle-select', msgId: string): void;
 }>();
@@ -796,6 +809,14 @@ function closeContextMenu(): void {
   ctxMenu.msg = null;
 }
 
+function isContextMenuOpen(): boolean {
+  return ctxMenu.visible;
+}
+
+function canPinMessage(msg: LocalMessage): boolean {
+  return !msg.isViewOnce && msg.status !== 'revoked' && msg.contentType !== 'system';
+}
+
 function runReaction(emoji: string): void {
   const msg = ctxMenu.msg;
   closeContextMenu();
@@ -812,6 +833,7 @@ function runCtx(action: string): void {
   else if (action === 'edit') emit('edit', msg);
   else if (action === 'copy') emit('copy', msg);
   else if (action === 'forward') emit('forward', msg);
+  else if (action === 'pin') emit('toggle-pin', msg);
   else if (action === 'select') emit('enter-select', msg.id);
   else if (action === 'inspect') emit('inspect-crypto', msg);
   else if (action === 'revoke') emit('revoke', msg);
@@ -878,6 +900,7 @@ defineExpose({
   hasMessageEl,
   preserveScrollAround,
   closeContextMenu,
+  isContextMenuOpen,
   isNearBottom,
   notifyNewMessagesWhileScrolledUp,
   resetScrollFab

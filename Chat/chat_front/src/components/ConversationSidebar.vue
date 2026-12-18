@@ -62,16 +62,29 @@
         </template>
       </el-dropdown>
 
-      <button
-        type="button"
-        class="add-icon-btn"
-        data-testid="add-contact-btn"
-        :aria-label="t('sidebar.addBtn')"
-        :title="t('sidebar.addBtn')"
-        @click="$emit('open-add-contact')"
-      >
-        <ChatIcon name="plus" :size="20" />
-      </button>
+      <div class="header-actions">
+        <button
+          v-if="privacySettings.lockEnabled"
+          type="button"
+          class="add-icon-btn"
+          data-testid="sidebar-lock-now-btn"
+          :aria-label="t('sidebar.lockNowTip')"
+          :title="t('sidebar.lockNowTip')"
+          @click="$emit('account-command', 'lock_now')"
+        >
+          <ChatIcon name="lock" :size="18" />
+        </button>
+        <button
+          type="button"
+          class="add-icon-btn"
+          data-testid="add-contact-btn"
+          :aria-label="t('sidebar.addBtn')"
+          :title="t('sidebar.addBtn')"
+          @click="$emit('open-add-contact')"
+        >
+          <ChatIcon name="plus" :size="20" />
+        </button>
+      </div>
     </header>
 
     <!-- 本地零知识全局搜索 -->
@@ -203,9 +216,17 @@
           type="button"
           class="tab-btn"
           :class="{ active: activeTab === 'contacts' }"
+          data-testid="sidebar-contacts-tab"
           @click="activeTab = 'contacts'"
         >
-          {{ t('sidebar.contactsTab', { count: contacts.length }) }}
+          <span>{{ t('sidebar.contactsTab', { count: contacts.length }) }}</span>
+          <span
+            v-if="pendingIncomingRequests.length > 0"
+            class="tab-badge"
+            data-testid="contacts-request-badge"
+          >
+            {{ pendingIncomingRequests.length > 99 ? '99+' : pendingIncomingRequests.length }}
+          </span>
         </button>
       </nav>
 
@@ -332,7 +353,58 @@
 
       <!-- 联系人列表 -->
       <div v-else class="list-scroll">
-        <div v-if="contacts.length === 0" class="empty-state">
+        <!-- 新的好友申请审批区 -->
+        <section
+          v-if="pendingIncomingRequests.length > 0"
+          class="friend-requests-section"
+          data-testid="friend-requests-section"
+        >
+          <div class="section-mini-header">
+            <span>{{ t('sidebar.friendRequestsTitle') }}</span>
+            <span class="section-mini-count">{{ pendingIncomingRequests.length }}</span>
+          </div>
+          <div
+            v-for="req in pendingIncomingRequests"
+            :key="req.id"
+            class="friend-request-card"
+            data-testid="friend-request-card"
+          >
+            <UserAvatar
+              :src="req.avatar_url"
+              :name="req.nickname || req.username"
+              :seed="req.from_user_id"
+              :size="40"
+            />
+            <div class="req-body">
+              <div class="req-name">{{ req.nickname || req.username }}</div>
+              <div class="req-msg">
+                {{ req.message || t('sidebar.friendRequestNoMessage') }}
+              </div>
+              <div class="req-actions">
+                <button
+                  type="button"
+                  class="req-btn accept"
+                  data-testid="accept-friend-request-btn"
+                  :disabled="respondingRequestId === req.id"
+                  @click="handleRespondRequest(req, 'accept')"
+                >
+                  {{ t('sidebar.friendRequestAccept') }}
+                </button>
+                <button
+                  type="button"
+                  class="req-btn reject"
+                  data-testid="reject-friend-request-btn"
+                  :disabled="respondingRequestId === req.id"
+                  @click="handleRespondRequest(req, 'reject')"
+                >
+                  {{ t('sidebar.friendRequestReject') }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div v-if="contacts.length === 0 && pendingIncomingRequests.length === 0" class="empty-state">
           <p>{{ t('sidebar.emptyContacts') }}</p>
           <el-button size="small" type="primary" plain @click="$emit('open-add-contact')">
             {{ t('sidebar.emptyContactsBtn') }}
@@ -423,7 +495,14 @@ import { searchUserByExactUsername } from '@/api/contact';
 import { extractApiErrorMessage } from '@/api/http';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import type { UserProfile } from '@/types/auth';
-import type { ContactItem, LocalConversation, PublicUserSummary } from '@/types/contact';
+import {
+  FRIEND_REQUEST_STATUS_PENDING,
+  type ContactItem,
+  type CreateFriendRequestResponse,
+  type FriendRequestItem,
+  type LocalConversation,
+  type PublicUserSummary
+} from '@/types/contact';
 import type { LocalMessage } from '@/types/message';
 import { logger } from '@/utils/logger';
 
@@ -453,6 +532,12 @@ const isSearchActive = computed(() => trimmedSearchQuery.value.length > 0);
 
 const currentUser = computed(() => store.getters.currentUser as UserProfile | null);
 const contacts = computed(() => store.state.contacts as ContactItem[]);
+const pendingIncomingRequests = computed(() =>
+  (store.state.incomingFriendRequests as FriendRequestItem[]).filter(
+    (r) => r.status === FRIEND_REQUEST_STATUS_PENDING
+  )
+);
+const respondingRequestId = ref<number | null>(null);
 const conversations = computed(() => store.state.conversations as LocalConversation[]);
 const savedConversation = computed(() =>
   currentUser.value ? conversations.value.find((c) => c.peerId === currentUser.value?.id) ?? null : null
@@ -581,14 +666,46 @@ async function handleAddRemoteUser(): Promise<void> {
     if (existing) {
       await store.dispatch('openConversationForContact', existing);
     } else {
-      await store.dispatch('addContactAndOpen', { peer_id: target.id });
-      ElMessage.success(t('addContact.addedSuccess', { name: target.nickname || target.username }));
+      const res = (await store.dispatch('sendFriendRequest', {
+        to_user_id: target.id
+      })) as CreateFriendRequestResponse;
+      if (res.auto_accepted) {
+        ElMessage.success(t('addContact.requestAutoAccepted'));
+      } else {
+        ElMessage.success(
+          t('addContact.requestSentSuccess', { name: target.nickname || target.username })
+        );
+      }
     }
     clearSearch();
+    activeTab.value = 'chats';
   } catch (err) {
     ElMessage.error(extractApiErrorMessage(err, t('addContact.addFailed')));
   } finally {
     remoteAdding.value = false;
+  }
+}
+
+async function handleRespondRequest(
+  req: FriendRequestItem,
+  action: 'accept' | 'reject'
+): Promise<void> {
+  if (respondingRequestId.value !== null) return;
+  respondingRequestId.value = req.id;
+  try {
+    await store.dispatch('respondToFriendRequest', { requestId: req.id, action });
+    if (action === 'accept') {
+      ElMessage.success(
+        t('sidebar.friendRequestAccepted', { name: req.nickname || req.username })
+      );
+      activeTab.value = 'chats';
+    } else {
+      ElMessage.info(t('sidebar.friendRequestRejected'));
+    }
+  } catch (err) {
+    ElMessage.error(extractApiErrorMessage(err, t('common.operationFailed')));
+  } finally {
+    respondingRequestId.value = null;
   }
 }
 
@@ -824,6 +941,133 @@ onBeforeUnmount(() => {
 .self-handle {
   font-size: 11.5px;
   color: @text-muted;
+}
+
+.header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  margin-left: 5px;
+  border-radius: 999px;
+  background-color: @danger-color;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.friend-requests-section {
+  padding: 6px 8px 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid @border-subtle;
+}
+
+.section-mini-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: @text-secondary;
+  letter-spacing: 0.02em;
+}
+
+.section-mini-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background-color: @danger-soft;
+  color: @danger-color;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.friend-request-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border-radius: @radius-md;
+  background-color: @bg-subtle;
+  border: 1px solid @border-subtle;
+
+  & + & {
+    margin-top: 6px;
+  }
+}
+
+.req-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.req-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: @text-primary;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.req-msg {
+  margin-top: 2px;
+  font-size: 12px;
+  color: @text-secondary;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.req-actions {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.req-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+
+  &.accept {
+    background-color: @accent-color;
+    color: #ffffff;
+
+    &:hover:not(:disabled) {
+      background-color: @accent-hover;
+    }
+  }
+
+  &.reject {
+    background-color: @bg-surface;
+    color: @text-secondary;
+    border: 1px solid @border-color;
+
+    &:hover:not(:disabled) {
+      background-color: @bg-hover;
+      color: @text-primary;
+    }
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
 }
 
 .add-icon-btn {

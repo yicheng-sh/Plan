@@ -78,6 +78,7 @@ func Start() {
 	if err := db.AutoMigrate(
 		&http_model.User{},
 		&http_model.Contact{},
+		&http_model.FriendRequest{},
 		&http_model.MediaObject{},
 		&webSocket_model.OfflineMessage{},
 		&crypto_model.DeviceKey{},
@@ -140,10 +141,10 @@ func Start() {
 	authService := service.NewAuthService(userDAO, jwtManager)
 	mediaStorage := service.NewMinIOObjectStorage(global.MinIO, cfg.MinIO)
 	userService := service.NewUserService(userDAO, mediaStorage)
-	contactService := service.NewContactService(contactDAO, userDAO)
+	wsHub := theWebsocket.NewHub(rdb)
+	contactService := service.NewContactService(contactDAO, userDAO, wsHub)
 	keyService := service.NewKeyService(keyDAO)
 	mediaService := service.NewMediaService(mediaDAO, contactDAO, mediaStorage, cfg.Media)
-	wsHub := theWebsocket.NewHub(rdb)
 	wsService := service.NewWebSocketService(wsDAO, wsHub)
 
 	// 7. Setup Gin Router

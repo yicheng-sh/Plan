@@ -6,7 +6,7 @@
     @update:model-value="$emit('update:modelValue', $event)"
     @open="handleDialogOpen"
   >
-    <!-- 端对端安全状态总览（人话版） -->
+    <!-- 端对端安全健康体检卡（4 项设备级安全指标） -->
     <section class="setting-section security-panel" data-testid="security-overview-panel">
       <div class="section-head">
         <ChatIcon name="shield-verified" :size="17" class="verified-icon" />
@@ -17,18 +17,32 @@
         <div class="sec-meta">
           <div class="sec-label">{{ t('settings.secKeyLabel') }}</div>
           <div class="sec-desc">
-            {{ t('settings.secKeyLocalOnly') }} ·
+            {{ t('settings.secKeyLocalOnly') }} · {{ prekeyStatusText }}
+          </div>
+        </div>
+        <span class="sec-ok-dot">
+          <ChatIcon name="shield-verified" :size="14" />
+        </span>
+      </div>
+
+      <div class="sec-row">
+        <div class="sec-meta">
+          <div class="sec-label">{{ t('settings.secBackupLabel') }}</div>
+          <div class="sec-desc" :class="{ 'is-amber': backupNeedsAttention }">
             {{
               lastBackupLabel
-                ? t('settings.secKeyLastBackup', { time: lastBackupLabel })
+                ? backupIsStale
+                  ? t('settings.secKeyBackupStale', { time: lastBackupLabel })
+                  : t('settings.secKeyLastBackup', { time: lastBackupLabel })
                 : t('settings.secKeyNeverBackup')
             }}
           </div>
         </div>
         <button
-          v-if="!lastBackupLabel"
+          v-if="backupNeedsAttention"
           type="button"
-          class="sec-pill-btn"
+          class="sec-pill-btn amber"
+          data-testid="security-backup-cta"
           @click="$emit('open-backup')"
         >
           {{ t('settings.secKeyGoBackup') }}
@@ -40,22 +54,44 @@
 
       <div class="sec-row">
         <div class="sec-meta">
-          <div class="sec-label">{{ t('settings.secPrekeyLabel') }}</div>
-          <div class="sec-desc">{{ prekeyStatusText }}</div>
+          <div class="sec-label">{{ t('settings.secVerifiedContactsLabel') }}</div>
+          <div class="sec-desc">
+            {{
+              t('settings.secVerifiedContactsDesc', {
+                verified: verifiedContactsCount,
+                total: totalContactsCount
+              })
+            }}
+          </div>
         </div>
-        <span class="sec-ok-dot">
-          <ChatIcon name="check" :size="13" :stroke-width="2.4" />
+        <span
+          class="sec-count-badge"
+          :class="{ active: totalContactsCount > 0 && verifiedContactsCount === totalContactsCount }"
+        >
+          {{ verifiedContactsCount }} / {{ totalContactsCount }}
         </span>
       </div>
 
       <div class="sec-row">
         <div class="sec-meta">
-          <div class="sec-label">{{ t('settings.secServerLabel') }}</div>
-          <div class="sec-desc">{{ t('settings.secServerDesc') }}</div>
+          <div class="sec-label">{{ t('settings.secStorageHealthLabel') }}</div>
+          <div class="sec-desc">
+            {{
+              t('settings.secStorageHealthDesc', {
+                usage: storageSummary.estimatedLabel,
+                messages: storageSummary.messageCount
+              })
+            }}
+          </div>
         </div>
-        <span class="sec-ok-dot">
-          <ChatIcon name="shield-verified" :size="14" />
-        </span>
+        <button
+          type="button"
+          class="sec-pill-btn subtle"
+          data-testid="clear-media-cache-btn"
+          @click="handleClearMediaCache"
+        >
+          {{ t('settings.clearMediaCacheBtn') }}
+        </button>
       </div>
     </section>
 
@@ -183,6 +219,8 @@ import {
   inspectLocalStorageUsage,
   type LocalStorageSummary
 } from '@/utils/storageManager';
+import { revokeAllMediaObjectUrls } from '@/utils/mediaUrlRegistry';
+import type { ContactItem, LocalConversation } from '@/types/contact';
 import {
   loadNotificationSettings,
   requestDesktopNotificationPermission,
@@ -230,11 +268,37 @@ const storageSummary = reactive<LocalStorageSummary>({
   conversationCount: 0
 });
 
+const BACKUP_STALE_MS = 30 * 24 * 60 * 60 * 1000;
+
 const lastBackupLabel = computed(() => {
   if (!lastBackupAt.value) return '';
   const d = new Date(lastBackupAt.value);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 });
+
+const backupIsStale = computed(() => {
+  if (!lastBackupAt.value) return false;
+  return Date.now() - lastBackupAt.value > BACKUP_STALE_MS;
+});
+
+const backupNeedsAttention = computed(() => !lastBackupAt.value || backupIsStale.value);
+
+const totalContactsCount = computed(() => (store.state.contacts as ContactItem[]).length);
+
+const verifiedContactsCount = computed(() => {
+  const meId = currentUser.value?.id;
+  const contacts = store.state.contacts as ContactItem[];
+  const contactIds = new Set(contacts.map((c) => c.peer_id));
+  const convs = store.state.conversations as LocalConversation[];
+  return convs.filter(
+    (c) => c.peerId !== meId && contactIds.has(c.peerId) && Boolean(c.safetyVerifiedDigits)
+  ).length;
+});
+
+function handleClearMediaCache(): void {
+  revokeAllMediaObjectUrls();
+  ElMessage.success(t('settings.clearMediaCacheSuccess'));
+}
 
 const prekeyStatusText = computed(() => {
   if (prekeyLoading.value) return t('settings.secPrekeyLoading');
@@ -518,6 +582,11 @@ async function handleClearAll(): Promise<void> {
   font-size: 11.5px;
   color: @text-secondary;
   margin-top: 2px;
+
+  &.is-amber {
+    color: @burn-color;
+    font-weight: 500;
+  }
 }
 
 .sec-ok-dot {
@@ -532,6 +601,24 @@ async function handleClearAll(): Promise<void> {
   flex-shrink: 0;
 }
 
+.sec-count-badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background-color: @bg-subtle;
+  color: @text-secondary;
+  border: 1px solid @border-color;
+  flex-shrink: 0;
+
+  &.active {
+    background-color: @verified-bg;
+    color: @verified-color;
+    border-color: rgba(16, 185, 129, 0.25);
+  }
+}
+
 .sec-pill-btn {
   border: 1px solid @verified-color;
   background-color: @bg-surface;
@@ -542,10 +629,34 @@ async function handleClearAll(): Promise<void> {
   border-radius: 999px;
   cursor: pointer;
   flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 
   &:hover {
     background-color: @verified-color;
     color: #ffffff;
+  }
+
+  &.amber {
+    border-color: @burn-color;
+    background-color: @burn-bg;
+    color: @burn-color;
+
+    &:hover {
+      background-color: @burn-color;
+      color: #ffffff;
+    }
+  }
+
+  &.subtle {
+    border-color: @border-color;
+    background-color: @bg-surface;
+    color: @text-secondary;
+
+    &:hover {
+      border-color: @accent-color;
+      background-color: @accent-soft;
+      color: @accent-color;
+    }
   }
 }
 

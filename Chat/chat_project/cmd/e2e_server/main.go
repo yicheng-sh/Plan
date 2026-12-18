@@ -53,6 +53,7 @@ func main() {
 	if err := db.AutoMigrate(
 		&http_model.User{},
 		&http_model.Contact{},
+		&http_model.FriendRequest{},
 		&http_model.MediaObject{},
 		&webSocket_model.OfflineMessage{},
 		&crypto_model.DeviceKey{},
@@ -105,9 +106,9 @@ func main() {
 	authService := service.NewAuthService(userDAO, jwtManager)
 	memStorage := service.NewMemoryObjectStorage()
 	userService := service.NewUserService(userDAO, memStorage)
-	contactService := service.NewContactService(contactDAO, userDAO)
-	keyService := service.NewKeyService(keyDAO)
 	wsHub := theWebsocket.NewHub(nil)
+	contactService := service.NewContactService(contactDAO, userDAO, wsHub)
+	keyService := service.NewKeyService(keyDAO)
 	wsService := service.NewWebSocketService(wsDAO, wsHub)
 
 	engine, err := router.SetupRouter(router.Dependencies{

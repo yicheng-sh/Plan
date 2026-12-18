@@ -15,6 +15,7 @@ export interface ChatWindowListBridge {
   hasMessageEl(id: string): boolean;
   preserveScrollAround(task: () => Promise<void>): Promise<void>;
   closeContextMenu(): void;
+  isContextMenuOpen(): boolean;
   isNearBottom(): boolean;
   notifyNewMessagesWhileScrolledUp(delta: number): void;
   resetScrollFab(): void;
@@ -465,13 +466,94 @@ export function useChatWindowActions(params: {
     }
   }
 
+  function handleEditLastOwnMessage(): void {
+    const lastOwn = [...messages.value]
+      .reverse()
+      .find(
+        (m) =>
+          m.direction === 'out' &&
+          m.contentType === 'text' &&
+          m.status !== 'revoked' &&
+          !m.isViewOnce
+      );
+    if (lastOwn) {
+      startEdit(lastOwn);
+    }
+  }
+
+  async function handleTogglePinMessage(msg: LocalMessage): Promise<void> {
+    if (!conversation.value) return;
+    const isUnpin = conversation.value.pinnedMessageId === msg.id;
+    const ok = (await store.dispatch('setConversationPinnedMessage', {
+      peerId: conversation.value.peerId,
+      message: isUnpin ? null : msg
+    })) as boolean;
+    if (ok) {
+      ElMessage.success(isUnpin ? t('chat.unpinUpdated') : t('chat.pinUpdated'));
+    }
+  }
+
+  async function handleUnpinMessage(): Promise<void> {
+    if (!conversation.value || !conversation.value.pinnedMessageId) return;
+    const ok = (await store.dispatch('setConversationPinnedMessage', {
+      peerId: conversation.value.peerId,
+      message: null
+    })) as boolean;
+    if (ok) {
+      ElMessage.success(t('chat.unpinUpdated'));
+    }
+  }
+
   function handleGlobalShortcut(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && selectionMode.value) {
-      event.preventDefault();
-      exitSelectionMode();
+    if (event.key === 'Escape') {
+      if (listRef.value?.isContextMenuOpen()) {
+        event.preventDefault();
+        listRef.value.closeContextMenu();
+        return;
+      }
+      if (lightbox.visible) {
+        event.preventDefault();
+        void handleCloseLightbox();
+        return;
+      }
+      if (cryptoProofVisible.value) {
+        event.preventDefault();
+        cryptoProofVisible.value = false;
+        return;
+      }
+      if (forwardDialogVisible.value) {
+        event.preventDefault();
+        forwardDialogVisible.value = false;
+        return;
+      }
+      if (safetyDrawerVisible.value) {
+        event.preventDefault();
+        safetyDrawerVisible.value = false;
+        return;
+      }
+      if (inChatSearchOpen.value) {
+        event.preventDefault();
+        closeInChatSearch();
+        return;
+      }
+      if (selectionMode.value) {
+        event.preventDefault();
+        exitSelectionMode();
+        return;
+      }
+      if (editingTarget.value) {
+        event.preventDefault();
+        cancelEdit();
+        return;
+      }
+      if (replyTarget.value) {
+        event.preventDefault();
+        replyTarget.value = null;
+        return;
+      }
       return;
     }
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && conversation.value) {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f' && conversation.value) {
       event.preventDefault();
       if (inChatSearchOpen.value) closeInChatSearch();
       else openInChatSearch();
@@ -633,6 +715,9 @@ export function useChatWindowActions(params: {
     closeInChatSearch,
     stepInChatMatch,
     handleMoreCommand,
+    handleTogglePinMessage,
+    handleUnpinMessage,
+    handleEditLastOwnMessage,
     handleGlobalShortcut,
     openCryptoProof,
     openSafetyDrawer,

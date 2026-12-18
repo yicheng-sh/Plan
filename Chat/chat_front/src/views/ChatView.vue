@@ -1,12 +1,21 @@
 <template>
-  <div class="chat-shell" :class="{ 'mobile-chat-open': activeConversation !== null }">
+  <div
+    class="chat-shell"
+    :class="{
+      'mobile-chat-open': activeConversation !== null,
+      'is-app-locked': isLocked
+    }"
+  >
     <ConversationSidebar
+      v-if="!isLocked"
+      ref="sidebarRef"
       class="shell-sidebar"
       @open-add-contact="addDialogVisible = true"
       @account-command="handleAccountCommand"
     />
 
     <ChatWindow
+      v-if="!isLocked"
       class="shell-main"
       :conversation="activeConversation"
       @back="handleMobileBack"
@@ -52,8 +61,9 @@ const backupDialogVisible = ref(false);
 const privacyDialogVisible = ref(false);
 const settingsDialogVisible = ref(false);
 const accountDialogsRef = ref<InstanceType<typeof AccountDialogs>>();
+const sidebarRef = ref<InstanceType<typeof ConversationSidebar>>();
 
-const { lockNow } = usePrivacyGuard(true);
+const { isLocked, lockNow } = usePrivacyGuard(true);
 
 useBurnTimer(
   () => (store.getters.currentUser as UserProfile | null)?.id,
@@ -94,7 +104,16 @@ function handleOpenBackupFromSettings(): void {
   backupDialogVisible.value = true;
 }
 
+function handleGlobalSearchShortcut(event: KeyboardEvent): void {
+  if (isLocked.value) return;
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    sidebarRef.value?.focusSearch();
+  }
+}
+
 onMounted(async () => {
+  window.addEventListener('keydown', handleGlobalSearchShortcut);
   try {
     await store.dispatch('initCryptoKeys');
     await store.dispatch('loadWorkspaceData');
@@ -106,6 +125,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleGlobalSearchShortcut);
   store.dispatch('disconnectWebSocket');
 });
 </script>

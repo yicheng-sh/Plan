@@ -60,3 +60,65 @@ type AddContactRequest struct {
 type UpdateContactStatusRequest struct {
 	Status int8 `json:"status" binding:"required,oneof=1 2"`
 }
+
+const (
+	FriendRequestStatusPending  int8 = 0
+	FriendRequestStatusAccepted int8 = 1
+	FriendRequestStatusRejected int8 = 2
+)
+
+// FriendRequest maps to the `friend_requests` table in MySQL.
+type FriendRequest struct {
+	ID         uint64    `gorm:"primaryKey;autoIncrement" json:"id"`
+	FromUserID uint64    `gorm:"not null;index;uniqueIndex:uk_friend_req_pair" json:"from_user_id"`
+	ToUserID   uint64    `gorm:"not null;index;uniqueIndex:uk_friend_req_pair" json:"to_user_id"`
+	Message    string    `gorm:"type:varchar(120);not null;default:''" json:"message"`
+	Status     int8      `gorm:"type:tinyint;not null;default:0;index" json:"status"`
+	CreatedAt  time.Time `gorm:"not null" json:"created_at"`
+	UpdatedAt  time.Time `gorm:"not null" json:"updated_at"`
+}
+
+func (FriendRequest) TableName() string {
+	return "friend_requests"
+}
+
+type CreateFriendRequestPayload struct {
+	ToUserID uint64 `json:"to_user_id"`
+	Username string `json:"username"`
+	Message  string `json:"message" binding:"omitempty,max=120"`
+}
+
+type RespondFriendRequestPayload struct {
+	Action string `json:"action" binding:"required,oneof=accept reject"`
+}
+
+type FriendRequestItem struct {
+	ID         uint64    `json:"id"`
+	FromUserID uint64    `json:"from_user_id"`
+	ToUserID   uint64    `json:"to_user_id"`
+	PeerID     uint64    `json:"peer_id"`
+	Username   string    `json:"username"`
+	Nickname   string    `json:"nickname"`
+	AvatarURL  string    `json:"avatar_url"`
+	Bio        string    `json:"bio"`
+	Message    string    `json:"message"`
+	Status     int8      `json:"status"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+type FriendRequestListResponse struct {
+	Incoming []FriendRequestItem `json:"incoming"`
+	Outgoing []FriendRequestItem `json:"outgoing"`
+}
+
+type CreateFriendRequestResponse struct {
+	Request      FriendRequestItem `json:"request"`
+	AutoAccepted bool              `json:"auto_accepted"`
+	Contact      *ContactItem      `json:"contact,omitempty"`
+}
+
+type RespondFriendRequestResponse struct {
+	Request FriendRequestItem `json:"request"`
+	Contact *ContactItem      `json:"contact,omitempty"`
+}

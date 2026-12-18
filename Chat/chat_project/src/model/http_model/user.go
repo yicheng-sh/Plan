@@ -10,9 +10,10 @@ type User struct {
 	Nickname        string    `gorm:"type:varchar(64);not null" json:"nickname"`
 	AvatarURL       string    `gorm:"type:varchar(255);not null;default:''" json:"avatar_url"`
 	Bio             string    `gorm:"type:varchar(160);not null;default:''" json:"bio"`
-	HideOnline      bool      `gorm:"not null;default:false" json:"hide_online"`
-	HideReadReceipt bool      `gorm:"not null;default:false" json:"hide_read_receipt"`
-	CreatedAt       time.Time `gorm:"not null" json:"created_at"`
+	HideOnline            bool      `gorm:"not null;default:false" json:"hide_online"`
+	HideReadReceipt       bool      `gorm:"not null;default:false" json:"hide_read_receipt"`
+	AllowSearchByUsername bool      `gorm:"not null;default:true" json:"allow_search_by_username"`
+	CreatedAt             time.Time `gorm:"not null" json:"created_at"`
 	UpdatedAt       time.Time `gorm:"not null" json:"updated_at"`
 }
 
@@ -44,33 +45,36 @@ type UpdateProfileRequest struct {
 	Nickname        *string `json:"nickname" binding:"omitempty,min=1,max=64"`
 	AvatarURL       *string `json:"avatar_url" binding:"omitempty,max=255"`
 	Bio             *string `json:"bio" binding:"omitempty,max=120"`
-	HideOnline      *bool   `json:"hide_online"`
-	HideReadReceipt *bool   `json:"hide_read_receipt"`
+	HideOnline            *bool   `json:"hide_online"`
+	HideReadReceipt       *bool   `json:"hide_read_receipt"`
+	AllowSearchByUsername *bool   `json:"allow_search_by_username"`
 }
 
 type UserProfile struct {
-	ID              uint64    `json:"id"`
-	Username        string    `json:"username"`
-	Nickname        string    `json:"nickname"`
-	AvatarURL       string    `json:"avatar_url"`
-	Bio             string    `json:"bio"`
-	HideOnline      bool      `json:"hide_online"`
-	HideReadReceipt bool      `json:"hide_read_receipt"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID                    uint64    `json:"id"`
+	Username              string    `json:"username"`
+	Nickname              string    `json:"nickname"`
+	AvatarURL             string    `json:"avatar_url"`
+	Bio                   string    `json:"bio"`
+	HideOnline            bool      `json:"hide_online"`
+	HideReadReceipt       bool      `json:"hide_read_receipt"`
+	AllowSearchByUsername bool      `json:"allow_search_by_username"`
+	CreatedAt             time.Time `json:"created_at"`
+	UpdatedAt             time.Time `json:"updated_at"`
 }
 
 func ToUserProfile(u *User) UserProfile {
 	return UserProfile{
-		ID:              u.ID,
-		Username:        u.Username,
-		Nickname:        u.Nickname,
-		AvatarURL:       u.AvatarURL,
-		Bio:             u.Bio,
-		HideOnline:      u.HideOnline,
-		HideReadReceipt: u.HideReadReceipt,
-		CreatedAt:       u.CreatedAt,
-		UpdatedAt:       u.UpdatedAt,
+		ID:                    u.ID,
+		Username:              u.Username,
+		Nickname:              u.Nickname,
+		AvatarURL:             u.AvatarURL,
+		Bio:                   u.Bio,
+		HideOnline:            u.HideOnline,
+		HideReadReceipt:       u.HideReadReceipt,
+		AllowSearchByUsername: u.AllowSearchByUsername,
+		CreatedAt:             u.CreatedAt,
+		UpdatedAt:             u.UpdatedAt,
 	}
 }
 

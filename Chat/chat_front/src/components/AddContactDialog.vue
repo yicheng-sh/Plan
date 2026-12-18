@@ -24,28 +24,42 @@
       {{ errorMsg }}
     </div>
 
-    <div v-if="foundUser" class="found-card">
-      <UserAvatar
-        :src="foundUser.avatar_url"
-        :name="foundUser.nickname || foundUser.username"
-        :seed="foundUser.id"
-        :size="46"
-      />
-      <div class="found-meta">
-        <div class="found-name">{{ foundUser.nickname }}</div>
-        <div class="found-username">@{{ foundUser.username }}</div>
-        <div v-if="foundUser.bio" class="found-bio">{{ foundUser.bio }}</div>
+    <div v-if="foundUser" class="found-card-wrap">
+      <div class="found-card">
+        <UserAvatar
+          :src="foundUser.avatar_url"
+          :name="foundUser.nickname || foundUser.username"
+          :seed="foundUser.id"
+          :size="46"
+        />
+        <div class="found-meta">
+          <div class="found-name">{{ foundUser.nickname }}</div>
+          <div class="found-username">@{{ foundUser.username }}</div>
+          <div v-if="foundUser.bio" class="found-bio">{{ foundUser.bio }}</div>
+        </div>
+        <el-button
+          v-if="!isSelf"
+          type="primary"
+          size="small"
+          data-testid="found-action-btn"
+          :loading="adding"
+          @click="handleAddContact"
+        >
+          {{ alreadyContact ? t('addContact.sendMessage') : t('addContact.sendRequest') }}
+        </el-button>
+        <span v-else class="self-tag">{{ t('addContact.selfTag') }}</span>
       </div>
-      <el-button
-        v-if="!isSelf"
-        type="primary"
-        size="small"
-        :loading="adding"
-        @click="handleAddContact"
-      >
-        {{ alreadyContact ? t('addContact.sendMessage') : t('addContact.addAndChat') }}
-      </el-button>
-      <span v-else class="self-tag">{{ t('addContact.selfTag') }}</span>
+
+      <el-input
+        v-if="!isSelf && !alreadyContact"
+        v-model="requestMessage"
+        maxlength="120"
+        show-word-limit
+        class="request-note-input"
+        data-testid="friend-request-note-input"
+        :placeholder="t('addContact.requestMessagePlaceholder')"
+        @keyup.enter="handleAddContact"
+      />
     </div>
   </el-dialog>
 </template>
@@ -59,7 +73,11 @@ import UserAvatar from '@/components/UserAvatar.vue';
 import { searchUserByExactUsername } from '@/api/contact';
 import { extractApiErrorMessage } from '@/api/http';
 import type { UserProfile } from '@/types/auth';
-import type { ContactItem, PublicUserSummary } from '@/types/contact';
+import type {
+  ContactItem,
+  CreateFriendRequestResponse,
+  PublicUserSummary
+} from '@/types/contact';
 import { logger } from '@/utils/logger';
 
 defineProps<{
@@ -76,6 +94,7 @@ const store = useStore();
 const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,32}$/;
 
 const usernameInput = ref('');
+const requestMessage = ref('');
 const searching = ref(false);
 const adding = ref(false);
 const errorMsg = ref('');
@@ -91,6 +110,7 @@ const alreadyContact = computed(() => {
 
 function resetState(): void {
   usernameInput.value = '';
+  requestMessage.value = '';
   errorMsg.value = '';
   foundUser.value = null;
 }
@@ -120,15 +140,36 @@ async function handleAddContact(): Promise<void> {
   if (!foundUser.value) return;
   adding.value = true;
   try {
-    const contact = (await store.dispatch('addContactAndOpen', {
-      peer_id: foundUser.value.id
-    })) as ContactItem;
-    ElMessage.success(t('addContact.addedSuccess', { name: contact.nickname }));
-    emit('added', contact);
+    if (alreadyContact.value) {
+      const contacts = store.state.contacts as ContactItem[];
+      const existing = contacts.find((c) => c.peer_id === foundUser.value?.id);
+      if (existing) {
+        await store.dispatch('openConversationForContact', existing);
+        emit('added', existing);
+      }
+      emit('update:modelValue', false);
+      return;
+    }
+
+    const res = (await store.dispatch('sendFriendRequest', {
+      to_user_id: foundUser.value.id,
+      message: requestMessage.value.trim()
+    })) as CreateFriendRequestResponse;
+
+    if (res.auto_accepted && res.contact) {
+      ElMessage.success(t('addContact.requestAutoAccepted'));
+      emit('added', res.contact);
+    } else {
+      ElMessage.success(
+        t('addContact.requestSentSuccess', {
+          name: foundUser.value.nickname || foundUser.value.username
+        })
+      );
+    }
     emit('update:modelValue', false);
   } catch (err) {
     ElMessage.error(extractApiErrorMessage(err, t('addContact.addFailed')));
-    logger.warn('contact', 'add_contact', '添加联系人失败', { peer_id: foundUser.value.id }, err);
+    logger.warn('contact', 'send_friend_request', '发送好友申请失败', { peer_id: foundUser.value.id }, err);
   } finally {
     adding.value = false;
   }
@@ -160,8 +201,14 @@ async function handleAddContact(): Promise<void> {
   font-weight: 500;
 }
 
-.found-card {
+.found-card-wrap {
   margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.found-card {
   padding: 14px 16px;
   border: 1px solid @glass-border;
   border-radius: @radius-lg;
@@ -170,6 +217,10 @@ async function handleAddContact(): Promise<void> {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.request-note-input {
+  width: 100%;
 }
 
 .found-meta {

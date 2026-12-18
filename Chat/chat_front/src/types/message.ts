@@ -6,7 +6,8 @@ export type MessageContentType =
   | 'system'
   | 'burn_timer_update'
   | 'edit'
-  | 'reaction';
+  | 'reaction'
+  | 'pin_update';
 
 export const PRESET_REACTION_EMOJIS = ['👍', '❤️', '😂', '🔥', '👀', '🙏'] as const;
 
@@ -52,6 +53,7 @@ export interface MessagePlaintext {
   media?: MediaAttachmentMeta;
   edit_target_id?: string;
   reaction?: MessageReactionPayload;
+  pin_target_id?: string | null;
 }
 
 /**
@@ -133,4 +135,23 @@ export interface PeerPresence {
   online: boolean;
   last_seen: number;
   hidden?: boolean;
+}
+
+export interface ContactRequestEventPayload {
+  request_id: number;
+  from_user_id: number;
+  username: string;
+  nickname: string;
+  avatar_url: string;
+  message: string;
+  created_at: number;
+}
+
+export interface ContactAcceptedEventPayload {
+  request_id: number;
+  peer_id: number;
+  username: string;
+  nickname: string;
+  avatar_url: string;
+  accepted_at: number;
 }

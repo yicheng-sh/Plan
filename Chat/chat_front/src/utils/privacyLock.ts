@@ -7,6 +7,8 @@ import {
 
 const PRIVACY_STORAGE_KEY = 'chat_privacy_guard_v1';
 const LOCK_PBKDF2_ITERATIONS = 100000;
+export const MAX_LOCK_FAILED_ATTEMPTS = 5;
+export const LOCK_COOLDOWN_MS = 30_000;
 
 export type AutoLockTimeoutSeconds = 0 | 60 | 300 | 900;
 
@@ -23,6 +25,8 @@ export interface PrivacyGuardSettings {
   hashB64: string;
   autoLockSeconds: AutoLockTimeoutSeconds;
   blurOnBackground: boolean;
+  failedAttempts: number;
+  lockoutUntilMs: number;
 }
 
 export function getDefaultPrivacySettings(): PrivacyGuardSettings {
@@ -31,7 +35,9 @@ export function getDefaultPrivacySettings(): PrivacyGuardSettings {
     saltB64: '',
     hashB64: '',
     autoLockSeconds: 300,
-    blurOnBackground: false
+    blurOnBackground: false,
+    failedAttempts: 0,
+    lockoutUntilMs: 0
   };
 }
 
@@ -53,16 +59,60 @@ export function loadPrivacySettings(): PrivacyGuardSettings {
       saltB64: typeof parsed.saltB64 === 'string' ? parsed.saltB64 : '',
       hashB64: typeof parsed.hashB64 === 'string' ? parsed.hashB64 : '',
       autoLockSeconds: validTimeout,
-      blurOnBackground: Boolean(parsed.blurOnBackground)
+      blurOnBackground: Boolean(parsed.blurOnBackground),
+      failedAttempts:
+        typeof parsed.failedAttempts === 'number' && parsed.failedAttempts >= 0
+          ? Math.floor(parsed.failedAttempts)
+          : 0,
+      lockoutUntilMs:
+        typeof parsed.lockoutUntilMs === 'number' && parsed.lockoutUntilMs > 0
+          ? Math.floor(parsed.lockoutUntilMs)
+          : 0
     };
   } catch {
     return getDefaultPrivacySettings();
   }
 }
 
-export function savePrivacySettings(settings: PrivacyGuardSettings): void {
+export function getRemainingCooldownSeconds(lockoutUntilMs: number, nowMs = Date.now()): number {
+  if (!lockoutUntilMs || lockoutUntilMs <= nowMs) return 0;
+  return Math.ceil((lockoutUntilMs - nowMs) / 1000);
+}
+
+/**
+ * Evaluates consecutive failed unlock attempts:
+ * triggers a 30-second cooldown when failedAttempts reaches 5 (MAX_LOCK_FAILED_ATTEMPTS).
+ */
+export function evaluateLockFailure(
+  currentFailedAttempts: number,
+  nowMs = Date.now()
+): { failedAttempts: number; lockoutUntilMs: number; triggeredCooldown: boolean } {
+  const nextFailed = Math.max(0, currentFailedAttempts) + 1;
+  if (nextFailed >= MAX_LOCK_FAILED_ATTEMPTS) {
+    return {
+      failedAttempts: 0,
+      lockoutUntilMs: nowMs + LOCK_COOLDOWN_MS,
+      triggeredCooldown: true
+    };
+  }
+  return {
+    failedAttempts: nextFailed,
+    lockoutUntilMs: 0,
+    triggeredCooldown: false
+  };
+}
+
+export function savePrivacySettings(
+  settings: Omit<PrivacyGuardSettings, 'failedAttempts' | 'lockoutUntilMs'> &
+    Partial<Pick<PrivacyGuardSettings, 'failedAttempts' | 'lockoutUntilMs'>>
+): void {
   if (typeof localStorage !== 'undefined') {
-    localStorage.setItem(PRIVACY_STORAGE_KEY, JSON.stringify(settings));
+    const normalized: PrivacyGuardSettings = {
+      ...settings,
+      failedAttempts: settings.failedAttempts ?? 0,
+      lockoutUntilMs: settings.lockoutUntilMs ?? 0
+    };
+    localStorage.setItem(PRIVACY_STORAGE_KEY, JSON.stringify(normalized));
   }
 }
 

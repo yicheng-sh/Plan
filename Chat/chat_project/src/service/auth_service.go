@@ -63,9 +63,10 @@ func (s *AuthService) Register(ctx context.Context, req http_model.RegisterReque
 	}
 
 	user := &http_model.User{
-		Username:     username,
-		PasswordHash: passwordHash,
-		Nickname:     nickname,
+		Username:              username,
+		PasswordHash:          passwordHash,
+		Nickname:              nickname,
+		AllowSearchByUsername: true,
 	}
 	if err := s.userDAO.Create(ctx, user); err != nil {
 		if errors.Is(err, dao.ErrUserAlreadyExists) {

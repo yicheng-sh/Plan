@@ -119,6 +119,15 @@
           </div>
           <el-switch v-model="profileForm.hide_read_receipt" />
         </div>
+        <div class="switch-row">
+          <div class="switch-meta">
+            <span class="switch-title">{{ t('account.allowSearchByUsername') }}</span>
+          </div>
+          <el-switch
+            v-model="profileForm.allow_search_by_username"
+            data-testid="allow-search-switch"
+          />
+        </div>
       </div>
     </el-form>
 
@@ -230,7 +239,8 @@ const profileForm = reactive({
   bio: '',
   avatar_url: '',
   hide_online: false,
-  hide_read_receipt: false
+  hide_read_receipt: false,
+  allow_search_by_username: true
 });
 
 const passwordForm = reactive({
@@ -292,6 +302,7 @@ function openProfile(): void {
   profileForm.avatar_url = user.value?.avatar_url ?? '';
   profileForm.hide_online = user.value?.hide_online ?? false;
   profileForm.hide_read_receipt = user.value?.hide_read_receipt ?? false;
+  profileForm.allow_search_by_username = user.value?.allow_search_by_username ?? true;
   profileVisible.value = true;
 }
 
@@ -372,7 +383,8 @@ async function handleSaveProfile(): Promise<void> {
       bio: profileForm.bio.trim(),
       avatar_url: profileForm.avatar_url.trim(),
       hide_online: profileForm.hide_online,
-      hide_read_receipt: profileForm.hide_read_receipt
+      hide_read_receipt: profileForm.hide_read_receipt,
+      allow_search_by_username: profileForm.allow_search_by_username
     });
     ElMessage.success(t('account.profileUpdated'));
     profileVisible.value = false;

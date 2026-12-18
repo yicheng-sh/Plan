@@ -14,15 +14,38 @@
           type="password"
           show-password
           maxlength="8"
+          :disabled="cooldownRemainingSec > 0 || verifying"
           :placeholder="t('privacy.unlockPlaceholder')"
           @keyup.enter="handleUnlock"
         />
-        <el-button type="primary" class="unlock-btn" :loading="verifying" @click="handleUnlock">
-          {{ t('privacy.unlockBtn') }}
+        <el-button
+          type="primary"
+          class="unlock-btn"
+          :loading="verifying"
+          :disabled="cooldownRemainingSec > 0"
+          @click="handleUnlock"
+        >
+          {{
+            cooldownRemainingSec > 0
+              ? t('privacy.cooldownBtn', { sec: cooldownRemainingSec })
+              : t('privacy.unlockBtn')
+          }}
         </el-button>
       </div>
 
-      <p v-if="errorMsg" class="unlock-error">{{ errorMsg }}</p>
+      <p v-if="cooldownRemainingSec > 0" class="unlock-error" data-testid="lock-cooldown-msg">
+        {{ t('privacy.cooldownNotice', { sec: cooldownRemainingSec }) }}
+      </p>
+      <p v-else-if="errorMsg" class="unlock-error">{{ errorMsg }}</p>
+
+      <button
+        type="button"
+        class="forgot-pin-btn"
+        data-testid="forgot-pin-logout-btn"
+        @click="handleForgotPinLogout"
+      >
+        {{ t('privacy.forgotPinAction') }}
+      </button>
     </div>
   </div>
 
@@ -37,18 +60,35 @@
 
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import ChatIcon from '@/components/ChatIcon.vue';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
+import { MAX_LOCK_FAILED_ATTEMPTS } from '@/utils/privacyLock';
 
 const { t } = useI18n();
-const { isLocked, isBackgroundBlurred, unlockWithPasscode } = usePrivacyGuard(false);
+const store = useStore();
+const router = useRouter();
+const {
+  settings,
+  isLocked,
+  isBackgroundBlurred,
+  cooldownRemainingSec,
+  unlockWithPasscode,
+  disableAppLock,
+  resetOnLogout
+} = usePrivacyGuard(false);
 
 const passcodeInput = ref('');
 const errorMsg = ref('');
 const verifying = ref(false);
 
 async function handleUnlock(): Promise<void> {
+  if (cooldownRemainingSec.value > 0) {
+    return;
+  }
   if (!passcodeInput.value) {
     errorMsg.value = t('privacy.unlockPlaceholder');
     return;
@@ -59,12 +99,35 @@ async function handleUnlock(): Promise<void> {
     const ok = await unlockWithPasscode(passcodeInput.value);
     if (ok) {
       passcodeInput.value = '';
+    } else if (cooldownRemainingSec.value > 0) {
+      passcodeInput.value = '';
+      errorMsg.value = t('privacy.cooldownNotice', { sec: cooldownRemainingSec.value });
     } else {
-      errorMsg.value = t('privacy.wrongPasscode');
+      const left = Math.max(1, MAX_LOCK_FAILED_ATTEMPTS - settings.failedAttempts);
+      errorMsg.value = t('privacy.wrongPasscodeAttempts', { left });
     }
   } finally {
     verifying.value = false;
   }
+}
+
+async function handleForgotPinLogout(): Promise<void> {
+  try {
+    await ElMessageBox.confirm(t('privacy.forgotPinConfirmBody'), t('privacy.forgotPinConfirmTitle'), {
+      type: 'warning',
+      confirmButtonText: t('account.confirmLogout'),
+      cancelButtonText: t('common.cancel')
+    });
+  } catch {
+    return;
+  }
+  passcodeInput.value = '';
+  errorMsg.value = '';
+  disableAppLock();
+  resetOnLogout();
+  await store.dispatch('logout', { clearLocalRecords: true });
+  ElMessage.success(t('account.logoutSuccess'));
+  await router.push({ name: 'login' });
 }
 </script>
 
@@ -136,6 +199,23 @@ async function handleUnlock(): Promise<void> {
   color: @danger-color !important;
   font-size: 12px !important;
   font-weight: 500;
+}
+
+.forgot-pin-btn {
+  margin-top: 16px;
+  border: none;
+  background: transparent;
+  color: @text-muted;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: @radius-sm;
+  transition: color 0.14s ease, background-color 0.14s ease;
+
+  &:hover {
+    color: @danger-color;
+    background-color: @danger-soft;
+  }
 }
 
 .blur-overlay {

@@ -1,5 +1,7 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import {
+  evaluateLockFailure,
+  getRemainingCooldownSeconds,
   hashAppPasscode,
   loadPrivacySettings,
   savePrivacySettings,
@@ -13,10 +15,32 @@ import { logger } from '@/utils/logger';
 const settingsState = reactive<PrivacyGuardSettings>(loadPrivacySettings());
 const isLocked = ref<boolean>(false);
 const isBackgroundBlurred = ref<boolean>(false);
+const cooldownRemainingSec = ref<number>(getRemainingCooldownSeconds(settingsState.lockoutUntilMs));
 let lastActivityAt = Date.now();
 let listenersAttached = false;
 let idleCheckTimer: ReturnType<typeof setInterval> | null = null;
+let cooldownTickTimer: ReturnType<typeof setInterval> | null = null;
 let lastTouchThrottle = 0;
+
+function syncCooldownTicker(): void {
+  const remaining = getRemainingCooldownSeconds(settingsState.lockoutUntilMs);
+  cooldownRemainingSec.value = remaining;
+  if (remaining > 0 && !cooldownTickTimer) {
+    cooldownTickTimer = setInterval(() => {
+      const next = getRemainingCooldownSeconds(settingsState.lockoutUntilMs);
+      cooldownRemainingSec.value = next;
+      if (next <= 0 && cooldownTickTimer) {
+        clearInterval(cooldownTickTimer);
+        cooldownTickTimer = null;
+        settingsState.lockoutUntilMs = 0;
+        savePrivacySettings({ ...settingsState });
+      }
+    }, 1000);
+  } else if (remaining <= 0 && cooldownTickTimer) {
+    clearInterval(cooldownTickTimer);
+    cooldownTickTimer = null;
+  }
+}
 
 function markActivity(): void {
   const now = Date.now();
@@ -91,12 +115,17 @@ function detachGlobalListeners(): void {
     clearInterval(idleCheckTimer);
     idleCheckTimer = null;
   }
+  if (cooldownTickTimer) {
+    clearInterval(cooldownTickTimer);
+    cooldownTickTimer = null;
+  }
 }
 
 export function usePrivacyGuard(manageLifecycle = false) {
   if (manageLifecycle) {
     onMounted(() => {
       Object.assign(settingsState, loadPrivacySettings());
+      syncCooldownTicker();
       attachGlobalListeners();
     });
     onBeforeUnmount(() => {
@@ -111,6 +140,9 @@ export function usePrivacyGuard(manageLifecycle = false) {
     settingsState.saltB64 = saltB64;
     settingsState.hashB64 = hashB64;
     settingsState.autoLockSeconds = autoLockSeconds;
+    settingsState.failedAttempts = 0;
+    settingsState.lockoutUntilMs = 0;
+    syncCooldownTicker();
     savePrivacySettings({ ...settingsState });
     lastActivityAt = Date.now();
     logger.info('privacy', 'enable_lock', '已启用本地应用密码锁', {
@@ -122,6 +154,9 @@ export function usePrivacyGuard(manageLifecycle = false) {
     settingsState.lockEnabled = false;
     settingsState.saltB64 = '';
     settingsState.hashB64 = '';
+    settingsState.failedAttempts = 0;
+    settingsState.lockoutUntilMs = 0;
+    syncCooldownTicker();
     isLocked.value = false;
     savePrivacySettings({ ...settingsState });
     logger.info('privacy', 'disable_lock', '已关闭本地应用密码锁');
@@ -145,18 +180,38 @@ export function usePrivacyGuard(manageLifecycle = false) {
   function lockNow(): boolean {
     if (!settingsState.lockEnabled) return false;
     isLocked.value = true;
+    syncCooldownTicker();
     logger.info('privacy', 'manual_lock', '用户手动触发一键锁屏');
     return true;
   }
 
   async function unlockWithPasscode(passcode: string): Promise<boolean> {
+    const remaining = getRemainingCooldownSeconds(settingsState.lockoutUntilMs);
+    if (remaining > 0) {
+      cooldownRemainingSec.value = remaining;
+      syncCooldownTicker();
+      return false;
+    }
+
     const ok = await verifyAppPasscode(passcode, settingsState.saltB64, settingsState.hashB64);
     if (ok) {
       isLocked.value = false;
+      settingsState.failedAttempts = 0;
+      settingsState.lockoutUntilMs = 0;
+      syncCooldownTicker();
+      savePrivacySettings({ ...settingsState });
       lastActivityAt = Date.now();
       logger.info('privacy', 'unlock', '应用密码锁已解锁');
     } else {
-      logger.warn('privacy', 'unlock', '应用密码锁解锁失败：口令不匹配');
+      const outcome = evaluateLockFailure(settingsState.failedAttempts);
+      settingsState.failedAttempts = outcome.failedAttempts;
+      settingsState.lockoutUntilMs = outcome.lockoutUntilMs;
+      savePrivacySettings({ ...settingsState });
+      syncCooldownTicker();
+      logger.warn('privacy', 'unlock', '应用密码锁解锁失败：口令不匹配', {
+        failed_attempts: outcome.failedAttempts,
+        triggered_cooldown: outcome.triggeredCooldown
+      });
     }
     return ok;
   }
@@ -170,6 +225,7 @@ export function usePrivacyGuard(manageLifecycle = false) {
     settings: settingsState,
     isLocked,
     isBackgroundBlurred,
+    cooldownRemainingSec,
     enableAppLock,
     disableAppLock,
     updateAutoLockSeconds,

@@ -1,6 +1,8 @@
 import { getWsBaseUrl } from '@/config';
 import { refreshAccessToken, tokenStorage } from '@/api/http';
 import type {
+  ContactAcceptedEventPayload,
+  ContactRequestEventPayload,
   MsgAckPayload,
   MsgDeliverPayload,
   MsgReadPayload,
@@ -21,6 +23,8 @@ export interface WSClientHandlers {
   onRevoke?: (payload: MsgRevokePayload) => void;
   onTyping?: (payload: TypingPayload) => void;
   onPresence?: (payload: PeerPresence) => void;
+  onContactRequest?: (payload: ContactRequestEventPayload) => void;
+  onContactAccepted?: (payload: ContactAcceptedEventPayload) => void;
   onSendTimeout?: (clientMsgId: string) => void;
 }
 
@@ -234,6 +238,16 @@ export class ChatWSClient {
       case 'presence':
         if (frame.payload) {
           this.handlers.onPresence?.(frame.payload as PeerPresence);
+        }
+        break;
+      case 'contact_request':
+        if (frame.payload) {
+          this.handlers.onContactRequest?.(frame.payload as ContactRequestEventPayload);
+        }
+        break;
+      case 'contact_accepted':
+        if (frame.payload) {
+          this.handlers.onContactAccepted?.(frame.payload as ContactAcceptedEventPayload);
         }
         break;
       case 'error':
