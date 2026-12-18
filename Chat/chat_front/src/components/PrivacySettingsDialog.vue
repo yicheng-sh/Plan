@@ -64,8 +64,38 @@
           <el-button size="small" type="primary" plain @click="handleLockNow">
             {{ t('privacy.lockNowBtn') }}
           </el-button>
-          <el-button size="small" type="danger" plain @click="showDisableForm = !showDisableForm">
+          <el-button size="small" plain data-testid="toggle-change-pin-btn" @click="toggleChangeForm">
+            {{ t('privacy.changeLockBtn') }}
+          </el-button>
+          <el-button size="small" type="danger" plain @click="toggleDisableForm">
             {{ t('privacy.disableLockBtn') }}
+          </el-button>
+        </div>
+
+        <div v-if="showChangeForm" class="enable-form" data-testid="change-pin-form">
+          <el-input
+            v-model="verifyPasscode"
+            type="password"
+            show-password
+            maxlength="8"
+            :placeholder="t('privacy.currentPasscodePlaceholder')"
+          />
+          <el-input
+            v-model="newPasscode"
+            type="password"
+            show-password
+            maxlength="8"
+            :placeholder="t('privacy.newPasscodePlaceholder')"
+          />
+          <el-input
+            v-model="confirmPasscode"
+            type="password"
+            show-password
+            maxlength="8"
+            :placeholder="t('privacy.confirmPasscodePlaceholder')"
+          />
+          <el-button type="primary" class="enable-btn" :loading="working" @click="handleChangeLock">
+            {{ t('privacy.confirmChangeBtn') }}
           </el-button>
         </div>
 
@@ -152,6 +182,7 @@ const newPasscode = ref('');
 const confirmPasscode = ref('');
 const verifyPasscode = ref('');
 const selectedTimeout = ref<AutoLockTimeoutSeconds>(300);
+const showChangeForm = ref(false);
 const showDisableForm = ref(false);
 const working = ref(false);
 
@@ -159,7 +190,20 @@ function resetInputs(): void {
   newPasscode.value = '';
   confirmPasscode.value = '';
   verifyPasscode.value = '';
+  showChangeForm.value = false;
   showDisableForm.value = false;
+}
+
+function toggleChangeForm(): void {
+  const next = !showChangeForm.value;
+  resetInputs();
+  showChangeForm.value = next;
+}
+
+function toggleDisableForm(): void {
+  const next = !showDisableForm.value;
+  resetInputs();
+  showDisableForm.value = next;
 }
 
 function handleToggleBlur(val: string | number | boolean): void {
@@ -198,6 +242,36 @@ async function handleEnableLock(): Promise<void> {
     await enableAppLock(newPasscode.value, selectedTimeout.value);
     resetInputs();
     ElMessage.success(t('privacy.lockEnabledSuccess'));
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : t('privacy.lockEnableFailed'));
+  } finally {
+    working.value = false;
+  }
+}
+
+async function handleChangeLock(): Promise<void> {
+  if (!verifyPasscode.value) {
+    ElMessage.warning(t('privacy.enterCurrentPasscodeWarn'));
+    return;
+  }
+  if (!validatePasscodeFormat(newPasscode.value)) {
+    ElMessage.warning(t('privacy.passcodeFormatWarn'));
+    return;
+  }
+  if (newPasscode.value !== confirmPasscode.value) {
+    ElMessage.warning(t('privacy.passcodeMismatchWarn'));
+    return;
+  }
+  working.value = true;
+  try {
+    const ok = await unlockWithPasscode(verifyPasscode.value);
+    if (!ok) {
+      ElMessage.error(t('privacy.currentPasscodeWrong'));
+      return;
+    }
+    await enableAppLock(newPasscode.value, settings.autoLockSeconds);
+    resetInputs();
+    ElMessage.success(t('privacy.lockChangedSuccess'));
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : t('privacy.lockEnableFailed'));
   } finally {

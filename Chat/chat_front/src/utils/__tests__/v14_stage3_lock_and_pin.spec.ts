@@ -119,6 +119,13 @@ describe('V1.4 Stage 3: PIN lock 5-failure 30s cooldown & E2EE pin_update lifecy
     expect(pinnedConv?.pinnedMessageId).toBe('msg-pin-target-1');
     expect(pinnedConv?.pinnedPreview).toBe('Important meeting at 15:00');
 
+    // Editing the pinned message keeps pinnedPreview in sync
+    expect(await convDAO.updatePinnedPreviewIfMatches(200, 'other-msg', 'Ignored')).toBe(false);
+    expect(
+      await convDAO.updatePinnedPreviewIfMatches(200, msg.id, 'Updated meeting at 16:30')
+    ).toBe(true);
+    expect((await convDAO.getByPeerId(200))?.pinnedPreview).toBe('Updated meeting at 16:30');
+
     // Unrelated ID does not clear pinned message
     expect(await convDAO.clearPinnedMessageIfMatches(200, ['other-msg-id'])).toBe(false);
     expect((await convDAO.getByPeerId(200))?.pinnedMessageId).toBe('msg-pin-target-1');

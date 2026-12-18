@@ -399,11 +399,6 @@ function onTextareaInput(event: Event): void {
 }
 
 function onTextareaKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && props.editingTarget) {
-    event.preventDefault();
-    emit('cancel-edit');
-    return;
-  }
   if (
     event.key === 'ArrowUp' &&
     !props.draftText &&

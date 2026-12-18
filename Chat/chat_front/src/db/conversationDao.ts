@@ -195,6 +195,19 @@ export class ConversationDAO {
     });
     return true;
   }
+
+  async updatePinnedPreviewIfMatches(
+    peerId: number,
+    messageId: string,
+    preview: string
+  ): Promise<boolean> {
+    const conv = await this.db.conversations.get(peerId);
+    if (!conv?.pinnedMessageId || conv.pinnedMessageId !== messageId) {
+      return false;
+    }
+    await this.db.conversations.update(peerId, { pinnedPreview: preview });
+    return true;
+  }
 }
 
 export function getConversationDAO(userId?: number | null): ConversationDAO {

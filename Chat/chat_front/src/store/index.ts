@@ -1024,16 +1024,25 @@ export const store = createStore<RootState>({
 
       const updatedList = await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
 
+      const editedPreview = buildPreview(updated.plaintextPayload);
+      const pinnedUpdated = await convDAO.updatePinnedPreviewIfMatches(
+        message.peerId,
+        updated.id,
+        editedPreview
+      );
+
       const latestVisible = [...updatedList]
         .reverse()
         .find((m) => m.contentType !== 'system' && m.status !== 'revoked');
       if (latestVisible && latestVisible.id === updated.id) {
         await convDAO.touchWithMessage({
           peerId: message.peerId,
-          preview: buildPreview(updated.plaintextPayload),
+          preview: editedPreview,
           timestamp: updated.createdAt,
           incrementUnread: false
         });
+        commit('SET_CONVERSATIONS', await convDAO.listSorted());
+      } else if (pinnedUpdated) {
         commit('SET_CONVERSATIONS', await convDAO.listSorted());
       }
 
@@ -1620,16 +1629,24 @@ export const store = createStore<RootState>({
               payload.from_user_id,
               0
             );
+            const editedPreview = buildPreview(edited.plaintextPayload);
+            const pinnedUpdated = await convDAO.updatePinnedPreviewIfMatches(
+              payload.from_user_id,
+              edited.id,
+              editedPreview
+            );
             const latestVisible = [...updatedList]
               .reverse()
               .find((m) => m.contentType !== 'system' && m.status !== 'revoked');
             if (latestVisible && latestVisible.id === edited.id) {
               await convDAO.touchWithMessage({
                 peerId: payload.from_user_id,
-                preview: buildPreview(edited.plaintextPayload),
+                preview: editedPreview,
                 timestamp: edited.createdAt,
                 incrementUnread: false
               });
+              commit('SET_CONVERSATIONS', await convDAO.listSorted());
+            } else if (pinnedUpdated) {
               commit('SET_CONVERSATIONS', await convDAO.listSorted());
             }
           }

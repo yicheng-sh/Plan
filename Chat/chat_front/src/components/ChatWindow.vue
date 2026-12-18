@@ -291,6 +291,7 @@ onBeforeUnmount(() => {
 });
 
 useMobileViewport({
+  syncCssVar: false,
   onKeyboardOpen: () => {
     if (props.conversation && listRef.value?.isNearBottom()) {
       listRef.value.scrollToBottom(true);
