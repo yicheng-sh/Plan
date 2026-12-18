@@ -1,4 +1,4 @@
-import { createStore } from 'vuex';
+import { createStore, type Commit } from 'vuex';
 import { getServerUrl, resetServerUrl, setServerUrl } from '@/config';
 import { tokenStorage } from '@/api/http';
 import { loginAccount, registerAccount } from '@/api/auth';
@@ -133,6 +133,26 @@ function buildPreview(payload: MessagePlaintext): string {
     return tr('system.previewFile', { name: payload.media?.name || '' }).trim();
   }
   return payload.text.replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+
+/**
+ * Refreshes a peer's in-memory message slice while strictly preserving the 50-item pagination window.
+ * Pass `extraSlot = 1` when inserting a newly created message so the top visible row isn't evicted.
+ */
+async function refreshPeerMessageWindow(
+  commit: Commit,
+  state: RootState,
+  userId: number,
+  peerId: number,
+  extraSlot = 0
+): Promise<LocalMessage[]> {
+  const existingLen = state.messagesByPeer[peerId]?.length ?? 0;
+  const windowSize = Math.max(DEFAULT_PAGE_SIZE, existingLen + extraSlot);
+  const msgDAO = getMessageDAO(userId);
+  const page = await msgDAO.listByPeerLatest(peerId, windowSize);
+  commit('SET_PEER_MESSAGES', { peerId, messages: page.messages });
+  commit('SET_PEER_HAS_MORE_HISTORY', { peerId, hasMore: page.hasMore });
+  return page.messages;
 }
 
 export const store = createStore<RootState>({
@@ -406,10 +426,7 @@ export const store = createStore<RootState>({
         createdAt: Date.now()
       };
       await msgDAO.put(warningMsg);
-      commit('SET_PEER_MESSAGES', {
-        peerId: payload.peerId,
-        messages: await msgDAO.listByPeer(payload.peerId)
-      });
+      await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 1);
       logger.warn('crypto', 'identity_changed', '检测到对方身份公钥变更，已插入安全提示', {
         peer_id: payload.peerId
       });
@@ -664,10 +681,7 @@ export const store = createStore<RootState>({
       const updated = await msgDAO.applyMessageReaction(message.id, emoji, me.id, action);
       if (!updated) return null;
 
-      const currentLen = Math.max(DEFAULT_PAGE_SIZE, (state.messagesByPeer[message.peerId] ?? []).length);
-      const page = await msgDAO.listByPeerLatest(message.peerId, currentLen);
-      commit('SET_PEER_MESSAGES', { peerId: message.peerId, messages: page.messages });
-      commit('SET_PEER_HAS_MORE_HISTORY', { peerId: message.peerId, hasMore: page.hasMore });
+      await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
 
       if (message.peerId === me.id) {
         return updated;
@@ -720,12 +734,9 @@ export const store = createStore<RootState>({
       const convDAO = getConversationDAO(me.id);
       await msgDAO.deleteLocalBatch(payload.messageIds);
 
-      const currentLen = Math.max(DEFAULT_PAGE_SIZE, (state.messagesByPeer[payload.peerId] ?? []).length);
-      const page = await msgDAO.listByPeerLatest(payload.peerId, currentLen);
-      commit('SET_PEER_MESSAGES', { peerId: payload.peerId, messages: page.messages });
-      commit('SET_PEER_HAS_MORE_HISTORY', { peerId: payload.peerId, hasMore: page.hasMore });
+      const updatedWindow = await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
 
-      const latestVisible = [...page.messages]
+      const latestVisible = [...updatedWindow]
         .reverse()
         .find((m) => m.contentType !== 'system' && m.status !== 'revoked');
       const existingConv = await convDAO.getByPeerId(payload.peerId);
@@ -853,8 +864,7 @@ export const store = createStore<RootState>({
       const updated = await msgDAO.editMessageText(message.id, trimmed, editedAt, me.id);
       if (!updated) return null;
 
-      const updatedList = await msgDAO.listByPeer(message.peerId);
-      commit('SET_PEER_MESSAGES', { peerId: message.peerId, messages: updatedList });
+      const updatedList = await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
 
       const latestVisible = [...updatedList]
         .reverse()
@@ -991,10 +1001,7 @@ export const store = createStore<RootState>({
 
       if (isSavedMessages) {
         triggerMediaShimmer(clientMsgId);
-        commit('SET_PEER_MESSAGES', {
-          peerId: payload.peerId,
-          messages: await msgDAO.listByPeer(payload.peerId)
-        });
+        await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 1);
         commit('SET_CONVERSATIONS', await convDAO.listSorted());
         logger.info('media', 'send_voice_saved', '收藏夹加密语音条已上传并存入本地', {
           object_key: presign.object_key,
@@ -1003,10 +1010,7 @@ export const store = createStore<RootState>({
         return localMsg;
       }
 
-      commit('SET_PEER_MESSAGES', {
-        peerId: payload.peerId,
-        messages: await msgDAO.listByPeer(payload.peerId)
-      });
+      await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 1);
       commit('SET_CONVERSATIONS', await convDAO.listSorted());
 
       try {
@@ -1019,10 +1023,7 @@ export const store = createStore<RootState>({
         await msgDAO.updateCryptoProof(clientMsgId, proof);
         localMsg.cryptoProof = proof;
         triggerMediaShimmer(clientMsgId);
-        commit('SET_PEER_MESSAGES', {
-          peerId: payload.peerId,
-          messages: await msgDAO.listByPeer(payload.peerId)
-        });
+        await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
         const sent = chatWSClient.sendMessage({
           client_msg_id: clientMsgId,
           to_user_id: payload.peerId,
@@ -1031,18 +1032,12 @@ export const store = createStore<RootState>({
         });
         if (!sent) {
           await msgDAO.updateStatus(clientMsgId, 'failed');
-          commit('SET_PEER_MESSAGES', {
-            peerId: payload.peerId,
-            messages: await msgDAO.listByPeer(payload.peerId)
-          });
+          await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
         }
       } catch (err) {
         logger.error('media', 'send_voice', '加密语音条信封发送失败', { peer_id: payload.peerId }, err);
         await msgDAO.updateStatus(clientMsgId, 'failed');
-        commit('SET_PEER_MESSAGES', {
-          peerId: payload.peerId,
-          messages: await msgDAO.listByPeer(payload.peerId)
-        });
+        await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
       }
 
       logger.info('media', 'send_voice', '端侧加密语音条上传并发送完成', {
@@ -1108,19 +1103,12 @@ export const store = createStore<RootState>({
       });
 
       if (isSavedMessages) {
-        commit('SET_PEER_MESSAGES', {
-          peerId: payload.peerId,
-          messages: await msgDAO.listByPeer(payload.peerId)
-        });
+        await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 1);
         commit('SET_CONVERSATIONS', await convDAO.listSorted());
         return localMsg;
       }
 
-      markMessageAnimating(clientMsgId, 'encrypt-out');
-      commit('SET_PEER_MESSAGES', {
-        peerId: payload.peerId,
-        messages: await msgDAO.listByPeer(payload.peerId)
-      });
+      await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 1);
       commit('SET_CONVERSATIONS', await convDAO.listSorted());
 
       try {
@@ -1128,10 +1116,8 @@ export const store = createStore<RootState>({
         const proof = buildCryptoProof(encrypted.envelopeType, encrypted.ciphertext);
         await msgDAO.updateCryptoProof(clientMsgId, proof);
         localMsg.cryptoProof = proof;
-        commit('SET_PEER_MESSAGES', {
-          peerId: payload.peerId,
-          messages: await msgDAO.listByPeer(payload.peerId)
-        });
+        markMessageAnimating(clientMsgId, 'encrypt-out');
+        await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
         const sent = chatWSClient.sendMessage({
           client_msg_id: clientMsgId,
           to_user_id: payload.peerId,
@@ -1140,18 +1126,12 @@ export const store = createStore<RootState>({
         });
         if (!sent) {
           await msgDAO.updateStatus(clientMsgId, 'failed');
-          commit('SET_PEER_MESSAGES', {
-            peerId: payload.peerId,
-            messages: await msgDAO.listByPeer(payload.peerId)
-          });
+          await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
         }
       } catch (err) {
         logger.error('chat', 'send_message', '消息加密或发送失败', { peer_id: payload.peerId }, err);
         await msgDAO.updateStatus(clientMsgId, 'failed');
-        commit('SET_PEER_MESSAGES', {
-          peerId: payload.peerId,
-          messages: await msgDAO.listByPeer(payload.peerId)
-        });
+        await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
       }
 
       return localMsg;
@@ -1241,10 +1221,7 @@ export const store = createStore<RootState>({
 
       if (isSavedMessages) {
         triggerMediaShimmer(clientMsgId);
-        commit('SET_PEER_MESSAGES', {
-          peerId: payload.peerId,
-          messages: await msgDAO.listByPeer(payload.peerId)
-        });
+        await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 1);
         commit('SET_CONVERSATIONS', await convDAO.listSorted());
         logger.info('media', 'send_media_saved', '收藏夹加密媒体已上传并存入本地', {
           object_key: presign.object_key,
@@ -1253,10 +1230,7 @@ export const store = createStore<RootState>({
         return localMsg;
       }
 
-      commit('SET_PEER_MESSAGES', {
-        peerId: payload.peerId,
-        messages: await msgDAO.listByPeer(payload.peerId)
-      });
+      await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 1);
       commit('SET_CONVERSATIONS', await convDAO.listSorted());
 
       try {
@@ -1269,10 +1243,7 @@ export const store = createStore<RootState>({
         await msgDAO.updateCryptoProof(clientMsgId, proof);
         localMsg.cryptoProof = proof;
         triggerMediaShimmer(clientMsgId);
-        commit('SET_PEER_MESSAGES', {
-          peerId: payload.peerId,
-          messages: await msgDAO.listByPeer(payload.peerId)
-        });
+        await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
         const sent = chatWSClient.sendMessage({
           client_msg_id: clientMsgId,
           to_user_id: payload.peerId,
@@ -1281,18 +1252,12 @@ export const store = createStore<RootState>({
         });
         if (!sent) {
           await msgDAO.updateStatus(clientMsgId, 'failed');
-          commit('SET_PEER_MESSAGES', {
-            peerId: payload.peerId,
-            messages: await msgDAO.listByPeer(payload.peerId)
-          });
+          await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
         }
       } catch (err) {
         logger.error('media', 'send_media', '加密媒体信封发送失败', { peer_id: payload.peerId }, err);
         await msgDAO.updateStatus(clientMsgId, 'failed');
-        commit('SET_PEER_MESSAGES', {
-          peerId: payload.peerId,
-          messages: await msgDAO.listByPeer(payload.peerId)
-        });
+        await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
       }
 
       logger.info('media', 'send_media', '端侧加密媒体上传并发送完成', {
@@ -1309,10 +1274,7 @@ export const store = createStore<RootState>({
       revokeMediaObjectUrl(message.id);
       const msgDAO = getMessageDAO(me.id);
       await msgDAO.consumeViewOnceMedia(message.id);
-      commit('SET_PEER_MESSAGES', {
-        peerId: message.peerId,
-        messages: await msgDAO.listByPeer(message.peerId)
-      });
+      await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
       logger.info('media', 'consume_view_once', '单次查看图片已物理销毁密钥与记录', {
         peer_id: message.peerId,
         client_msg_id: message.id
@@ -1323,10 +1285,7 @@ export const store = createStore<RootState>({
       if (!me || message.direction !== 'out') return;
       const msgDAO = getMessageDAO(me.id);
       await msgDAO.updateStatus(message.id, 'sending');
-      commit('SET_PEER_MESSAGES', {
-        peerId: message.peerId,
-        messages: await msgDAO.listByPeer(message.peerId)
-      });
+      await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
 
       try {
         const encrypted = await getCryptoProvider().encrypt(message.peerId, message.plaintextPayload);
@@ -1338,6 +1297,7 @@ export const store = createStore<RootState>({
             message.plaintextPayload.media?.sha256
           )
         );
+        await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
         const sent = chatWSClient.sendMessage({
           client_msg_id: message.id,
           to_user_id: message.peerId,
@@ -1346,18 +1306,12 @@ export const store = createStore<RootState>({
         });
         if (!sent) {
           await msgDAO.updateStatus(message.id, 'failed');
-          commit('SET_PEER_MESSAGES', {
-            peerId: message.peerId,
-            messages: await msgDAO.listByPeer(message.peerId)
-          });
+          await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
         }
       } catch (err) {
         logger.warn('chat', 'retry_message', '重发消息失败', { client_msg_id: message.id }, err);
         await msgDAO.updateStatus(message.id, 'failed');
-        commit('SET_PEER_MESSAGES', {
-          peerId: message.peerId,
-          messages: await msgDAO.listByPeer(message.peerId)
-        });
+        await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
       }
     },
     async markMessageFailed({ commit, state }, clientMsgId: string): Promise<void> {
@@ -1367,10 +1321,7 @@ export const store = createStore<RootState>({
       const existing = await msgDAO.getById(clientMsgId);
       if (!existing || existing.status !== 'sending') return;
       await msgDAO.updateStatus(clientMsgId, 'failed');
-      commit('SET_PEER_MESSAGES', {
-        peerId: existing.peerId,
-        messages: await msgDAO.listByPeer(existing.peerId)
-      });
+      await refreshPeerMessageWindow(commit, state, me.id, existing.peerId, 0);
     },
     async handleIncomingDeliver({ commit, dispatch, state }, payload: MsgDeliverPayload): Promise<void> {
       const me = state.user;
@@ -1446,19 +1397,7 @@ export const store = createStore<RootState>({
             rx.action
           );
           if (updated) {
-            const loadedLen = Math.max(
-              DEFAULT_PAGE_SIZE,
-              (state.messagesByPeer[payload.from_user_id] ?? []).length
-            );
-            const page = await msgDAO.listByPeerLatest(payload.from_user_id, loadedLen);
-            commit('SET_PEER_MESSAGES', {
-              peerId: payload.from_user_id,
-              messages: page.messages
-            });
-            commit('SET_PEER_HAS_MORE_HISTORY', {
-              peerId: payload.from_user_id,
-              hasMore: page.hasMore
-            });
+            await refreshPeerMessageWindow(commit, state, me.id, payload.from_user_id, 0);
           }
         }
 
@@ -1482,11 +1421,13 @@ export const store = createStore<RootState>({
             payload.from_user_id
           );
           if (edited) {
-            const updatedList = await msgDAO.listByPeer(payload.from_user_id);
-            commit('SET_PEER_MESSAGES', {
-              peerId: payload.from_user_id,
-              messages: updatedList
-            });
+            const updatedList = await refreshPeerMessageWindow(
+              commit,
+              state,
+              me.id,
+              payload.from_user_id,
+              0
+            );
             const latestVisible = [...updatedList]
               .reverse()
               .find((m) => m.contentType !== 'system' && m.status !== 'revoked');
@@ -1558,10 +1499,7 @@ export const store = createStore<RootState>({
           incrementUnread: !isActive
         });
 
-        commit('SET_PEER_MESSAGES', {
-          peerId: payload.from_user_id,
-          messages: await msgDAO.listByPeer(payload.from_user_id)
-        });
+        await refreshPeerMessageWindow(commit, state, me.id, payload.from_user_id, 1);
         commit('SET_CONVERSATIONS', await convDAO.listSorted());
 
         triggerIncomingPrivacyAlert({
@@ -1600,10 +1538,7 @@ export const store = createStore<RootState>({
         return;
       }
 
-      commit('SET_PEER_MESSAGES', {
-        peerId: existing.peerId,
-        messages: await msgDAO.listByPeer(existing.peerId)
-      });
+      await refreshPeerMessageWindow(commit, state, me.id, existing.peerId, 0);
     },
     async sendReadReceiptForPeer({ commit, state }, peerId: number): Promise<void> {
       const me = state.user;
@@ -1613,10 +1548,7 @@ export const store = createStore<RootState>({
       const msgDAO = getMessageDAO(me.id);
       const armedIds = await msgDAO.armIncomingBurnTimers(peerId, localNow);
       if (armedIds.length > 0) {
-        commit('SET_PEER_MESSAGES', {
-          peerId,
-          messages: await msgDAO.listByPeer(peerId)
-        });
+        await refreshPeerMessageWindow(commit, state, me.id, peerId, 0);
       }
 
       const messages = await msgDAO.listByPeer(peerId);
@@ -1665,10 +1597,7 @@ export const store = createStore<RootState>({
       await msgDAO.markOutgoingReadUpTo(payload.peer_id, payload.up_to_msg_id, Date.now(), {
         burnOnly: Boolean(payload.burn_only || (me.hide_read_receipt && payload.force_burn_sync))
       });
-      commit('SET_PEER_MESSAGES', {
-        peerId: payload.peer_id,
-        messages: await msgDAO.listByPeer(payload.peer_id)
-      });
+      await refreshPeerMessageWindow(commit, state, me.id, payload.peer_id, 0);
     },
     async setConversationBurnTtl(
       { commit, dispatch, state },
@@ -1728,12 +1657,10 @@ export const store = createStore<RootState>({
         affectedPeers.add(m.peerId);
       }
 
-      const msgDAO = getMessageDAO(me.id);
       const convDAO = getConversationDAO(me.id);
 
       for (const peerId of affectedPeers) {
-        const remaining = await msgDAO.listByPeer(peerId);
-        commit('SET_PEER_MESSAGES', { peerId, messages: remaining });
+        const remaining = await refreshPeerMessageWindow(commit, state, me.id, peerId, 0);
 
         const latestVisible = [...remaining]
           .reverse()
@@ -1767,8 +1694,7 @@ export const store = createStore<RootState>({
       const convDAO = getConversationDAO(me.id);
       revokeMediaObjectUrl(message.id);
       await msgDAO.markRevoked(message.id);
-      const updatedList = await msgDAO.listByPeer(message.peerId);
-      commit('SET_PEER_MESSAGES', { peerId: message.peerId, messages: updatedList });
+      const updatedList = await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
 
       const last = updatedList[updatedList.length - 1];
       if (last && last.id === message.id) {
@@ -1793,8 +1719,7 @@ export const store = createStore<RootState>({
 
       const revoked = await msgDAO.markRevoked(payload.target_client_msg_id);
       if (revoked) {
-        const updatedList = await msgDAO.listByPeer(revoked.peerId);
-        commit('SET_PEER_MESSAGES', { peerId: revoked.peerId, messages: updatedList });
+        const updatedList = await refreshPeerMessageWindow(commit, state, me.id, revoked.peerId, 0);
 
         const last = updatedList[updatedList.length - 1];
         if (last && last.id === revoked.id) {
@@ -1816,16 +1741,10 @@ export const store = createStore<RootState>({
         });
       }
     },
-    async deleteLocalMessage({ commit, state }, message: LocalMessage): Promise<void> {
-      const me = state.user;
-      if (!me) return;
-      const msgDAO = getMessageDAO(me.id);
-      await msgDAO.deleteLocal(message.id);
-      const updatedList = await msgDAO.listByPeer(message.peerId);
-      commit('SET_PEER_MESSAGES', { peerId: message.peerId, messages: updatedList });
-      logger.info('chat', 'delete_local_message', '已删除本地消息记录', {
-        peer_id: message.peerId,
-        client_msg_id: message.id
+    async deleteLocalMessage({ dispatch }, message: LocalMessage): Promise<void> {
+      await dispatch('deleteLocalMessagesBatch', {
+        peerId: message.peerId,
+        messageIds: [message.id]
       });
     },
     handleIncomingTyping({ commit }, payload: TypingPayload): void {

@@ -498,10 +498,12 @@ function runTextCryptoWave(msg: LocalMessage, kind: MessageMotionKind): void {
   // Cap animated prefix to 96 chars for long texts (>200 chars) to prevent paragraph height jitter
   const animLen = fullText.length > 200 ? 96 : fullText.length;
   const suffix = fullText.slice(animLen);
-  const cipherSource =
-    msg.cryptoProof?.ciphertextPreview && msg.cryptoProof.ciphertextPreview.length >= 16
-      ? msg.cryptoProof.ciphertextPreview
+  const resolveCipherSource = (): string => {
+    const latest = props.messages.find((m) => m.id === msg.id) ?? msg;
+    return latest.cryptoProof?.ciphertextPreview && latest.cryptoProof.ciphertextPreview.length >= 16
+      ? latest.cryptoProof.ciphertextPreview
       : BASE64_CHARSET;
+  };
 
   // Deliberate cinema-grade pacing so users clearly witness plaintext <-> ciphertext transformation
   const durationMs = kind === 'encrypt-out' ? 920 : 960;
@@ -527,6 +529,7 @@ function runTextCryptoWave(msg: LocalMessage, kind: MessageMotionKind): void {
     }
 
     const tick = Math.floor(elapsed / 52);
+    const cipherSource = resolveCipherSource();
 
     if (kind === 'encrypt-out') {
       // Phase 1 (0..380ms): Plaintext sweeps left-to-right into glowing emerald Base64 ciphertext

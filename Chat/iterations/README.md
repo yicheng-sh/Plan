@@ -20,6 +20,7 @@
 | **V1.1** | 已落盘（待 V1.2 首模块修 2 处回归） | V1.0.1 遗留收口、本地零知识全文搜索、端对端加密消息编辑、加密语音条、隐私桌面通知与 PWA 打磨 | [`v1.1/01-V1.1-FEATURES-AND-POLISH.md`](./v1.1/01-V1.1-FEATURES-AND-POLISH.md) |
 | **V1.2** | 已落盘（6/6 模块，待 V1.3 收口 3 处 UI 体验） | V1.1 缺陷修复（`edit_target_id` 透传、草稿隔离）、E2EE 表情回应、日期分隔与分页跳转、会话本地媒体库、多选与媒体转发、`ChatWindow` 解耦 | [`v1.2/01-V1.2-FIXES-AND-EXPERIENCE.md`](./v1.2/01-V1.2-FIXES-AND-EXPERIENCE.md) |
 | **V1.3** | 已落盘（Stage A + Stage B 全量完成） | 3 项 UI 缺陷修复、右键真实密文检视、可开关加解密与焚毁动效、已核验盾牌、收藏夹、回底按钮、发图预览配文、语音倍速、安全链接/代码渲染、加密历史备份 | [`v1.3/01-V1.3-POLISH-TRUST-AND-EXPERIENCE.md`](./v1.3/01-V1.3-POLISH-TRUST-AND-EXPERIENCE.md) |
+| **V1.3.1** | 已落盘（3 项审查收口修复完成） | 修复发消息动画密文源滞后、统一 Store 50 条分页窗口刷新、单条本地删除同步释放 ObjectURL 与侧栏预览 | [`v1.3/02-V1.3.1-AUDIT-POLISH.md`](./v1.3/02-V1.3.1-AUDIT-POLISH.md) |
 | **V2.0** | 待规划 | 加密群聊（Sender Keys / MLS）、多设备扫码同步、Capacitor 打包 Android APK、可选 Web3 防垃圾插件 | 预留 |
 
 ## 使用流程（配合 Antigravity）
