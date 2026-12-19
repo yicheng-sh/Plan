@@ -15,6 +15,7 @@ type Handlers struct {
 	Contact *http_controller.ContactController
 	Key     *http_controller.KeyController
 	Media   *http_controller.MediaController
+	RTC     *http_controller.RTCController
 }
 
 // RegisterRoutes binds HTTP API routes under /api/v1.
@@ -66,6 +67,13 @@ func RegisterRoutes(v1 *gin.RouterGroup, h Handlers, limiter *middleware.RateLim
 		{
 			media.POST("/presign-upload", h.Media.PresignUpload)
 			media.GET("/presign-download/:object_key", h.Media.PresignDownload)
+		}
+	}
+
+	if h.RTC != nil {
+		rtc := v1.Group("/rtc")
+		{
+			rtc.GET("/ice-servers", h.RTC.GetICEServers)
 		}
 	}
 }

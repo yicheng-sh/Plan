@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
+	"Chat/src/dao"
 	"Chat/src/dao/wsdao"
 	"Chat/src/global"
 	"Chat/src/model/webSocket_model"
@@ -13,6 +15,8 @@ import (
 
 	"github.com/google/uuid"
 )
+
+const MaxCallSignalCiphertextBytes = 64 * 1024 // 64 KB max call signaling ciphertext
 
 // WSGatewaySink abstracts active connection delivery and presence tracking implemented by theWebsocket.Hub.
 type WSGatewaySink interface {
@@ -34,14 +38,20 @@ type controlEventEnvelope struct {
 }
 
 type WebSocketService struct {
-	wsDAO wsdao.WSDAO
-	sink  WSGatewaySink
+	wsDAO      wsdao.WSDAO
+	contactDAO dao.ContactDAO
+	sink       WSGatewaySink
 }
 
-func NewWebSocketService(wsDAO wsdao.WSDAO, sink WSGatewaySink) *WebSocketService {
+func NewWebSocketService(wsDAO wsdao.WSDAO, sink WSGatewaySink, contactDAO ...dao.ContactDAO) *WebSocketService {
+	var cdao dao.ContactDAO
+	if len(contactDAO) > 0 {
+		cdao = contactDAO[0]
+	}
 	return &WebSocketService{
-		wsDAO: wsDAO,
-		sink:  sink,
+		wsDAO:      wsDAO,
+		contactDAO: cdao,
+		sink:       sink,
 	}
 }
 
@@ -472,6 +482,126 @@ func (s *WebSocketService) HandlePresenceQuery(ctx context.Context, requesterID 
 	}
 	if frame, err := buildFrame(webSocket_model.EventPresence, reqID, resp); err == nil {
 		s.sink.SendToUser(requesterID, frame)
+	}
+}
+
+// HandleCallSignal relays Signal-encrypted WebRTC signaling strictly online in real time.
+// Call signals are NEVER persisted to offline_messages and ciphertext is never parsed or logged.
+func (s *WebSocketService) HandleCallSignal(ctx context.Context, senderID uint64, reqID string, payload webSocket_model.CallSignalPayload) {
+	callID := strings.TrimSpace(payload.CallID)
+	ciphertext := strings.TrimSpace(payload.Ciphertext)
+	if payload.ToUserID == 0 || callID == "" || ciphertext == "" {
+		s.sendError(senderID, reqID, 40030, "通话信令参数不完整")
+		metrics.WSMessagesTotal.WithLabelValues(webSocket_model.EventCallSignal, "invalid").Inc()
+		return
+	}
+	if payload.ToUserID == senderID {
+		s.sendError(senderID, reqID, 40031, "不能向自己发起通话")
+		metrics.WSMessagesTotal.WithLabelValues(webSocket_model.EventCallSignal, "invalid").Inc()
+		return
+	}
+	if len(ciphertext) > MaxCallSignalCiphertextBytes {
+		s.sendError(senderID, reqID, 40032, "通话信令负载超出大小限制")
+		metrics.WSMessagesTotal.WithLabelValues(webSocket_model.EventCallSignal, "too_large").Inc()
+		return
+	}
+
+	// Enforce mutual normal contacts & non-blocked check strictly via ContactDAO.
+	if s.contactDAO != nil {
+		allowed, err := s.contactDAO.AreMutualNormalContacts(ctx, senderID, payload.ToUserID)
+		if err != nil {
+			if global.Logger != nil {
+				global.Logger.Errorw("校验通话双方好友关系失败",
+					"module", "ws_service",
+					"op", "call_signal",
+					"err", err,
+					"user_id", senderID,
+					"peer_id", payload.ToUserID,
+				)
+			}
+			s.sendError(senderID, reqID, 50030, "校验好友关系失败")
+			metrics.WSMessagesTotal.WithLabelValues(webSocket_model.EventCallSignal, "error").Inc()
+			return
+		}
+		if !allowed {
+			metrics.WSMessagesTotal.WithLabelValues(webSocket_model.EventCallSignal, "forbidden").Inc()
+			s.sendCallSignalResult(senderID, reqID, webSocket_model.CallSignalResultPayload{
+				CallID:   callID,
+				ToUserID: payload.ToUserID,
+				Status:   "forbidden",
+			})
+			s.sendError(senderID, reqID, 40303, "仅支持向正常互为好友的联系人发起加密通话")
+			return
+		}
+	} else {
+		blocked, err := s.wsDAO.IsBlockedByReceiver(ctx, payload.ToUserID, senderID)
+		if err != nil || blocked {
+			metrics.WSMessagesTotal.WithLabelValues(webSocket_model.EventCallSignal, "forbidden").Inc()
+			s.sendCallSignalResult(senderID, reqID, webSocket_model.CallSignalResultPayload{
+				CallID:   callID,
+				ToUserID: payload.ToUserID,
+				Status:   "forbidden",
+			})
+			return
+		}
+	}
+
+	envType := payload.EnvelopeType
+	if envType != webSocket_model.EnvelopeTypePreKeySignal && envType != webSocket_model.EnvelopeTypeSignal {
+		envType = webSocket_model.EnvelopeTypeSignal
+	}
+	sentAt := payload.SentAt
+	if sentAt <= 0 {
+		sentAt = time.Now().UnixMilli()
+	}
+
+	// Force-overwrite FromUserID with authenticated senderID to prevent spoofing.
+	forward := webSocket_model.CallSignalPayload{
+		CallID:       callID,
+		ToUserID:     payload.ToUserID,
+		FromUserID:   senderID,
+		EnvelopeType: envType,
+		Ciphertext:   ciphertext,
+		SentAt:       sentAt,
+	}
+	frame, err := buildFrame(webSocket_model.EventCallSignal, "", forward)
+	if err != nil {
+		s.sendError(senderID, reqID, 50031, "构造通话信令帧失败")
+		return
+	}
+
+	delivered := false
+	if s.sink != nil {
+		delivered = s.sink.SendToUser(payload.ToUserID, frame)
+	}
+	if !delivered {
+		metrics.WSMessagesTotal.WithLabelValues(webSocket_model.EventCallSignal, "peer_offline").Inc()
+		s.sendCallSignalResult(senderID, reqID, webSocket_model.CallSignalResultPayload{
+			CallID:   callID,
+			ToUserID: payload.ToUserID,
+			Status:   "peer_offline",
+		})
+		return
+	}
+
+	metrics.WSMessagesTotal.WithLabelValues(webSocket_model.EventCallSignal, "delivered").Inc()
+	if global.Logger != nil {
+		global.Logger.Infow("已实时转发加密通话信令",
+			"module", "ws_service",
+			"op", "call_signal",
+			"user_id", senderID,
+			"peer_id", payload.ToUserID,
+			"call_id", callID,
+		)
+	}
+}
+
+func (s *WebSocketService) sendCallSignalResult(targetUserID uint64, reqID string, payload webSocket_model.CallSignalResultPayload) {
+	if s.sink == nil {
+		return
+	}
+	if frame, err := buildFrame(webSocket_model.EventCallSignalResult, reqID, payload); err == nil {
+		s.sink.SendToUser(targetUserID, frame)
 	}
 }
 

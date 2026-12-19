@@ -27,6 +27,7 @@ type ContactDAO interface {
 	UpdateStatus(ctx context.Context, userID, peerID uint64, status int8) (*http_model.Contact, error)
 	Delete(ctx context.Context, userID, peerID uint64) error
 	IsBlocked(ctx context.Context, userID, peerID uint64) (bool, error)
+	AreMutualNormalContacts(ctx context.Context, userA, userB uint64) (bool, error)
 	CreateOrAutoAcceptFriendRequest(ctx context.Context, fromUserID, toUserID uint64, message string) (*http_model.FriendRequest, bool, error)
 	ListIncomingFriendRequests(ctx context.Context, userID uint64) ([]http_model.FriendRequestItem, error)
 	ListOutgoingFriendRequests(ctx context.Context, userID uint64) ([]http_model.FriendRequestItem, error)
@@ -166,6 +167,25 @@ func (d *GormContactDAO) IsBlocked(ctx context.Context, userID, peerID uint64) (
 		return false, err
 	}
 	return count > 0, nil
+}
+
+// AreMutualNormalContacts verifies both users have active normal contact records for each other (neither blocked).
+func (d *GormContactDAO) AreMutualNormalContacts(ctx context.Context, userA, userB uint64) (bool, error) {
+	if userA == 0 || userB == 0 || userA == userB {
+		return false, nil
+	}
+	var count int64
+	err := d.db.WithContext(ctx).
+		Model(&http_model.Contact{}).
+		Where(
+			"((user_id = ? AND peer_id = ?) OR (user_id = ? AND peer_id = ?)) AND status = ?",
+			userA, userB, userB, userA, http_model.ContactStatusNormal,
+		).
+		Count(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return count >= 2, nil
 }
 
 func upsertNormalContactTx(tx *gorm.DB, userID, peerID uint64) error {

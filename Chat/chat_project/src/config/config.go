@@ -18,6 +18,16 @@ type Config struct {
 	RateLimit RateLimitConfig `mapstructure:"rate_limit"`
 	CORS      CORSConfig      `mapstructure:"cors"`
 	Media     MediaConfig     `mapstructure:"media"`
+	RTC       RTCConfig       `mapstructure:"rtc"`
+}
+
+type RTCConfig struct {
+	StunURLs         []string `mapstructure:"stun_urls"`
+	TurnURLs         []string `mapstructure:"turn_urls"`
+	TurnUsername     string   `mapstructure:"turn_username"`
+	TurnCredential   string   `mapstructure:"turn_credential"`
+	TurnSharedSecret string   `mapstructure:"turn_shared_secret"`
+	TurnTTLSeconds   int      `mapstructure:"turn_ttl_seconds"`
 }
 
 type MediaConfig struct {
@@ -209,6 +219,40 @@ func applyEnvOverrides(cfg *Config) {
 			cfg.Media.PresignTTLMinutes = mins
 		}
 	}
+	if v := os.Getenv("CHAT_RTC_STUN_URLS"); v != "" {
+		if urls := splitCSVNonEmpty(v); len(urls) > 0 {
+			cfg.RTC.StunURLs = urls
+		}
+	}
+	if v := os.Getenv("CHAT_RTC_TURN_URLS"); v != "" {
+		cfg.RTC.TurnURLs = splitCSVNonEmpty(v)
+	}
+	if v := os.Getenv("CHAT_RTC_TURN_USERNAME"); v != "" {
+		cfg.RTC.TurnUsername = v
+	}
+	if v := os.Getenv("CHAT_RTC_TURN_CREDENTIAL"); v != "" {
+		cfg.RTC.TurnCredential = v
+	}
+	if v := os.Getenv("CHAT_RTC_TURN_SHARED_SECRET"); v != "" {
+		cfg.RTC.TurnSharedSecret = v
+	}
+	if v := os.Getenv("CHAT_RTC_TURN_TTL_SECONDS"); v != "" {
+		if ttl, err := strconv.Atoi(v); err == nil && ttl > 0 {
+			cfg.RTC.TurnTTLSeconds = ttl
+		}
+	}
+}
+
+func splitCSVNonEmpty(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		trimmed := strings.TrimSpace(p)
+		if trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func applyDefaults(cfg *Config) {
@@ -250,5 +294,14 @@ func applyDefaults(cfg *Config) {
 	}
 	if cfg.Media.PresignTTLMinutes == 0 {
 		cfg.Media.PresignTTLMinutes = 15
+	}
+	if len(cfg.RTC.StunURLs) == 0 {
+		cfg.RTC.StunURLs = []string{
+			"stun:stun.l.google.com:19302",
+			"stun:stun1.l.google.com:19302",
+		}
+	}
+	if cfg.RTC.TurnTTLSeconds <= 0 {
+		cfg.RTC.TurnTTLSeconds = 3600
 	}
 }

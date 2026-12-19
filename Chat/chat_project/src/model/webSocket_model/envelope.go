@@ -13,9 +13,11 @@ const (
 	EventTyping        = "typing"
 	EventPresenceQuery   = "presence.query"
 	EventPresence        = "presence"
-	EventContactRequest  = "contact_request"
-	EventContactAccepted = "contact_accepted"
-	EventError           = "error"
+	EventContactRequest   = "contact_request"
+	EventContactAccepted  = "contact_accepted"
+	EventCallSignal       = "call.signal"
+	EventCallSignalResult = "call.signal.result"
+	EventError            = "error"
 
 	AckTypeServerReceived  = "server_received"
 	AckTypeClientDelivered = "client_delivered"
@@ -103,6 +105,21 @@ type ContactAcceptedEventPayload struct {
 	Nickname  string `json:"nickname"`
 	AvatarURL string `json:"avatar_url"`
 	AcceptedAt int64 `json:"accepted_at"`
+}
+
+type CallSignalPayload struct {
+	CallID       string `json:"call_id"`
+	ToUserID     uint64 `json:"to_user_id,omitempty"`
+	FromUserID   uint64 `json:"from_user_id,omitempty"`
+	EnvelopeType int8   `json:"envelope_type"`
+	Ciphertext   string `json:"ciphertext"`
+	SentAt       int64  `json:"sent_at,omitempty"`
+}
+
+type CallSignalResultPayload struct {
+	CallID   string `json:"call_id"`
+	ToUserID uint64 `json:"to_user_id"`
+	Status   string `json:"status"`
 }
 
 type ErrorPayload struct {

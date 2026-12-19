@@ -145,7 +145,8 @@ func Start() {
 	contactService := service.NewContactService(contactDAO, userDAO, wsHub)
 	keyService := service.NewKeyService(keyDAO)
 	mediaService := service.NewMediaService(mediaDAO, contactDAO, mediaStorage, cfg.Media)
-	wsService := service.NewWebSocketService(wsDAO, wsHub)
+	rtcService := service.NewRTCService(cfg.RTC)
+	wsService := service.NewWebSocketService(wsDAO, wsHub, contactDAO)
 
 	// 7. Setup Gin Router
 	engine, err := router.SetupRouter(router.Dependencies{
@@ -157,6 +158,7 @@ func Start() {
 		ContactService: contactService,
 		KeyService:     keyService,
 		MediaService:   mediaService,
+		RTCService:     rtcService,
 		WSHub:          wsHub,
 		WSService:      wsService,
 	})

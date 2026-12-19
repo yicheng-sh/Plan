@@ -109,7 +109,8 @@ func main() {
 	wsHub := theWebsocket.NewHub(nil)
 	contactService := service.NewContactService(contactDAO, userDAO, wsHub)
 	keyService := service.NewKeyService(keyDAO)
-	wsService := service.NewWebSocketService(wsDAO, wsHub)
+	rtcService := service.NewRTCService(cfg.RTC)
+	wsService := service.NewWebSocketService(wsDAO, wsHub, contactDAO)
 
 	engine, err := router.SetupRouter(router.Dependencies{
 		Config:         cfg,
@@ -119,6 +120,7 @@ func main() {
 		UserService:    userService,
 		ContactService: contactService,
 		KeyService:     keyService,
+		RTCService:     rtcService,
 		WSHub:          wsHub,
 		WSService:      wsService,
 	})

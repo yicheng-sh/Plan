@@ -81,6 +81,12 @@ func (c *WSController) Dispatch(ctx context.Context, userID uint64, raw []byte) 
 			return
 		}
 		c.wsService.HandlePresenceQuery(ctx, userID, frame.ReqID, payload)
+	case webSocket_model.EventCallSignal:
+		var payload webSocket_model.CallSignalPayload
+		if err := json.Unmarshal(frame.Payload, &payload); err != nil {
+			return
+		}
+		c.wsService.HandleCallSignal(ctx, userID, frame.ReqID, payload)
 	default:
 		if global.Logger != nil {
 			global.Logger.Warnw("收到未知 WebSocket 事件类型",

@@ -56,3 +56,13 @@ media:
   max_file_size_mb: 50
   retention_days: 7
   presign_ttl_minutes: 15
+
+rtc:
+  stun_urls:
+    - "stun:stun.l.google.com:19302"
+    - "stun:stun1.l.google.com:19302"
+  turn_urls: []
+  turn_username: ""
+  turn_credential: ""
+  turn_shared_secret: ""
+  turn_ttl_seconds: 3600
