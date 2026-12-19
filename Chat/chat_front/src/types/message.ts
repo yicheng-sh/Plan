@@ -7,7 +7,8 @@ export type MessageContentType =
   | 'burn_timer_update'
   | 'edit'
   | 'reaction'
-  | 'pin_update';
+  | 'pin_update'
+  | 'call_signal';
 
 export const PRESET_REACTION_EMOJIS = ['👍', '❤️', '😂', '🔥', '👀', '🙏'] as const;
 

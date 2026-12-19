@@ -1,6 +1,10 @@
 import { getWsBaseUrl } from '@/config';
 import { refreshAccessToken, tokenStorage } from '@/api/http';
 import type {
+  CallSignalResultWirePayload,
+  CallSignalWirePayload
+} from '@/types/call';
+import type {
   ContactAcceptedEventPayload,
   ContactRequestEventPayload,
   MsgAckPayload,
@@ -25,6 +29,8 @@ export interface WSClientHandlers {
   onPresence?: (payload: PeerPresence) => void;
   onContactRequest?: (payload: ContactRequestEventPayload) => void;
   onContactAccepted?: (payload: ContactAcceptedEventPayload) => void;
+  onCallSignal?: (payload: CallSignalWirePayload) => void;
+  onCallSignalResult?: (payload: CallSignalResultWirePayload) => void;
   onSendTimeout?: (clientMsgId: string) => void;
 }
 
@@ -176,6 +182,10 @@ export class ChatWSClient {
     return this.sendFrame('presence.query', { peer_id: peerId });
   }
 
+  sendCallSignal(payload: CallSignalWirePayload): boolean {
+    return this.sendFrame('call.signal', payload);
+  }
+
   private sendFrame(type: string, payload: unknown, reqId?: string): boolean {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
       return false;
@@ -248,6 +258,16 @@ export class ChatWSClient {
       case 'contact_accepted':
         if (frame.payload) {
           this.handlers.onContactAccepted?.(frame.payload as ContactAcceptedEventPayload);
+        }
+        break;
+      case 'call.signal':
+        if (frame.payload) {
+          this.handlers.onCallSignal?.(frame.payload as CallSignalWirePayload);
+        }
+        break;
+      case 'call.signal.result':
+        if (frame.payload) {
+          this.handlers.onCallSignalResult?.(frame.payload as CallSignalResultWirePayload);
         }
         break;
       case 'error':

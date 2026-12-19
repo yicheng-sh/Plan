@@ -80,6 +80,10 @@ import type {
   TypingPayload,
   WSConnectionState
 } from '@/types/message';
+import {
+  initWebRTCCallSingleton,
+  useWebRTCCall
+} from '@/composables/useWebRTCCall';
 import { logger } from '@/utils/logger';
 
 export interface RootState {
@@ -501,6 +505,36 @@ export const store = createStore<RootState>({
     },
     connectWebSocket({ commit, dispatch, state }): void {
       if (!state.user) return;
+      initWebRTCCallSingleton({
+        getCurrentUserId: () => state.user?.id ?? null,
+        resolvePeerInfo: (peerId) => {
+          const conv = state.conversations.find((c) => c.peerId === peerId);
+          const contact = state.contacts.find((c) => c.peer_id === peerId);
+          return {
+            peerId,
+            peerName:
+              conv?.peerNickname ||
+              contact?.nickname ||
+              conv?.peerUsername ||
+              contact?.username ||
+              `#${peerId}`,
+            peerAvatar: conv?.peerAvatar || contact?.avatar_url || ''
+          };
+        },
+        isPeerMuted: (peerId) => {
+          const conv = state.conversations.find((c) => c.peerId === peerId);
+          return Boolean(conv?.muted);
+        },
+        recordLocalCallSummary: async (peerId, text) => {
+          await dispatch('insertSystemWarning', { peerId, text });
+        },
+        onNotify: (kind, text) => {
+          if (kind === 'error') ElMessage.error(text);
+          else if (kind === 'warning') ElMessage.warning(text);
+          else ElMessage.info(text);
+        }
+      });
+
       chatWSClient.setHandlers({
         onStateChange: (wsState) => {
           commit('SET_WS_STATE', wsState);
@@ -532,6 +566,12 @@ export const store = createStore<RootState>({
         onContactAccepted: (payload) => {
           void dispatch('handleIncomingContactAccepted', payload);
         },
+        onCallSignal: (payload) => {
+          void useWebRTCCall().handleWireSignal(payload);
+        },
+        onCallSignalResult: (payload) => {
+          void useWebRTCCall().handleWireSignalResult(payload);
+        },
         onSendTimeout: (clientMsgId) => {
           void dispatch('markMessageFailed', clientMsgId);
         }
@@ -539,6 +579,7 @@ export const store = createStore<RootState>({
       chatWSClient.connect();
     },
     disconnectWebSocket({ commit }): void {
+      useWebRTCCall().handleSessionTeardown();
       chatWSClient.disconnect();
       for (const timer of typingClearTimers.values()) {
         clearTimeout(timer);
