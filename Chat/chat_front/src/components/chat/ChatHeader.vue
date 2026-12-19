@@ -46,6 +46,31 @@
     </div>
 
     <div class="header-actions">
+      <template v-if="!isSavedMessages && !blocked">
+        <button
+          type="button"
+          class="icon-btn"
+          data-testid="start-audio-call-btn"
+          :disabled="callBusy"
+          :aria-label="t('call.audioCallBtn')"
+          :title="callBusy ? t('call.busyTip') : t('call.audioCallBtn')"
+          @click="$emit('start-call', 'audio')"
+        >
+          <ChatIcon name="phone" :size="19" />
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          data-testid="start-video-call-btn"
+          :disabled="callBusy"
+          :aria-label="t('call.videoCallBtn')"
+          :title="callBusy ? t('call.busyTip') : t('call.videoCallBtn')"
+          @click="$emit('start-call', 'video')"
+        >
+          <ChatIcon name="video" :size="19" />
+        </button>
+      </template>
+
       <el-dropdown trigger="click" @command="(s: number) => $emit('burn-select', s)">
         <button
           type="button"
@@ -201,6 +226,7 @@ defineProps<{
   isPeerOnline: boolean;
   blocked: boolean;
   isSavedMessages?: boolean;
+  callBusy?: boolean;
   inChatSearchOpen: boolean;
   inChatSearchQuery: string;
   inChatMatchCount: number;
@@ -212,6 +238,7 @@ defineEmits<{
   (e: 'burn-select', seconds: number): void;
   (e: 'more-command', command: string): void;
   (e: 'open-safety'): void;
+  (e: 'start-call', mediaKind: 'audio' | 'video'): void;
   (e: 'update:inChatSearchQuery', val: string): void;
   (e: 'step-search', delta: number): void;
   (e: 'close-search'): void;

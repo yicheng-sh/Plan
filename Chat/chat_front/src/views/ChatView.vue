@@ -30,6 +30,7 @@
       @open-backup="handleOpenBackupFromSettings"
     />
     <AccountDialogs v-if="accountDialogsMounted" ref="accountDialogsRef" />
+    <CallOverlay v-if="callEngine.session.state !== 'idle'" />
     <PrivacyOverlay />
   </div>
 </template>
@@ -45,6 +46,7 @@ import PrivacyOverlay from '@/components/PrivacyOverlay.vue';
 import { useBurnTimer } from '@/composables/useBurnTimer';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import { useMobileViewport } from '@/composables/useMobileViewport';
+import { useWebRTCCall } from '@/composables/useWebRTCCall';
 import { extractApiErrorMessage } from '@/api/http';
 import type { UserProfile } from '@/types/auth';
 import type { LocalConversation } from '@/types/contact';
@@ -56,6 +58,7 @@ const KeyBackupDialog = defineAsyncComponent(() => import('@/components/KeyBacku
 const PrivacySettingsDialog = defineAsyncComponent(() => import('@/components/PrivacySettingsDialog.vue'));
 const SettingsDialog = defineAsyncComponent(() => import('@/components/SettingsDialog.vue'));
 const AccountDialogs = defineAsyncComponent(() => import('@/components/AccountDialogs.vue'));
+const CallOverlay = defineAsyncComponent(() => import('@/components/CallOverlay.vue'));
 
 interface AccountDialogsHandle {
   openProfile: () => void;
@@ -65,6 +68,7 @@ interface AccountDialogsHandle {
 
 const { t } = useI18n();
 const store = useStore();
+const callEngine = useWebRTCCall();
 const addDialogVisible = ref(false);
 const addDialogMounted = ref(false);
 const backupDialogVisible = ref(false);

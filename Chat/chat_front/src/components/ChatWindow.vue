@@ -29,6 +29,7 @@
         :is-peer-online="isPeerOnline"
         :blocked="blocked"
         :is-saved-messages="isSavedMessages"
+        :call-busy="callEngine.session.state !== 'idle'"
         :in-chat-search-open="actions.inChatSearchOpen.value"
         :in-chat-search-query="actions.inChatSearchQuery.value"
         :in-chat-match-count="actions.inChatMatches.value.length"
@@ -37,6 +38,7 @@
         @burn-select="handleBurnSelect"
         @more-command="actions.handleMoreCommand"
         @open-safety="actions.openSafetyDrawer"
+        @start-call="handleStartCall"
         @update:in-chat-search-query="actions.inChatSearchQuery.value = $event"
         @step-search="actions.stepInChatMatch"
         @close-search="actions.closeInChatSearch"
@@ -196,6 +198,8 @@ import MessageComposer from '@/components/chat/MessageComposer.vue';
 import { useBurnNowTick } from '@/composables/useBurnTimer';
 import { useChatWindowActions } from '@/composables/useChatWindowActions';
 import { useMobileViewport } from '@/composables/useMobileViewport';
+import { useWebRTCCall } from '@/composables/useWebRTCCall';
+import type { CallMediaKind } from '@/types/call';
 import type { UserProfile } from '@/types/auth';
 import type { LocalConversation } from '@/types/contact';
 import type { LocalMessage, PeerPresence, WSConnectionState } from '@/types/message';
@@ -210,6 +214,7 @@ defineEmits<{ (e: 'back'): void }>();
 
 const { t } = useI18n();
 const store = useStore();
+const callEngine = useWebRTCCall();
 const burnNowTick = useBurnNowTick();
 const conversationRef = toRef(props, 'conversation');
 
@@ -282,6 +287,18 @@ function onDropFile(e: DragEvent): void {
 async function handleBurnSelect(seconds: number): Promise<void> {
   if (!props.conversation || props.conversation.burnTtlSeconds === seconds) return;
   await store.dispatch('setConversationBurnTtl', { peerId: props.conversation.peerId, burnTtlSeconds: seconds });
+}
+
+async function handleStartCall(mediaKind: CallMediaKind): Promise<void> {
+  if (!props.conversation || isSavedMessages.value || blocked.value) return;
+  await callEngine.startCall(
+    {
+      peerId: props.conversation.peerId,
+      peerName: props.conversation.peerNickname || props.conversation.peerUsername,
+      peerAvatar: props.conversation.peerAvatar || ''
+    },
+    mediaKind
+  );
 }
 
 onMounted(() => window.addEventListener('keydown', actions.handleGlobalShortcut));
