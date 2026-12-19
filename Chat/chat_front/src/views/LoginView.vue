@@ -437,8 +437,8 @@ onMounted(() => {
   margin-bottom: 18px;
 
   &.is-native-setup {
-    border-color: @accent-color;
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    border-color: @border-color;
+    box-shadow: @elevated-shadow;
   }
 }
 
@@ -446,7 +446,9 @@ onMounted(() => {
   margin-bottom: 10px;
   padding: 9px 11px;
   border-radius: @radius-md;
-  background-color: rgba(37, 99, 235, 0.08);
+  background-color: @bg-subtle;
+  border: 1px solid @border-subtle;
+  border-left: 2.5px solid @accent-color;
   color: @text-primary;
   font-size: 12px;
   line-height: 1.5;
@@ -454,7 +456,8 @@ onMounted(() => {
   strong {
     display: block;
     margin-bottom: 2px;
-    color: @accent-color;
+    font-weight: 600;
+    color: @text-primary;
   }
 
   p {

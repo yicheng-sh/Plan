@@ -69,6 +69,7 @@
         >
           <ChatIcon name="video" :size="19" />
         </button>
+        <span class="header-divider" aria-hidden="true" />
       </template>
 
       <el-dropdown trigger="click" @command="(s: number) => $emit('burn-select', s)">
@@ -339,9 +340,15 @@ defineExpose({ focusSearchInput });
   cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background-color: @bg-hover;
     color: @text-primary;
+  }
+
+  &:disabled {
+    opacity: 0.36;
+    cursor: not-allowed;
+    pointer-events: none;
   }
 }
 
@@ -448,6 +455,14 @@ defineExpose({ focusSearchInput });
   flex-shrink: 0;
 }
 
+.header-divider {
+  width: 1px;
+  height: 18px;
+  background: @border-color;
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
 .burn-trigger-btn.active {
   color: @burn-color;
   background-color: @burn-bg;
@@ -530,6 +545,18 @@ defineExpose({ focusSearchInput });
 
   .chat-header {
     padding: env(safe-area-inset-top) 10px 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .header-actions {
+    gap: 2px;
+  }
+
+  .icon-btn {
+    min-width: 34px;
+    height: 34px;
+    padding: 0 6px;
   }
 }
 </style>

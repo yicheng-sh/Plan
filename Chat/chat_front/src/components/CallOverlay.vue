@@ -14,8 +14,8 @@
       >
         <div class="incoming-top">
           <span class="e2ee-pill">
-            <ChatIcon name="shield-verified" :size="13" />
-            <span>{{ t('call.encryptedBadge') }}</span>
+            <ChatIcon name="shield-verified" :size="13" class="e2ee-shield-icon" />
+            <span>{{ t('call.e2eeShortBadge') }}</span>
           </span>
         </div>
 
@@ -65,8 +65,11 @@
     <!-- 2. 最小化可拖拽画中画胶囊（PiP Mini Bar） -->
     <div
       v-if="session.state !== 'incoming' && session.minimized"
+      ref="pipMiniBarRef"
       class="pip-mini-bar"
+      :class="{ 'is-dragging': isDraggingMini }"
       data-testid="call-pip-mini-bar"
+      :title="t('call.expandBtn')"
       :style="{ transform: `translate3d(${miniPos.x}px, ${miniPos.y}px, 0)` }"
       @pointerdown="startMiniDrag"
       @click="handleMiniExpand"
@@ -80,7 +83,7 @@
       <div class="pip-mini-meta">
         <span class="pip-mini-name">{{ session.peerName }}</span>
         <span class="pip-mini-status">
-          <span class="live-dot" :class="session.networkQuality" />
+          <span class="stage-status-dot" :class="stageStatusDotClass" aria-hidden="true" />
           <span class="tabular-nums">{{ statusLine }}</span>
         </span>
       </div>
@@ -90,25 +93,19 @@
           class="mini-circle-btn"
           :class="{ active: session.muted }"
           :title="session.muted ? t('call.unmuteBtn') : t('call.muteBtn')"
+          :aria-label="session.muted ? t('call.unmuteBtn') : t('call.muteBtn')"
           @click="call.toggleMute"
         >
-          <ChatIcon :name="session.muted ? 'mic-off' : 'mic'" :size="15" />
-        </button>
-        <button
-          type="button"
-          class="mini-circle-btn"
-          :title="t('call.expandBtn')"
-          @click="call.setMinimized(false)"
-        >
-          <ChatIcon name="maximize-2" :size="15" />
+          <ChatIcon :name="session.muted ? 'mic-off' : 'mic'" :size="14" />
         </button>
         <button
           type="button"
           class="mini-circle-btn danger"
           :title="t('call.hangupBtn')"
+          :aria-label="t('call.hangupBtn')"
           @click="call.hangupCall"
         >
-          <ChatIcon name="phone-off" :size="15" />
+          <ChatIcon name="phone-off" :size="14" />
         </button>
       </div>
     </div>
@@ -330,14 +327,22 @@ const session = call.session;
 const remoteAudioRef = ref<HTMLAudioElement | null>(null);
 const remoteVideoRef = ref<HTMLVideoElement | null>(null);
 const localVideoRef = ref<HTMLVideoElement | null>(null);
+const pipMiniBarRef = ref<HTMLElement | null>(null);
 
 const localCorner = ref<'br' | 'bl' | 'tr' | 'tl'>('br');
 const miniPos = reactive({ x: 0, y: 0 });
+const isDraggingMini = ref(false);
 let dragMoved = false;
 let dragStartX = 0;
 let dragStartY = 0;
 let originX = 0;
 let originY = 0;
+let dragBaseLeft = 0;
+let dragBaseTop = 0;
+let dragPillWidth = 220;
+let dragPillHeight = 48;
+
+const PIP_EDGE_PADDING = 8;
 
 const isVideoMode = computed(() => session.mediaKind === 'video');
 
@@ -394,27 +399,64 @@ function cycleLocalCorner(): void {
   localCorner.value = order[nextIdx];
 }
 
+function clampMiniPosition(nextX: number, nextY: number): { x: number; y: number } {
+  if (typeof window === 'undefined') {
+    return { x: nextX, y: nextY };
+  }
+  const minX = PIP_EDGE_PADDING - dragBaseLeft;
+  const maxX = Math.max(minX, window.innerWidth - PIP_EDGE_PADDING - dragPillWidth - dragBaseLeft);
+  const minY = PIP_EDGE_PADDING - dragBaseTop;
+  const maxY = Math.max(minY, window.innerHeight - PIP_EDGE_PADDING - dragPillHeight - dragBaseTop);
+  return {
+    x: Math.min(maxX, Math.max(minX, nextX)),
+    y: Math.min(maxY, Math.max(minY, nextY))
+  };
+}
+
+function syncMiniBoundsFromElement(): boolean {
+  const el = pipMiniBarRef.value;
+  if (!el) return false;
+  const rect = el.getBoundingClientRect();
+  dragPillWidth = rect.width || 220;
+  dragPillHeight = rect.height || 48;
+  dragBaseLeft = rect.left - miniPos.x;
+  dragBaseTop = rect.top - miniPos.y;
+  return true;
+}
+
+function handleViewportResize(): void {
+  if (!session.minimized || !syncMiniBoundsFromElement()) return;
+  const clamped = clampMiniPosition(miniPos.x, miniPos.y);
+  miniPos.x = clamped.x;
+  miniPos.y = clamped.y;
+}
+
 function onPointerMove(e: PointerEvent): void {
   const dx = e.clientX - dragStartX;
   const dy = e.clientY - dragStartY;
   if (Math.hypot(dx, dy) > 4) {
     dragMoved = true;
+    isDraggingMini.value = true;
   }
-  miniPos.x = originX + dx;
-  miniPos.y = originY + dy;
+  const clamped = clampMiniPosition(originX + dx, originY + dy);
+  miniPos.x = clamped.x;
+  miniPos.y = clamped.y;
 }
 
 function onPointerUp(): void {
+  isDraggingMini.value = false;
   window.removeEventListener('pointermove', onPointerMove);
   window.removeEventListener('pointerup', onPointerUp);
 }
 
 function startMiniDrag(e: PointerEvent): void {
   dragMoved = false;
+  isDraggingMini.value = false;
   dragStartX = e.clientX;
   dragStartY = e.clientY;
   originX = miniPos.x;
   originY = miniPos.y;
+  syncMiniBoundsFromElement();
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
 }
@@ -423,6 +465,20 @@ function handleMiniExpand(): void {
   if (dragMoved) return;
   call.setMinimized(false);
 }
+
+watch(
+  () => session.minimized,
+  (minimized) => {
+    if (typeof window === 'undefined') return;
+    if (minimized) {
+      window.addEventListener('resize', handleViewportResize);
+      handleViewportResize();
+    } else {
+      window.removeEventListener('resize', handleViewportResize);
+    }
+  },
+  { flush: 'post' }
+);
 
 watch(
   [call.remoteStream, remoteAudioRef, remoteVideoRef],
@@ -450,6 +506,9 @@ watch(
 
 onBeforeUnmount(() => {
   onPointerUp();
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', handleViewportResize);
+  }
 });
 </script>
 
@@ -472,17 +531,25 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 12px;
+  height: 30px;
+  padding: 0 11px;
   border-radius: 999px;
-  background: rgba(16, 185, 129, 0.16);
-  border: 1px solid rgba(16, 185, 129, 0.34);
-  color: #34d399;
+  background: @glass-bg;
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid @glass-border;
+  box-shadow: @top-highlight;
+  color: @text-secondary;
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+
+  .e2ee-shield-icon {
+    color: @verified-color;
+  }
 }
 
-/* 来电悬浮毛玻璃卡片 */
+/* 来电悬浮毛玻璃卡片（V1.4 双主题静奢体系） */
 .incoming-card {
   position: fixed;
   top: calc(20px + env(safe-area-inset-top));
@@ -491,13 +558,13 @@ onBeforeUnmount(() => {
   z-index: 2600;
   width: min(360px, calc(100vw - 24px));
   padding: 16px 18px 18px;
-  border-radius: 22px;
-  background: rgba(17, 24, 39, 0.9);
+  border-radius: @radius-xl;
+  background: @glass-bg;
   backdrop-filter: blur(24px) saturate(160%);
   -webkit-backdrop-filter: blur(24px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
-  color: #f8fafc;
+  border: 1px solid @glass-border;
+  box-shadow: @elevated-shadow, @top-highlight;
+  color: @text-primary;
 }
 
 .incoming-top {
@@ -516,19 +583,37 @@ onBeforeUnmount(() => {
 .avatar-halo {
   position: relative;
   border-radius: 50%;
-  padding: 4px;
-  background: radial-gradient(circle, rgba(16, 185, 129, 0.35), transparent 72%);
-  animation: incoming-pulse 1.8s ease-in-out infinite;
+  padding: 3px;
+  border: 1px solid @border-color;
+  background: @bg-surface;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  animation: incoming-pulse 2.6s @ease-spring infinite;
 }
 
 @keyframes incoming-pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45);
+    box-shadow: 0 0 0 0 rgba(15, 23, 42, 0.12);
   }
   50% {
-    box-shadow: 0 0 0 12px rgba(16, 185, 129, 0);
+    box-shadow: 0 0 0 8px rgba(15, 23, 42, 0);
   }
+}
+
+@keyframes incoming-pulse-dark {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(255, 255, 255, 0);
+  }
+}
+
+:global(html[data-theme='dark']) .avatar-halo {
+  animation-name: incoming-pulse-dark;
 }
 
 .incoming-meta {
@@ -537,9 +622,10 @@ onBeforeUnmount(() => {
 }
 
 .incoming-name {
-  font-size: 17px;
-  font-weight: 700;
-  color: #f8fafc;
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: @text-primary;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -551,7 +637,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  color: #94a3b8;
+  color: @text-secondary;
 }
 
 .incoming-actions {
@@ -567,31 +653,35 @@ onBeforeUnmount(() => {
   gap: 8px;
   height: 44px;
   border: none;
-  border-radius: 999px;
+  border-radius: 14px;
   font-size: 14px;
   font-weight: 600;
   color: #ffffff;
   cursor: pointer;
-  transition: transform 0.14s @ease-spring, filter 0.14s ease;
+  transition: transform 0.14s @ease-spring, background-color 0.14s ease;
 
   &.decline {
-    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+    background: #dc2626;
+
+    &:hover {
+      background: #b91c1c;
+    }
   }
 
   &.accept {
-    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  }
+    background: #059669;
 
-  &:hover {
-    filter: brightness(1.06);
+    &:hover {
+      background: #047857;
+    }
   }
 
   &:active {
-    transform: scale(0.96);
+    transform: scale(0.97);
   }
 }
 
-/* 最小化悬浮胶囊 */
+/* 最小化悬浮胶囊（V1.4 双主题毛玻璃 + 精简两钮） */
 .pip-mini-bar {
   position: fixed;
   top: calc(16px + env(safe-area-inset-top));
@@ -600,19 +690,24 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 10px 7px 8px;
+  padding: 6px 8px 6px 7px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.88);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
-  color: #f8fafc;
-  cursor: grab;
+  background: @glass-bg;
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid @glass-border;
+  box-shadow: @elevated-shadow, @top-highlight;
+  color: @text-primary;
+  cursor: pointer;
   user-select: none;
   touch-action: none;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
 
-  &:active {
+  &:hover {
+    border-color: @border-color;
+  }
+
+  &.is-dragging {
     cursor: grabbing;
   }
 }
@@ -620,13 +715,14 @@ onBeforeUnmount(() => {
 .pip-mini-meta {
   display: flex;
   flex-direction: column;
-  min-width: 72px;
-  max-width: 140px;
+  min-width: 68px;
+  max-width: 132px;
 }
 
 .pip-mini-name {
   font-size: 12.5px;
   font-weight: 600;
+  color: @text-primary;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -637,36 +733,57 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 5px;
   font-size: 11px;
-  color: #94a3b8;
+  color: @text-secondary;
 }
 
 .pip-mini-controls {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .mini-circle-btn {
-  width: 30px;
-  height: 30px;
-  border: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid @border-subtle;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.12);
-  color: #f8fafc;
+  background: @bg-subtle;
+  color: @text-primary;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.14s @ease-spring;
+
+  &:hover {
+    background: @bg-hover;
+  }
+
+  &:active {
+    transform: scale(0.94);
+  }
 
   &.active {
-    background: rgba(245, 158, 11, 0.3);
-    color: #fbbf24;
+    background: #0f172a;
+    border-color: #0f172a;
+    color: #ffffff;
   }
 
   &.danger {
-    background: #ef4444;
+    background: #dc2626;
+    border-color: transparent;
     color: #ffffff;
+
+    &:hover {
+      background: #b91c1c;
+    }
   }
+}
+
+:global(html[data-theme='dark']) .mini-circle-btn.active {
+  background: #f8fafc;
+  border-color: #f8fafc;
+  color: #0f172a;
 }
 
 /* 全屏静奢安全通话主视图（严格对齐 V1.4 Light / Dark / Video Overlay 三态） */
@@ -1064,21 +1181,6 @@ onBeforeUnmount(() => {
   }
 }
 
-.live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #10b981;
-
-  &.connecting {
-    background: #3b82f6;
-  }
-
-  &.reconnecting {
-    background: #f59e0b;
-  }
-}
-
 .local-pip-preview {
   position: absolute;
   z-index: 3;
@@ -1218,12 +1320,15 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .breath-ring {
+  .breath-ring,
+  .avatar-halo {
     animation: none;
   }
 
   .local-pip-preview,
   .ctrl-btn,
+  .call-action-pill,
+  .mini-circle-btn,
   .verify-trigger-pill,
   .top-minimize-btn {
     transition: none;
