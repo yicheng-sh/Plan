@@ -113,11 +113,14 @@
       </div>
     </div>
 
-    <!-- 3. 全屏毛玻璃通话主视图 -->
+    <!-- 3. 全屏静奢安全通话主视图 -->
     <div
       v-if="session.state !== 'incoming' && !session.minimized"
       class="fullscreen-call"
-      :class="{ 'is-video': isVideoMode }"
+      :class="{
+        'is-video': isVideoMode,
+        'has-remote-video': isVideoMode && session.remoteVideoActive
+      }"
       role="dialog"
       aria-modal="true"
       data-testid="fullscreen-call-view"
@@ -131,33 +134,43 @@
         class="remote-video-canvas"
       />
 
-      <!-- 顶部加密护盾 + 4 枚安全短码 + 最小化 -->
+      <!-- 顶部精密安全徽章 + 校验入口 + 唯一最小化按钮 -->
       <header class="call-topbar">
         <div class="topbar-badges">
           <span class="e2ee-pill">
-            <ChatIcon name="shield-verified" :size="14" />
-            <span>{{ t('call.encryptedBadge') }}</span>
+            <ChatIcon name="shield-verified" :size="13" class="e2ee-shield-icon" />
+            <span>{{ t('call.e2eeShortBadge') }}</span>
           </span>
 
           <el-popover
             v-if="session.safetyEmojis.length === 4"
             placement="bottom-start"
-            :width="270"
+            :width="284"
             trigger="click"
           >
             <template #reference>
               <button
                 type="button"
-                class="emoji-verify-pill"
+                class="verify-trigger-pill"
                 data-testid="call-safety-emojis"
                 :title="t('call.verifyEmojisTitle')"
+                :aria-label="t('call.verifyEmojisTitle')"
               >
-                <span v-for="(em, i) in session.safetyEmojis" :key="i">{{ em }}</span>
+                <ChatIcon name="key" :size="12" class="verify-trigger-icon" />
+                <span>{{ t('call.verifyShortBtn') }}</span>
               </button>
             </template>
             <div class="verify-popover">
-              <div class="verify-popover-title">{{ t('call.verifyEmojisTitle') }}</div>
-              <div class="verify-popover-emojis">{{ session.safetyEmojis.join('  ') }}</div>
+              <div class="verify-popover-head">
+                <ChatIcon name="shield-verified" :size="14" class="verify-popover-shield" />
+                <div class="verify-popover-title">{{ t('call.verifyEmojisTitle') }}</div>
+              </div>
+              <div class="verify-popover-meta">{{ t('call.verifyProtocolMeta') }}</div>
+              <div class="verify-code-card" aria-label="Safety verification symbols">
+                <span v-for="(em, i) in session.safetyEmojis" :key="i" class="verify-code-cell">
+                  {{ em }}
+                </span>
+              </div>
               <p class="verify-popover-desc">{{ t('call.verifyEmojisDesc') }}</p>
             </div>
           </el-popover>
@@ -172,38 +185,48 @@
           :aria-label="t('call.minimizeBtn')"
           @click="call.setMinimized(true)"
         >
-          <ChatIcon name="minimize-2" :size="18" />
+          <ChatIcon name="minimize-2" :size="17" />
         </button>
       </header>
 
-      <!-- 语音模式 / 无远端视频画面时的居中人像 -->
+      <!-- 语音模式 / 无远端视频画面时的居中静奢舞台 -->
       <div v-if="!isVideoMode || !session.remoteVideoActive" class="voice-stage">
-        <div class="voice-avatar-stage" :class="{ pulsing: session.state === 'outgoing' || session.state === 'connected' }">
-          <span class="wave-ring r1" aria-hidden="true" />
-          <span class="wave-ring r2" aria-hidden="true" />
-          <UserAvatar
-            :src="session.peerAvatar"
-            :name="session.peerName"
-            :seed="session.peerId ?? 0"
-            :size="108"
+        <div class="voice-avatar-stage">
+          <span
+            v-if="session.state === 'outgoing' || session.state === 'connecting'"
+            class="breath-ring"
+            aria-hidden="true"
           />
+          <div class="voice-avatar-frame">
+            <UserAvatar
+              :src="session.peerAvatar"
+              :name="session.peerName"
+              :seed="session.peerId ?? 0"
+              :size="108"
+            />
+          </div>
         </div>
         <h2 class="stage-peer-name">{{ session.peerName }}</h2>
         <div class="stage-status">
-          <span v-if="session.state === 'connected'" class="live-dot" :class="session.networkQuality" />
+          <span
+            v-if="session.state !== 'ended'"
+            class="stage-status-dot"
+            :class="stageStatusDotClass"
+            aria-hidden="true"
+          />
           <span class="tabular-nums">{{ statusLine }}</span>
         </div>
       </div>
 
       <!-- 视频模式状态角标（有远端视频时显示在顶部居中） -->
       <div v-else class="video-status-pill">
-        <span class="live-dot" :class="session.networkQuality" />
-        <span>{{ session.peerName }}</span>
-        <span>·</span>
+        <span class="stage-status-dot" :class="stageStatusDotClass" aria-hidden="true" />
+        <span class="video-status-name">{{ session.peerName }}</span>
+        <span class="video-status-sep" aria-hidden="true">·</span>
         <span class="tabular-nums">{{ statusLine }}</span>
       </div>
 
-      <!-- 本地自拍预览画中画（支持拖拽停靠四角 + 镜像） -->
+      <!-- 本地自拍预览画中画（支持四角平滑停靠 + 镜像） -->
       <div
         v-if="isVideoMode && session.cameraEnabled"
         class="local-pip-preview"
@@ -221,62 +244,70 @@
         />
       </div>
 
-      <!-- 底部悬浮控制胶囊 -->
+      <!-- 底部哑光控制胶囊（去重最小化按钮 + 11px 极简标签） -->
       <footer class="call-controls-dock">
         <div class="controls-capsule">
-          <button
-            type="button"
-            class="ctrl-btn"
-            :class="{ active: session.muted }"
-            data-testid="call-mute-btn"
-            :title="session.muted ? t('call.unmuteBtn') : t('call.muteBtn')"
-            @click="call.toggleMute"
-          >
-            <ChatIcon :name="session.muted ? 'mic-off' : 'mic'" :size="20" />
-          </button>
+          <div class="ctrl-item">
+            <button
+              type="button"
+              class="ctrl-btn"
+              :class="{ active: session.muted }"
+              data-testid="call-mute-btn"
+              :title="session.muted ? t('call.unmuteBtn') : t('call.muteBtn')"
+              :aria-label="session.muted ? t('call.unmuteBtn') : t('call.muteBtn')"
+              @click="call.toggleMute"
+            >
+              <ChatIcon :name="session.muted ? 'mic-off' : 'mic'" :size="20" />
+            </button>
+            <span class="ctrl-label">
+              {{ session.muted ? t('call.unmuteShort') : t('call.muteShort') }}
+            </span>
+          </div>
 
-          <button
-            v-if="session.mediaKind === 'video'"
-            type="button"
-            class="ctrl-btn"
-            :class="{ active: !session.cameraEnabled }"
-            data-testid="call-camera-btn"
-            :title="session.cameraEnabled ? t('call.cameraOffBtn') : t('call.cameraOnBtn')"
-            @click="call.toggleCamera"
-          >
-            <ChatIcon :name="session.cameraEnabled ? 'video' : 'video-off'" :size="20" />
-          </button>
+          <div v-if="session.mediaKind === 'video'" class="ctrl-item">
+            <button
+              type="button"
+              class="ctrl-btn"
+              :class="{ active: !session.cameraEnabled }"
+              data-testid="call-camera-btn"
+              :title="session.cameraEnabled ? t('call.cameraOffBtn') : t('call.cameraOnBtn')"
+              :aria-label="session.cameraEnabled ? t('call.cameraOffBtn') : t('call.cameraOnBtn')"
+              @click="call.toggleCamera"
+            >
+              <ChatIcon :name="session.cameraEnabled ? 'video' : 'video-off'" :size="20" />
+            </button>
+            <span class="ctrl-label">
+              {{ session.cameraEnabled ? t('call.cameraShort') : t('call.cameraOffShort') }}
+            </span>
+          </div>
 
-          <button
-            v-if="session.mediaKind === 'video' && session.cameraEnabled"
-            type="button"
-            class="ctrl-btn"
-            data-testid="call-flip-camera-btn"
-            :title="t('call.flipCameraBtn')"
-            @click="call.switchCamera"
-          >
-            <ChatIcon name="refresh-cw" :size="19" />
-          </button>
+          <div v-if="session.mediaKind === 'video' && session.cameraEnabled" class="ctrl-item">
+            <button
+              type="button"
+              class="ctrl-btn"
+              data-testid="call-flip-camera-btn"
+              :title="t('call.flipCameraBtn')"
+              :aria-label="t('call.flipCameraBtn')"
+              @click="call.switchCamera"
+            >
+              <ChatIcon name="refresh-cw" :size="19" />
+            </button>
+            <span class="ctrl-label">{{ t('call.flipShort') }}</span>
+          </div>
 
-          <button
-            v-if="session.state !== 'ended'"
-            type="button"
-            class="ctrl-btn"
-            :title="t('call.minimizeBtn')"
-            @click="call.setMinimized(true)"
-          >
-            <ChatIcon name="minimize-2" :size="19" />
-          </button>
-
-          <button
-            type="button"
-            class="ctrl-btn hangup"
-            data-testid="call-hangup-btn"
-            :title="t('call.hangupBtn')"
-            @click="call.hangupCall"
-          >
-            <ChatIcon name="phone-off" :size="21" />
-          </button>
+          <div class="ctrl-item">
+            <button
+              type="button"
+              class="ctrl-btn hangup"
+              data-testid="call-hangup-btn"
+              :title="t('call.hangupBtn')"
+              :aria-label="t('call.hangupBtn')"
+              @click="call.hangupCall"
+            >
+              <ChatIcon name="phone-off" :size="21" />
+            </button>
+            <span class="ctrl-label">{{ t('call.hangupShort') }}</span>
+          </div>
         </div>
       </footer>
     </div>
@@ -309,6 +340,13 @@ let originX = 0;
 let originY = 0;
 
 const isVideoMode = computed(() => session.mediaKind === 'video');
+
+const stageStatusDotClass = computed(() => {
+  if (session.state === 'connected') {
+    return session.networkQuality === 'reconnecting' ? 'is-reconnecting' : 'is-connected';
+  }
+  return 'is-connecting';
+});
 
 watch(
   () => session.state,
@@ -631,19 +669,152 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 全屏通话视图 */
+/* 全屏静奢安全通话主视图（严格对齐 V1.4 Light / Dark / Video Overlay 三态） */
 .fullscreen-call {
+  --pip-w: 118px;
+  --pip-h: 164px;
   position: fixed;
   inset: 0;
   z-index: 2550;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  background: radial-gradient(circle at 50% 28%, rgba(37, 99, 235, 0.24), rgba(11, 15, 23, 0.96) 72%);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
-  color: #f8fafc;
-  padding: calc(16px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
+  background: @bg-page;
+  color: @text-primary;
+  overflow: hidden;
+  padding: calc(18px + env(safe-area-inset-top)) 22px calc(26px + env(safe-area-inset-bottom));
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background: radial-gradient(ellipse 70% 45% at 50% 0%, rgba(15, 23, 42, 0.035), transparent 70%);
+  }
+
+  .e2ee-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: @glass-bg;
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid @glass-border;
+    box-shadow: @top-highlight;
+    color: @text-secondary;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.005em;
+
+    .e2ee-shield-icon {
+      color: @verified-color;
+    }
+  }
+
+  &.is-video.has-remote-video {
+    background: #070a10;
+    color: #f8fafc;
+
+    &::before {
+      height: 152px;
+      bottom: auto;
+      z-index: 1;
+      background: linear-gradient(to bottom, rgba(7, 10, 16, 0.58), transparent);
+    }
+
+    &::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 184px;
+      pointer-events: none;
+      z-index: 1;
+      background: linear-gradient(to top, rgba(7, 10, 16, 0.62), transparent);
+    }
+
+    .e2ee-pill,
+    .verify-trigger-pill,
+    .top-minimize-btn {
+      background: rgba(11, 15, 23, 0.72);
+      border-color: rgba(255, 255, 255, 0.12);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      color: rgba(248, 250, 252, 0.84);
+    }
+
+    .e2ee-pill .e2ee-shield-icon {
+      color: #34d399;
+    }
+
+    .verify-trigger-pill:hover,
+    .top-minimize-btn:hover {
+      background: rgba(15, 23, 42, 0.86);
+      color: #f8fafc;
+    }
+
+    .controls-capsule {
+      background: rgba(11, 15, 23, 0.72);
+      border-color: rgba(255, 255, 255, 0.12);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .ctrl-btn:not(.hangup) {
+      background: rgba(255, 255, 255, 0.10);
+      border-color: rgba(255, 255, 255, 0.12);
+      color: #f8fafc;
+      box-shadow: none;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.17);
+      }
+
+      &.active {
+        background: #f8fafc;
+        border-color: #f8fafc;
+        color: #0f172a;
+      }
+    }
+
+    .ctrl-label {
+      color: rgba(248, 250, 252, 0.78);
+    }
+  }
+}
+
+:global(html[data-theme='dark']) .fullscreen-call {
+  &:not(.has-remote-video)::before {
+    background: radial-gradient(ellipse 70% 45% at 50% 0%, rgba(148, 163, 184, 0.075), transparent 70%);
+  }
+
+  .breath-ring {
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  .voice-avatar-frame {
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  }
+
+  .ctrl-btn:not(.hangup) {
+    background: rgba(255, 255, 255, 0.10);
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #f8fafc;
+    box-shadow: none;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    &.active {
+      background: #f8fafc;
+      border-color: #f8fafc;
+      color: #0f172a;
+    }
+  }
 }
 
 .remote-video-canvas {
@@ -671,41 +842,89 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
-.emoji-verify-pill {
+.verify-trigger-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(12px);
-  font-size: 14px;
+  border: 1px solid @glass-border;
+  background: @glass-bg;
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: @top-highlight;
+  color: @text-secondary;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.005em;
   cursor: pointer;
-  transition: background-color 0.14s ease;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.16s @ease-spring;
+
+  .verify-trigger-icon {
+    opacity: 0.85;
+  }
 
   &:hover {
-    background: rgba(30, 41, 59, 0.8);
+    background: @bg-hover;
+    color: @text-primary;
   }
+
+  &:active {
+    transform: scale(0.97);
+  }
+}
+
+.verify-popover {
+  padding: 4px 2px;
+}
+
+.verify-popover-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.verify-popover-shield {
+  color: @verified-color;
 }
 
 .verify-popover-title {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: @text-primary;
+  letter-spacing: -0.01em;
 }
 
-.verify-popover-emojis {
-  margin: 10px 0;
-  font-size: 24px;
+.verify-popover-meta {
+  margin-top: 3px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: @text-muted;
+}
+
+.verify-code-card {
+  margin: 12px 0 10px;
+  padding: 10px 8px;
+  border-radius: 12px;
+  background: @code-bg;
+  border: 1px solid @border-subtle;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: center;
   text-align: center;
-  letter-spacing: 4px;
+}
+
+.verify-code-cell {
+  font-size: 20px;
+  line-height: 1.3;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .verify-popover-desc {
   margin: 0;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: @text-secondary;
 }
 
@@ -713,13 +932,26 @@ onBeforeUnmount(() => {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(15, 23, 42, 0.52);
-  color: #f8fafc;
+  border: 1px solid @glass-border;
+  background: @glass-bg;
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: @top-highlight;
+  color: @text-primary;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, transform 0.16s @ease-spring;
+
+  &:hover {
+    background: @bg-hover;
+  }
+
+  &:active {
+    transform: scale(0.95);
+  }
 }
 
 .voice-stage {
@@ -737,48 +969,76 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-
-  .wave-ring {
-    position: absolute;
-    inset: -14px;
-    border-radius: 50%;
-    border: 1.5px solid rgba(59, 130, 246, 0.32);
-    opacity: 0;
-  }
-
-  &.pulsing .r1 {
-    animation: voice-wave 2.4s ease-out infinite;
-  }
-
-  &.pulsing .r2 {
-    animation: voice-wave 2.4s ease-out 1.2s infinite;
-  }
 }
 
-@keyframes voice-wave {
-  0% {
-    transform: scale(0.92);
-    opacity: 0.7;
-  }
+.voice-avatar-frame {
+  position: relative;
+  z-index: 1;
+  border-radius: 50%;
+  padding: 3px;
+  border: 1px solid @border-color;
+  background: @bg-surface;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.breath-ring {
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  pointer-events: none;
+  animation: quiet-breath 3.2s @ease-spring infinite;
+}
+
+@keyframes quiet-breath {
+  0%,
   100% {
-    transform: scale(1.42);
-    opacity: 0;
+    transform: scale(0.96);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.18;
   }
 }
 
 .stage-peer-name {
   margin: 22px 0 6px;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: @text-primary;
 }
 
 .stage-status {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 14.5px;
-  color: #cbd5e1;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: @text-secondary;
+}
+
+.stage-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+
+  &.is-connected {
+    background: @verified-color;
+  }
+
+  &.is-connecting {
+    background: @text-muted;
+  }
+
+  &.is-reconnecting {
+    background: #d97706;
+  }
 }
 
 .video-status-pill {
@@ -787,13 +1047,21 @@ onBeforeUnmount(() => {
   align-self: center;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   padding: 6px 14px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.58);
-  backdrop-filter: blur(12px);
+  background: rgba(11, 15, 23, 0.72);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
+
+  .video-status-sep {
+    opacity: 0.5;
+  }
 }
 
 .live-dot {
@@ -814,25 +1082,26 @@ onBeforeUnmount(() => {
 .local-pip-preview {
   position: absolute;
   z-index: 3;
-  width: 118px;
-  height: 164px;
-  border-radius: 16px;
+  width: var(--pip-w);
+  height: var(--pip-h);
+  border-radius: 18px;
   overflow: hidden;
-  border: 1.5px solid rgba(255, 255, 255, 0.25);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-  background: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+  background: #0b0f17;
   cursor: pointer;
+  transition: top 0.28s @ease-spring, left 0.28s @ease-spring, width 0.24s @ease-spring, height 0.24s @ease-spring;
 
   &.corner-br {
-    right: 18px;
-    bottom: calc(106px + env(safe-area-inset-bottom));
+    left: calc(100% - var(--pip-w) - 18px);
+    top: calc(100% - var(--pip-h) - 128px - env(safe-area-inset-bottom));
   }
   &.corner-bl {
     left: 18px;
-    bottom: calc(106px + env(safe-area-inset-bottom));
+    top: calc(100% - var(--pip-h) - 128px - env(safe-area-inset-bottom));
   }
   &.corner-tr {
-    right: 18px;
+    left: calc(100% - var(--pip-w) - 18px);
     top: calc(74px + env(safe-area-inset-top));
   }
   &.corner-tl {
@@ -860,48 +1129,104 @@ onBeforeUnmount(() => {
 
 .controls-capsule {
   display: inline-flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 18px;
+  padding: 12px 20px;
+  border-radius: 28px;
+  background: @glass-bg;
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid @glass-border;
+  box-shadow: @elevated-shadow, @top-highlight;
+  max-width: calc(100vw - 24px);
+}
+
+.ctrl-item {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 14px;
-  padding: 12px 18px;
-  border-radius: 999px;
-  background: rgba(15, 23, 42, 0.72);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+  gap: 6px;
+  min-width: 54px;
 }
 
 .ctrl-btn {
-  width: 48px;
-  height: 48px;
-  border: none;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
-  color: #f8fafc;
+  border: 1px solid @border-color;
+  background: @bg-surface;
+  color: @text-primary;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: transform 0.14s @ease-spring, background-color 0.14s ease;
+  transition: transform 0.16s @ease-spring, background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 
   &:hover {
-    background: rgba(255, 255, 255, 0.22);
+    background: @bg-hover;
   }
 
   &:active {
-    transform: scale(0.93);
+    transform: scale(0.94);
   }
 
   &.active {
-    background: #ffffff;
-    color: #0f172a;
+    background: #0f172a;
+    border-color: #0f172a;
+    color: #ffffff;
+    box-shadow: none;
   }
 
   &.hangup {
-    width: 56px;
-    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+    background: #dc2626;
+    border-color: transparent;
     color: #ffffff;
-    box-shadow: 0 6px 18px rgba(239, 68, 68, 0.42);
+    box-shadow: none;
+
+    &:hover {
+      background: #b91c1c;
+    }
+  }
+}
+
+.ctrl-label {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: @text-secondary;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .fullscreen-call {
+    --pip-w: 96px;
+    --pip-h: 136px;
+    padding: calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom));
+  }
+
+  .controls-capsule {
+    gap: 12px;
+    padding: 11px 16px;
+  }
+
+  .ctrl-item {
+    min-width: 52px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .breath-ring {
+    animation: none;
+  }
+
+  .local-pip-preview,
+  .ctrl-btn,
+  .verify-trigger-pill,
+  .top-minimize-btn {
+    transition: none;
   }
 }
 
