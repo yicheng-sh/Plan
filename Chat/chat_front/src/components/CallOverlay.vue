@@ -290,6 +290,7 @@ import ChatIcon from '@/components/ChatIcon.vue';
 import UserAvatar from '@/components/UserAvatar.vue';
 import { useWebRTCCall } from '@/composables/useWebRTCCall';
 import { formatCallDuration } from '@/crypto/callSignalParser';
+import { triggerNativeHaptic } from '@/utils/nativePlatform';
 
 const { t } = useI18n();
 const call = useWebRTCCall();
@@ -308,6 +309,20 @@ let originX = 0;
 let originY = 0;
 
 const isVideoMode = computed(() => session.mediaKind === 'video');
+
+watch(
+  () => session.state,
+  (nextState, prevState) => {
+    if (nextState === 'incoming' && prevState !== 'incoming') {
+      void triggerNativeHaptic('medium');
+    } else if (nextState === 'connected' && prevState !== 'connected') {
+      void triggerNativeHaptic('light');
+    } else if (nextState === 'ended' && prevState && prevState !== 'ended') {
+      void triggerNativeHaptic('heavy');
+    }
+  },
+  { immediate: true }
+);
 
 const statusLine = computed(() => {
   if (session.state === 'outgoing') return t('call.calling');

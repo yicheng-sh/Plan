@@ -1,4 +1,7 @@
+import { Capacitor } from '@capacitor/core';
+
 const SERVER_URL_STORAGE_KEY = 'chat_server_url';
+export const NATIVE_DEFAULT_SERVER_HOST = '10.0.2.2:8090';
 
 export interface AppConfigState {
   http_protocol: 'http:' | 'https:';
@@ -8,14 +11,26 @@ export interface AppConfigState {
   timeout: number;
 }
 
-function getBrowserDefaults(): AppConfigState {
-  if (typeof window !== 'undefined' && window.location && window.location.host) {
-    const isHttps = window.location.protocol === 'https:';
+export function getDefaultServerConfigForEnvironment(
+  nativePlatform: boolean,
+  browserLocation?: { protocol: string; host: string } | null
+): AppConfigState {
+  if (nativePlatform) {
+    return {
+      http_protocol: 'http:',
+      ws_protocol: 'ws:',
+      http_domain: NATIVE_DEFAULT_SERVER_HOST,
+      ws_domain: NATIVE_DEFAULT_SERVER_HOST,
+      timeout: 15000
+    };
+  }
+  if (browserLocation && browserLocation.host) {
+    const isHttps = browserLocation.protocol === 'https:';
     return {
       http_protocol: isHttps ? 'https:' : 'http:',
       ws_protocol: isHttps ? 'wss:' : 'ws:',
-      http_domain: window.location.host,
-      ws_domain: window.location.host,
+      http_domain: browserLocation.host,
+      ws_domain: browserLocation.host,
       timeout: 15000
     };
   }
@@ -26,6 +41,34 @@ function getBrowserDefaults(): AppConfigState {
     ws_domain: '127.0.0.1:8090',
     timeout: 15000
   };
+}
+
+function detectNativePlatform(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
+function getBrowserDefaults(): AppConfigState {
+  const loc = typeof window !== 'undefined' && window.location ? window.location : null;
+  return getDefaultServerConfigForEnvironment(detectNativePlatform(), loc);
+}
+
+export function hasSavedServerUrl(): boolean {
+  if (typeof localStorage === 'undefined') return false;
+  const saved = localStorage.getItem(SERVER_URL_STORAGE_KEY);
+  return Boolean(saved && saved.trim().length > 0);
+}
+
+/**
+ * On native mobile builds (Capacitor), window.location.host is "localhost" inside WebView.
+ * Require the user to confirm or enter their self-hosted server URL before first login.
+ */
+export function needsNativeServerSetup(isNativeOverride?: boolean): boolean {
+  const isNative = isNativeOverride ?? detectNativePlatform();
+  return isNative && !hasSavedServerUrl();
 }
 
 /**

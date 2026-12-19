@@ -22,7 +22,7 @@
 | **V1.3** | 已落盘（Stage A + Stage B 全量完成） | 3 项 UI 缺陷修复、右键真实密文检视、可开关加解密与焚毁动效、已核验盾牌、收藏夹、回底按钮、发图预览配文、语音倍速、安全链接/代码渲染、加密历史备份 | [`v1.3/01-V1.3-POLISH-TRUST-AND-EXPERIENCE.md`](./v1.3/01-V1.3-POLISH-TRUST-AND-EXPERIENCE.md) |
 | **V1.3.1** | 已落盘（3 项审查收口修复完成） | 修复发消息动画密文源滞后、统一 Store 50 条分页窗口刷新、单条本地删除同步释放 ObjectURL 与侧栏预览 | [`v1.3/02-V1.3.1-AUDIT-POLISH.md`](./v1.3/02-V1.3.1-AUDIT-POLISH.md) |
 | **V1.4** | 已落盘（4/4 阶段全量完成） | 旗舰级视觉美学精雕与气泡分组、头像本地裁切真上传与全站渲染、本地 PIN 锁屏与切后台防窥、安全体检卡、好友申请审批流、E2EE 消息置顶、桌面快捷键、Vite 拆包与移动端 PWA 收口 | [`v1.4/01-V1.4-SECURITY-SOCIAL-AESTHETICS.md`](./v1.4/01-V1.4-SECURITY-SOCIAL-AESTHETICS.md) |
-| **V1.5** | 待执行（4 阶段） | 1v1 真端对端加密语音/视频通话（WebRTC DTLS-SRTP + Signal 加密信令 + STUN/TURN + 画中画通话 UI）与 Android 原生 App 打包（Capacitor 工程、WebView 权限桥接与 APK 构建流水线） | [`v1.5/01-V1.5-WEBRTC-CALLS-AND-ANDROID-CAPACITOR.md`](./v1.5/01-V1.5-WEBRTC-CALLS-AND-ANDROID-CAPACITOR.md) |
+| **V1.5** | 已落盘（4/4 阶段全量完成） | 1v1 真端对端加密语音/视频通话（WebRTC DTLS-SRTP + Signal 加密信令 + STUN/TURN + 画中画通话 UI）与 Android 原生 App 打包（Capacitor 工程、WebView 权限桥接与 APK 构建流水线） | [`v1.5/01-V1.5-WEBRTC-CALLS-AND-ANDROID-CAPACITOR.md`](./v1.5/01-V1.5-WEBRTC-CALLS-AND-ANDROID-CAPACITOR.md) |
 | **V2.0** | 待规划 | 加密群聊（Sender Keys / MLS）、多设备扫码同步、可选 Web3 防垃圾插件 | 预留 |
 
 ## 使用流程（配合 Antigravity）

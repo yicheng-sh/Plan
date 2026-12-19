@@ -199,6 +199,7 @@ import { useBurnNowTick } from '@/composables/useBurnTimer';
 import { useChatWindowActions } from '@/composables/useChatWindowActions';
 import { useMobileViewport } from '@/composables/useMobileViewport';
 import { useWebRTCCall } from '@/composables/useWebRTCCall';
+import { NATIVE_BACK_EVENT } from '@/utils/nativePlatform';
 import type { CallMediaKind } from '@/types/call';
 import type { UserProfile } from '@/types/auth';
 import type { LocalConversation } from '@/types/contact';
@@ -301,9 +302,46 @@ async function handleStartCall(mediaKind: CallMediaKind): Promise<void> {
   );
 }
 
-onMounted(() => window.addEventListener('keydown', actions.handleGlobalShortcut));
+function handleNativeBack(event: Event): void {
+  if (event.defaultPrevented) return;
+  if (actions.lightbox.visible) {
+    void actions.handleCloseLightbox();
+    event.preventDefault();
+    return;
+  }
+  if (actions.cryptoProofVisible.value) {
+    actions.cryptoProofVisible.value = false;
+    event.preventDefault();
+    return;
+  }
+  if (actions.forwardDialogVisible.value) {
+    actions.forwardDialogVisible.value = false;
+    event.preventDefault();
+    return;
+  }
+  if (actions.safetyDrawerVisible.value) {
+    actions.safetyDrawerVisible.value = false;
+    event.preventDefault();
+    return;
+  }
+  if (actions.inChatSearchOpen.value) {
+    actions.closeInChatSearch();
+    event.preventDefault();
+    return;
+  }
+  if (actions.selectionMode.value) {
+    actions.exitSelectionMode();
+    event.preventDefault();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', actions.handleGlobalShortcut);
+  window.addEventListener(NATIVE_BACK_EVENT, handleNativeBack);
+});
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', actions.handleGlobalShortcut);
+  window.removeEventListener(NATIVE_BACK_EVENT, handleNativeBack);
   actions.cleanup();
 });
 

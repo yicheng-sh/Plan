@@ -20,10 +20,14 @@
         </div>
       </header>
 
-      <section class="server-box">
+      <section class="server-box" :class="{ 'is-native-setup': showNativeSetupHint }">
         <div class="server-box-header">
           <span class="server-label">{{ t('auth.serverUrl') }}</span>
           <span class="status-pill" :class="`status-${healthState}`">{{ healthLabel }}</span>
+        </div>
+        <div v-if="showNativeSetupHint" class="native-setup-banner">
+          <strong>{{ t('native.serverSetupTitle') }}</strong>
+          <p>{{ t('native.serverSetupHint') }}</p>
         </div>
         <div class="server-input-row">
           <el-input
@@ -155,6 +159,7 @@ import { probeServerHealth } from '@/api/auth';
 import { extractApiErrorMessage } from '@/api/http';
 import { setAppLocale, type AppLocale } from '@/i18n/index';
 import { useTheme, type ThemeMode } from '@/composables/useTheme';
+import { needsNativeServerSetup } from '@/config';
 import { logger } from '@/utils/logger';
 
 type HealthState = 'idle' | 'checking' | 'ok' | 'error';
@@ -169,6 +174,7 @@ const router = useRouter();
 const currentLocale = computed(() => locale.value as AppLocale);
 const activeTab = ref<'login' | 'register'>('login');
 const serverUrlInput = ref<string>(store.state.serverUrl as string);
+const showNativeSetupHint = ref<boolean>(needsNativeServerSetup());
 const healthState = ref<HealthState>('idle');
 const healthMessage = ref<string>('');
 const authError = ref<string>('');
@@ -254,6 +260,7 @@ async function applyServerUrlIfValid(): Promise<boolean> {
   try {
     const normalized = (await store.dispatch('updateServerUrl', serverUrlInput.value)) as string;
     serverUrlInput.value = normalized;
+    showNativeSetupHint.value = false;
     return true;
   } catch (err) {
     healthState.value = 'error';
@@ -331,7 +338,9 @@ async function handleRegister(): Promise<void> {
 }
 
 onMounted(() => {
-  void handleProbeServer();
+  if (!showNativeSetupHint.value) {
+    void handleProbeServer();
+  }
 });
 </script>
 
@@ -426,6 +435,32 @@ onMounted(() => {
   border-radius: @radius-lg;
   padding: 13px 14px;
   margin-bottom: 18px;
+
+  &.is-native-setup {
+    border-color: @accent-color;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  }
+}
+
+.native-setup-banner {
+  margin-bottom: 10px;
+  padding: 9px 11px;
+  border-radius: @radius-md;
+  background-color: rgba(37, 99, 235, 0.08);
+  color: @text-primary;
+  font-size: 12px;
+  line-height: 1.5;
+
+  strong {
+    display: block;
+    margin-bottom: 2px;
+    color: @accent-color;
+  }
+
+  p {
+    margin: 0;
+    color: @text-secondary;
+  }
 }
 
 .server-box-header {

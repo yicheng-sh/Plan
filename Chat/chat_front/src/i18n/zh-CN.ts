@@ -559,5 +559,10 @@ export default {
     summaryNoAnswer: '{media} · 对方未接听',
     summaryMissed: '未接{media}',
     summaryEnded: '{media}已结束'
+  },
+  native: {
+    serverSetupTitle: '首次在移动端启动，请先确认服务器地址',
+    serverSetupHint: '自托管请填写 HTTPS 域名（如 https://chat.example.com）；Android 模拟器连接宿主机本地服务请填写 http://10.0.2.2:8090。',
+    pressBackAgainToMinimize: '再按一次返回键退至后台'
   }
 };

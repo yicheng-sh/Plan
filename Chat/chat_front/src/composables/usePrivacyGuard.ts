@@ -216,6 +216,36 @@ export function usePrivacyGuard(manageLifecycle = false) {
     return ok;
   }
 
+  function setBackgroundBlurActive(active: boolean): void {
+    if (!active) {
+      isBackgroundBlurred.value = false;
+      markActivity();
+      return;
+    }
+    if (settingsState.blurOnBackground) {
+      isBackgroundBlurred.value = true;
+    }
+  }
+
+  function evaluateIdleLockNow(): boolean {
+    if (
+      shouldTriggerAutoLock({
+        lockEnabled: settingsState.lockEnabled,
+        isLocked: isLocked.value,
+        autoLockSeconds: settingsState.autoLockSeconds,
+        lastActivityAt,
+        nowMs: Date.now()
+      })
+    ) {
+      isLocked.value = true;
+      logger.info('privacy', 'auto_lock', '切回前台检测到无操作超时，已自动锁定应用', {
+        timeout_sec: settingsState.autoLockSeconds
+      });
+      return true;
+    }
+    return false;
+  }
+
   function resetOnLogout(): void {
     isLocked.value = false;
     isBackgroundBlurred.value = false;
@@ -230,6 +260,8 @@ export function usePrivacyGuard(manageLifecycle = false) {
     disableAppLock,
     updateAutoLockSeconds,
     setBlurOnBackground,
+    setBackgroundBlurActive,
+    evaluateIdleLockNow,
     lockNow,
     unlockWithPasscode,
     resetOnLogout

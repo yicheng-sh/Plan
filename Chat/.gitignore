@@ -21,3 +21,15 @@ chat_front/dist/
 chat_front/test-results/
 chat_front/playwright-report/
 *.log
+
+# Android signing secrets & Gradle build outputs (NEVER commit)
+*.jks
+*.keystore
+keystore.properties
+chat_front/android/keystore.properties
+chat_front/android/local.properties
+chat_front/android/.gradle/
+chat_front/android/build/
+chat_front/android/app/build/
+chat_front/android/app/src/main/assets/public/
+chat_front/android/capacitor-cordova-android-plugins/

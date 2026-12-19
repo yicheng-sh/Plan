@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue';
+import { syncNativeStatusBar } from '@/utils/nativePlatform';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -33,6 +34,7 @@ export function applyThemeToDocument(mode: ThemeMode): 'light' | 'dark' {
     root.setAttribute('data-theme', effective);
     root.classList.toggle('dark', effective === 'dark');
   }
+  void syncNativeStatusBar(effective);
   return effective;
 }
 

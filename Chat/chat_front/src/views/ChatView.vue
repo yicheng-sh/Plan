@@ -51,6 +51,7 @@ import { extractApiErrorMessage } from '@/api/http';
 import type { UserProfile } from '@/types/auth';
 import type { LocalConversation } from '@/types/contact';
 import type { LocalMessage } from '@/types/message';
+import { NATIVE_BACK_EVENT } from '@/utils/nativePlatform';
 import { logger } from '@/utils/logger';
 
 const AddContactDialog = defineAsyncComponent(() => import('@/components/AddContactDialog.vue'));
@@ -164,8 +165,32 @@ function handleGlobalSearchShortcut(event: KeyboardEvent): void {
   }
 }
 
+function handleNativeBack(event: Event): void {
+  if (event.defaultPrevented) return;
+  if (addDialogVisible.value) {
+    addDialogVisible.value = false;
+    event.preventDefault();
+    return;
+  }
+  if (backupDialogVisible.value) {
+    backupDialogVisible.value = false;
+    event.preventDefault();
+    return;
+  }
+  if (privacyDialogVisible.value) {
+    privacyDialogVisible.value = false;
+    event.preventDefault();
+    return;
+  }
+  if (settingsDialogVisible.value) {
+    settingsDialogVisible.value = false;
+    event.preventDefault();
+  }
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalSearchShortcut);
+  window.addEventListener(NATIVE_BACK_EVENT, handleNativeBack);
   try {
     await store.dispatch('initCryptoKeys');
     await store.dispatch('loadWorkspaceData');
@@ -178,6 +203,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleGlobalSearchShortcut);
+  window.removeEventListener(NATIVE_BACK_EVENT, handleNativeBack);
   store.dispatch('disconnectWebSocket');
 });
 </script>
