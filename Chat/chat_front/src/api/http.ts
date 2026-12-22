@@ -45,12 +45,17 @@ interface RetryableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
 }
 
-let refreshInFlight: Promise<string | null> | null = null;
+interface TokenRefreshResult {
+  token: string | null;
+  authRejected: boolean;
+}
 
-async function performTokenRefresh(): Promise<string | null> {
+let refreshInFlight: Promise<TokenRefreshResult> | null = null;
+
+async function performTokenRefresh(): Promise<TokenRefreshResult> {
   const refreshToken = tokenStorage.getRefreshToken();
   if (!refreshToken) {
-    return null;
+    return { token: null, authRejected: true };
   }
   try {
     const res = await axios.post<ApiEnvelope<TokenPair>>(
@@ -62,25 +67,38 @@ async function performTokenRefresh(): Promise<string | null> {
     if (pair?.access_token && pair?.refresh_token) {
       tokenStorage.setTokens(pair);
       logger.info('http', 'refresh_token', '访问令牌自动刷新成功');
-      return pair.access_token;
+      return { token: pair.access_token, authRejected: false };
     }
-    return null;
+    return { token: null, authRejected: true };
   } catch (err) {
-    logger.warn('http', 'refresh_token', '刷新访问令牌失败，需要重新登录', undefined, err);
-    return null;
+    const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+    const authRejected = status === 401 || status === 403;
+    logger.warn(
+      'http',
+      'refresh_token',
+      authRejected ? '刷新访问令牌被服务端拒绝，需要重新登录' : '刷新访问令牌时网络或服务暂不可用，保留本地令牌',
+      { status },
+      err
+    );
+    return { token: null, authRejected };
   }
 }
 
-/**
- * Single-flight JWT access token refresh shared by HTTP 401 interceptor and WebSocket reconnect.
- */
-export async function refreshAccessToken(): Promise<string | null> {
+async function refreshAccessTokenDetailed(): Promise<TokenRefreshResult> {
   if (!refreshInFlight) {
     refreshInFlight = performTokenRefresh().finally(() => {
       refreshInFlight = null;
     });
   }
   return refreshInFlight;
+}
+
+/**
+ * Single-flight JWT access token refresh shared by HTTP 401 interceptor and WebSocket reconnect.
+ */
+export async function refreshAccessToken(): Promise<string | null> {
+  const result = await refreshAccessTokenDetailed();
+  return result.token;
 }
 
 function isPublicAuthPath(url?: string): boolean {
@@ -126,16 +144,21 @@ export function createHttpClient(): AxiosInstance {
       if (status === 401 && originalConfig && !originalConfig._retry && !isPublicAuthPath(originalConfig.url)) {
         originalConfig._retry = true;
 
-        const newAccessToken = await refreshAccessToken();
-        if (newAccessToken) {
-          originalConfig.headers.Authorization = `Bearer ${newAccessToken}`;
+        const refreshResult = await refreshAccessTokenDetailed();
+        if (refreshResult.token) {
+          originalConfig.headers.Authorization = `Bearer ${refreshResult.token}`;
           return instance.request(originalConfig);
         }
 
-        tokenStorage.clearTokens();
-        if (authExpiredHandler) {
-          authExpiredHandler();
+        if (refreshResult.authRejected) {
+          tokenStorage.clearTokens();
+          if (authExpiredHandler) {
+            authExpiredHandler();
+          }
+          return Promise.reject(error);
         }
+
+        return Promise.reject(new Error('网络波动导致刷新登录态暂未成功，请稍后重试'));
       }
 
       return Promise.reject(error);

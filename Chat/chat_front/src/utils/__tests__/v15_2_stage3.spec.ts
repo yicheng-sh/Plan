@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto';
+import axios, { AxiosError, AxiosHeaders } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ElMessage } from 'element-plus';
 import { ChatLocalDatabase, deleteChatLocalDB, getChatLocalDB } from '@/db/index';
 import { MessageDAO, getMessageDAO } from '@/db/messageDao';
 import { ChatWSClient } from '@/ws/wsClient';
 import { store } from '@/store/index';
-import { tokenStorage } from '@/api/http';
+import { createHttpClient, setAuthExpiredHandler, tokenStorage } from '@/api/http';
 import * as userApi from '@/api/user';
 import * as mediaRegistry from '@/utils/mediaUrlRegistry';
 import zhCN from '@/i18n/zh-CN';
@@ -284,6 +285,69 @@ describe('V1.5.2 Stage 3: WS errors, session teardown, ownership checks, cursor 
       expect(await db.messages.where('peerId').equals(peerId).count()).toBe(0);
     } finally {
       await deleteChatLocalDB(userId);
+    }
+  });
+
+  it('#8 edge case: HTTP 401 refresh preserves tokens on transient 502 and clears only on 401/403', async () => {
+    const client = createHttpClient();
+    const expiredSpy = vi.fn();
+    setAuthExpiredHandler(expiredSpy);
+
+    const make401Adapter = () => async (config: Parameters<typeof axios.request>[0]) => {
+      throw new AxiosError(
+        'Unauthorized',
+        'ERR_BAD_REQUEST',
+        config as never,
+        null,
+        {
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: {},
+          config: config as never,
+          data: { code: 40102, message: 'token expired' }
+        }
+      );
+    };
+
+    try {
+      // 1. Transient 502 during /auth/refresh must preserve tokens and NOT trigger authExpiredHandler
+      tokenStorage.setTokens({
+        access_token: 'expired-access',
+        refresh_token: 'still-valid-refresh',
+        expires_in: 1800
+      });
+      const postSpy = vi.spyOn(axios, 'post').mockRejectedValueOnce(
+        new AxiosError('Bad Gateway', 'ERR_BAD_RESPONSE', undefined, null, {
+          status: 502,
+          statusText: 'Bad Gateway',
+          headers: {},
+          config: { headers: new AxiosHeaders() },
+          data: {}
+        })
+      );
+
+      await expect(client.get('/users/me', { adapter: make401Adapter() })).rejects.toThrow();
+      expect(expiredSpy).not.toHaveBeenCalled();
+      expect(tokenStorage.getRefreshToken()).toBe('still-valid-refresh');
+
+      // 2. Real 401 from /auth/refresh (e.g. password changed / refresh expired) must clear tokens & fire handler
+      postSpy.mockRejectedValueOnce(
+        new AxiosError('Unauthorized', 'ERR_BAD_REQUEST', undefined, null, {
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: {},
+          config: { headers: new AxiosHeaders() },
+          data: { code: 40103, message: 'refresh revoked' }
+        })
+      );
+
+      await expect(client.get('/users/me', { adapter: make401Adapter() })).rejects.toThrow();
+      expect(expiredSpy).toHaveBeenCalledTimes(1);
+      expect(tokenStorage.getAccessToken()).toBeNull();
+      expect(tokenStorage.getRefreshToken()).toBeNull();
+    } finally {
+      setAuthExpiredHandler(null);
+      tokenStorage.clearTokens();
     }
   });
 
