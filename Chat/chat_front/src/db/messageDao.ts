@@ -388,13 +388,14 @@ export class MessageDAO {
 
   /**
    * Updates a text message in place with edited text and `editedAt` timestamp while strictly
-   * preserving `burnTtlSeconds`, `burnAt`, and verifying ownership when `expectedSenderId` is provided.
+   * preserving `burnTtlSeconds`, `burnAt`, and verifying ownership when `expectedSenderId` / `expectedPeerId` are provided.
    */
   async editMessageText(
     id: string,
     newText: string,
     editedAt = Date.now(),
-    expectedSenderId?: number
+    expectedSenderId?: number,
+    expectedPeerId?: number
   ): Promise<LocalMessage | undefined> {
     const trimmed = newText.trim();
     if (trimmed.length === 0 || trimmed.length > 4000) {
@@ -407,6 +408,9 @@ export class MessageDAO {
       return undefined;
     }
     if (expectedSenderId !== undefined && existing.senderId !== expectedSenderId) {
+      return undefined;
+    }
+    if (expectedPeerId !== undefined && existing.peerId !== expectedPeerId) {
       return undefined;
     }
 

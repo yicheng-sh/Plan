@@ -1711,7 +1711,12 @@ export const store = createStore<RootState>({
         const targetId = plaintext.pin_target_id ? plaintext.pin_target_id.trim() : null;
         if (targetId) {
           const targetMsg = await msgDAO.getById(targetId);
-          if (!targetMsg || (targetMsg.status !== 'revoked' && !targetMsg.isViewOnce)) {
+          if (targetMsg && targetMsg.peerId !== payload.from_user_id) {
+            logger.warn('chat', 'pin_update', '忽略跨会话置顶消息请求（归属会话不匹配）', {
+              from_user_id: payload.from_user_id,
+              target_msg_id: targetId
+            });
+          } else if (!targetMsg || (targetMsg.status !== 'revoked' && !targetMsg.isViewOnce)) {
             const preview = targetMsg
               ? buildPreview(targetMsg.plaintextPayload)
               : (plaintext.text || '').slice(0, 60);
@@ -1773,6 +1778,7 @@ export const store = createStore<RootState>({
             targetId,
             plaintext.text,
             payload.created_at || Date.now(),
+            payload.from_user_id,
             payload.from_user_id
           );
           if (edited) {

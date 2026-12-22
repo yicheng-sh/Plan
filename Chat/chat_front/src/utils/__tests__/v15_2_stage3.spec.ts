@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ElMessage } from 'element-plus';
 import { ChatLocalDatabase, deleteChatLocalDB, getChatLocalDB } from '@/db/index';
 import { MessageDAO, getMessageDAO } from '@/db/messageDao';
-import { ChatWSClient } from '@/ws/wsClient';
+import { getConversationDAO } from '@/db/conversationDao';
+import { ChatWSClient, chatWSClient } from '@/ws/wsClient';
+import { getCryptoProvider, resetCryptoProvider } from '@/crypto/index';
 import { store } from '@/store/index';
 import { createHttpClient, setAuthExpiredHandler, tokenStorage } from '@/api/http';
 import * as userApi from '@/api/user';
@@ -348,6 +350,171 @@ describe('V1.5.2 Stage 3: WS errors, session teardown, ownership checks, cursor 
     } finally {
       setAuthExpiredHandler(null);
       tokenStorage.clearTokens();
+    }
+  });
+
+  it('ignores cross-conversation pin_update without leaking another peer preview while still sending ACK', async () => {
+    const userId = 971;
+    const victimPeerId = 972;
+    const attackerPeerId = 973;
+    await deleteChatLocalDB(userId);
+    resetCryptoProvider();
+
+    const msgDAO = getMessageDAO(userId);
+    const convDAO = getConversationDAO(userId);
+    const sendAckSpy = vi.spyOn(chatWSClient, 'sendAck').mockImplementation(() => true);
+
+    store.commit('SET_USER', {
+      id: userId,
+      username: 'u971',
+      nickname: 'U971',
+      avatar_url: '',
+      bio: '',
+      hide_online: false,
+      hide_read_receipt: false,
+      allow_search_by_username: true
+    });
+
+    try {
+      await convDAO.touchWithMessage({
+        peerId: attackerPeerId,
+        peerUsername: 'attacker',
+        peerNickname: 'Attacker',
+        preview: 'hi',
+        timestamp: 1000,
+        incrementUnread: false
+      });
+      await msgDAO.put(
+        makeMsg({
+          id: 'victim_secret_msg',
+          peerId: victimPeerId,
+          senderId: victimPeerId,
+          direction: 'in',
+          createdAt: 1500,
+          plaintextPayload: {
+            v: 1,
+            type: 'text',
+            text: 'TOP_SECRET_BANK_PIN_9999',
+            reply_to: null,
+            burn_ttl: 0,
+            view_once: false
+          }
+        })
+      );
+
+      const encrypted = await getCryptoProvider().encrypt(attackerPeerId, {
+        v: 1,
+        type: 'pin_update',
+        text: 'forged',
+        reply_to: null,
+        burn_ttl: 0,
+        view_once: false,
+        pin_target_id: 'victim_secret_msg'
+      });
+
+      await store.dispatch('handleIncomingDeliver', {
+        server_msg_id: 'srv_pin_cross_1',
+        client_msg_id: 'cli_pin_cross_1',
+        from_user_id: attackerPeerId,
+        envelope_type: encrypted.envelopeType,
+        ciphertext: encrypted.ciphertext,
+        created_at: 2000
+      });
+
+      const attackerConv = await convDAO.getByPeerId(attackerPeerId);
+      expect(attackerConv?.pinnedMessageId ?? null).toBeNull();
+      expect(attackerConv?.pinnedPreview ?? '').not.toContain('TOP_SECRET_BANK_PIN_9999');
+      expect(sendAckSpy).toHaveBeenCalledWith({
+        server_msg_id: 'srv_pin_cross_1',
+        client_msg_id: 'cli_pin_cross_1',
+        ack_type: 'client_delivered',
+        peer_id: attackerPeerId
+      });
+    } finally {
+      await deleteChatLocalDB(userId);
+    }
+  });
+
+  it('rejects cross-conversation edit in MessageDAO and handleIncomingDeliver while still sending ACK', async () => {
+    const userId = 981;
+    const victimPeerId = 982;
+    const attackerPeerId = 983;
+    await deleteChatLocalDB(userId);
+    resetCryptoProvider();
+
+    const msgDAO = getMessageDAO(userId);
+    const sendAckSpy = vi.spyOn(chatWSClient, 'sendAck').mockImplementation(() => true);
+
+    store.commit('SET_USER', {
+      id: userId,
+      username: 'u981',
+      nickname: 'U981',
+      avatar_url: '',
+      bio: '',
+      hide_online: false,
+      hide_read_receipt: false,
+      allow_search_by_username: true
+    });
+
+    try {
+      await msgDAO.put(
+        makeMsg({
+          id: 'cross_edit_target',
+          peerId: victimPeerId,
+          senderId: attackerPeerId,
+          direction: 'in',
+          createdAt: 1000,
+          plaintextPayload: {
+            v: 1,
+            type: 'text',
+            text: 'original intact text',
+            reply_to: null,
+            burn_ttl: 0,
+            view_once: false
+          }
+        })
+      );
+
+      // Direct DAO check with mismatched expectedPeerId must reject
+      const directResult = await msgDAO.editMessageText(
+        'cross_edit_target',
+        'tampered via dao',
+        2000,
+        attackerPeerId,
+        attackerPeerId
+      );
+      expect(directResult).toBeUndefined();
+
+      // Store handleIncomingDeliver edit from attackerPeerId must also reject and still ACK
+      const encrypted = await getCryptoProvider().encrypt(attackerPeerId, {
+        v: 1,
+        type: 'edit',
+        text: 'tampered via ws',
+        reply_to: null,
+        burn_ttl: 0,
+        view_once: false,
+        edit_target_id: 'cross_edit_target'
+      });
+      await store.dispatch('handleIncomingDeliver', {
+        server_msg_id: 'srv_edit_cross_1',
+        client_msg_id: 'cli_edit_cross_1',
+        from_user_id: attackerPeerId,
+        envelope_type: encrypted.envelopeType,
+        ciphertext: encrypted.ciphertext,
+        created_at: 2100
+      });
+
+      const stored = await msgDAO.getById('cross_edit_target');
+      expect(stored?.plaintextPayload.text).toBe('original intact text');
+      expect(stored?.editedAt).toBeUndefined();
+      expect(sendAckSpy).toHaveBeenCalledWith({
+        server_msg_id: 'srv_edit_cross_1',
+        client_msg_id: 'cli_edit_cross_1',
+        ack_type: 'client_delivered',
+        peer_id: attackerPeerId
+      });
+    } finally {
+      await deleteChatLocalDB(userId);
     }
   });
 

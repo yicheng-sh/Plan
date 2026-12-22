@@ -23,7 +23,8 @@
 | **V1.3.1** | 已落盘（3 项审查收口修复完成） | 修复发消息动画密文源滞后、统一 Store 50 条分页窗口刷新、单条本地删除同步释放 ObjectURL 与侧栏预览 | [`v1.3/02-V1.3.1-AUDIT-POLISH.md`](./v1.3/02-V1.3.1-AUDIT-POLISH.md) |
 | **V1.4** | 已落盘（4/4 阶段全量完成） | 旗舰级视觉美学精雕与气泡分组、头像本地裁切真上传与全站渲染、本地 PIN 锁屏与切后台防窥、安全体检卡、好友申请审批流、E2EE 消息置顶、桌面快捷键、Vite 拆包与移动端 PWA 收口 | [`v1.4/01-V1.4-SECURITY-SOCIAL-AESTHETICS.md`](./v1.4/01-V1.4-SECURITY-SOCIAL-AESTHETICS.md) |
 | **V1.5** | 已落盘（4/4 阶段全量完成） | 1v1 真端对端加密语音/视频通话（WebRTC DTLS-SRTP + Signal 加密信令 + STUN/TURN + 画中画通话 UI）与 Android 原生 App 打包（Capacitor 工程、WebView 权限桥接与 APK 构建流水线） | [`v1.5/01-V1.5-WEBRTC-CALLS-AND-ANDROID-CAPACITOR.md`](./v1.5/01-V1.5-WEBRTC-CALLS-AND-ANDROID-CAPACITOR.md) |
-| **V1.5.1** | 规格已定稿（待执行） | V1.5 视觉与安全质感统一精修：重绘通话浮层/来电卡/PiP 胶囊去除霓虹与糖果渐变、顶栏入口分组、登录页引导收敛、重绘 Android 极简深空安全启动图标与启动页 | [`v1.5/02-V1.5.1-VISUAL-SECURITY-POLISH.md`](./v1.5/02-V1.5.1-VISUAL-SECURITY-POLISH.md) |
+| **V1.5.1** | 已落盘（3/3 阶段全量完成） | V1.5 视觉与安全质感统一精修：重绘通话浮层/来电卡/PiP 胶囊去除霓虹与糖果渐变、顶栏入口分组、登录页引导收敛、重绘 Android 极简深空安全启动图标与启动页 | [`v1.5/02-V1.5.1-VISUAL-SECURITY-POLISH.md`](./v1.5/02-V1.5.1-VISUAL-SECURITY-POLISH.md) |
+| **V1.5.2** | 已落盘（5/5 阶段全量完成，含 audit 收口） | 全量 22 项深度审计缺陷清零（4 P0 + 10 P1 + 8 P2）：修复通话单例覆盖、安全码抽屉空白、Signal 密钥自愈与离线死循环、Android 混合内容拦截、错误显性化、会话清理与后端安全/迁移对齐 | [`v1.5/03-V1.5.2-CRITICAL-BUGFIXES.md`](./v1.5/03-V1.5.2-CRITICAL-BUGFIXES.md) |
 | **V2.0** | 待规划 | 加密群聊（Sender Keys / MLS）、多设备扫码同步、可选 Web3 防垃圾插件 | 预留 |
 
 ## 使用流程（配合 Antigravity）
