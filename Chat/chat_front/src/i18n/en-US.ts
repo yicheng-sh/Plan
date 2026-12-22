@@ -587,6 +587,7 @@ export default {
   native: {
     serverSetupTitle: 'First-time mobile setup: confirm your server URL',
     serverSetupHint: 'Enter your self-hosted HTTPS domain (e.g. https://chat.example.com), or http://10.0.2.2:8090 for an Android emulator connecting to your host machine.',
+    insecureHttpWarning: 'Using plaintext HTTP — suitable for LAN/local testing only. Configure an HTTPS/TLS reverse proxy for public deployments.',
     pressBackAgainToMinimize: 'Press back again to minimize'
   }
 };

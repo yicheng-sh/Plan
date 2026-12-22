@@ -11,7 +11,10 @@ const config: CapacitorConfig = {
     hostname: 'localhost'
   },
   android: {
-    allowMixedContent: false,
+    // Keep https://localhost WebView origin for WebCrypto/WebRTC while allowing
+    // self-hosted LAN/emulator HTTP/WS nodes by default. Set CAP_ALLOW_MIXED_CONTENT=false
+    // when building a strict HTTPS-only production APK.
+    allowMixedContent: process.env.CAP_ALLOW_MIXED_CONTENT !== 'false',
     captureInput: true,
     webContentsDebuggingEnabled: false
   },

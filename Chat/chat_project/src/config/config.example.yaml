@@ -28,6 +28,9 @@ minio:
   secret_key: "minioadmin123"
   bucket: "chat-media"
   use_ssl: false
+  # Cross-device / Android clients MUST point public_endpoint (or CHAT_MINIO_PUBLIC_ENDPOINT)
+  # to a reachable LAN IP (e.g. "http://192.168.1.10:9000") or public HTTPS reverse proxy
+  # (e.g. "https://s3.example.com") instead of 127.0.0.1:9000.
   public_endpoint: ""
 
 jwt:
@@ -57,6 +60,11 @@ media:
   retention_days: 7
   presign_ttl_minutes: 15
 
+# WebRTC E2EE voice/video call ICE configuration.
+# All fields can be overridden via CHAT_RTC_* environment variables in deploy/docker-compose.yml:
+#   CHAT_RTC_STUN_URLS, CHAT_RTC_TURN_URLS, CHAT_RTC_TURN_USERNAME,
+#   CHAT_RTC_TURN_CREDENTIAL, CHAT_RTC_TURN_SHARED_SECRET, CHAT_RTC_TURN_TTL_SECONDS
+# For production symmetric NAT / cellular relay, deploy coturn and configure turn_urls + turn_shared_secret.
 rtc:
   stun_urls:
     - "stun:stun.l.google.com:19302"

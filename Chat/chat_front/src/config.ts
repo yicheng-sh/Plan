@@ -72,6 +72,22 @@ export function needsNativeServerSetup(isNativeOverride?: boolean): boolean {
 }
 
 /**
+ * Returns true when the entered server URL resolves to plaintext HTTP (`http://`).
+ * Self-hosted LAN/emulator nodes may use HTTP for local testing, while production
+ * deployments should sit behind an HTTPS/WSS reverse proxy.
+ */
+export function isInsecureHttpServerUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const normalized = normalizeServerUrl(trimmed);
+    return normalized.startsWith('http://');
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Normalize a user-entered Server URL into origin form (e.g. "https://chat.example.com").
  * Throws Error when URL is invalid or protocol is not http/https.
  */

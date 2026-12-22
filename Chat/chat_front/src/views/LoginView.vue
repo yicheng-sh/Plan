@@ -40,6 +40,13 @@
             {{ t('auth.probeBtn') }}
           </el-button>
         </div>
+        <p
+          v-if="showInsecureHttpHint"
+          class="server-security-hint"
+          data-testid="insecure-http-hint"
+        >
+          {{ t('native.insecureHttpWarning') }}
+        </p>
         <p v-if="healthMessage" class="server-hint" :class="{ 'is-error': healthState === 'error' }">
           {{ healthMessage }}
         </p>
@@ -159,7 +166,7 @@ import { probeServerHealth } from '@/api/auth';
 import { extractApiErrorMessage } from '@/api/http';
 import { setAppLocale, type AppLocale } from '@/i18n/index';
 import { useTheme, type ThemeMode } from '@/composables/useTheme';
-import { needsNativeServerSetup } from '@/config';
+import { isInsecureHttpServerUrl, needsNativeServerSetup } from '@/config';
 import { logger } from '@/utils/logger';
 
 type HealthState = 'idle' | 'checking' | 'ok' | 'error';
@@ -175,6 +182,7 @@ const currentLocale = computed(() => locale.value as AppLocale);
 const activeTab = ref<'login' | 'register'>('login');
 const serverUrlInput = ref<string>(store.state.serverUrl as string);
 const showNativeSetupHint = ref<boolean>(needsNativeServerSetup());
+const showInsecureHttpHint = computed(() => isInsecureHttpServerUrl(serverUrlInput.value));
 const healthState = ref<HealthState>('idle');
 const healthMessage = ref<string>('');
 const authError = ref<string>('');
@@ -505,6 +513,18 @@ onMounted(() => {
 .server-input-row {
   display: flex;
   gap: 8px;
+}
+
+.server-security-hint {
+  margin: 8px 0 0;
+  padding: 7px 10px;
+  border-radius: @radius-sm;
+  background-color: @bg-subtle;
+  border: 1px solid @border-subtle;
+  border-left: 2.5px solid @burn-color;
+  font-size: 12px;
+  line-height: 1.45;
+  color: @text-secondary;
 }
 
 .server-hint {

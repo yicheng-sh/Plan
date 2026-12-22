@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   getDefaultServerConfigForEnvironment,
+  isInsecureHttpServerUrl,
   NATIVE_DEFAULT_SERVER_HOST,
   needsNativeServerSetup,
   resetServerUrl,
@@ -42,6 +43,16 @@ describe('V1.5 Stage 4 — Capacitor native config & Android back priority', () 
 
     resetServerUrl();
     expect(needsNativeServerSetup(true)).toBe(true);
+  });
+
+  it('detects plaintext HTTP server URLs for LoginView security weak warning (#4)', () => {
+    expect(isInsecureHttpServerUrl('http://10.0.2.2:8090')).toBe(true);
+    expect(isInsecureHttpServerUrl('http://192.168.1.50:8090')).toBe(true);
+    expect(isInsecureHttpServerUrl('192.168.1.50:8090')).toBe(true);
+    expect(isInsecureHttpServerUrl('https://chat.example.com')).toBe(false);
+    expect(isInsecureHttpServerUrl('https://192.168.1.50:8443')).toBe(false);
+    expect(isInsecureHttpServerUrl('')).toBe(false);
+    expect(isInsecureHttpServerUrl('ws://bad.example.com')).toBe(false);
   });
 
   it('enforces exact Android hardware back button priority chain', () => {

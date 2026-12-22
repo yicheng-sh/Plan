@@ -587,6 +587,7 @@ export default {
   native: {
     serverSetupTitle: '首次在移动端启动，请先确认服务器地址',
     serverSetupHint: '自托管请填写 HTTPS 域名（如 https://chat.example.com）；Android 模拟器连接宿主机本地服务请填写 http://10.0.2.2:8090。',
+    insecureHttpWarning: '当前为明文 HTTP 连接，仅建议用于局域网或本机联调；公网部署请配置 HTTPS 反向代理（TLS）。',
     pressBackAgainToMinimize: '再按一次返回键退至后台'
   }
 };
