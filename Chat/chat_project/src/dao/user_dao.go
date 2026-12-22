@@ -98,7 +98,10 @@ func (d *GormUserDAO) UpdateProfile(ctx context.Context, id uint64, updates map[
 
 func (d *GormUserDAO) UpdatePasswordHash(ctx context.Context, id uint64, passwordHash string) error {
 	return d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&http_model.User{}).Where("id = ?", id).Update("password_hash", passwordHash)
+		res := tx.Model(&http_model.User{}).Where("id = ?", id).Updates(map[string]interface{}{
+			"password_hash": passwordHash,
+			"token_version": gorm.Expr("token_version + 1"),
+		})
 		if res.Error != nil {
 			return res.Error
 		}

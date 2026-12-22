@@ -13,6 +13,7 @@ type User struct {
 	HideOnline            bool      `gorm:"not null;default:false" json:"hide_online"`
 	HideReadReceipt       bool      `gorm:"not null;default:false" json:"hide_read_receipt"`
 	AllowSearchByUsername bool      `gorm:"not null;default:true" json:"allow_search_by_username"`
+	TokenVersion          uint64    `gorm:"not null;default:1" json:"-"`
 	CreatedAt             time.Time `gorm:"not null" json:"created_at"`
 	UpdatedAt       time.Time `gorm:"not null" json:"updated_at"`
 }

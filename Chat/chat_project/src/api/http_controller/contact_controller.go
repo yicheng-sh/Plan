@@ -57,7 +57,9 @@ func (ctl *ContactController) Add(c *gin.Context) {
 		case errors.Is(err, service.ErrContactTargetInvalid), errors.Is(err, service.ErrCannotAddSelf):
 			utils.Fail(c, http.StatusBadRequest, 40008, err.Error())
 		case errors.Is(err, dao.ErrUserNotFound):
-			utils.Fail(c, http.StatusNotFound, 40402, "目标用户不存在")
+			utils.Fail(c, http.StatusNotFound, 40402, "目标用户不存在或未开启用户名搜索")
+		case errors.Is(err, dao.ErrContactBlocked):
+			utils.Fail(c, http.StatusForbidden, 40301, "无法添加该用户为联系人")
 		default:
 			utils.Fail(c, http.StatusInternalServerError, 50009, "添加联系人失败")
 		}

@@ -20,10 +20,20 @@ var (
 )
 
 type Claims struct {
-	UserID    uint64 `json:"uid"`
-	Username  string `json:"uname"`
-	TokenType string `json:"typ"`
+	UserID       uint64 `json:"uid"`
+	Username     string `json:"uname"`
+	TokenType    string `json:"typ"`
+	TokenVersion uint64 `json:"tv,omitempty"`
 	jwt.RegisteredClaims
+}
+
+// EffectiveTokenVersion returns the token version normalized to >= 1 for backwards compatibility
+// with pre-V1.5.2 tokens that omitted the `tv` claim.
+func (c *Claims) EffectiveTokenVersion() uint64 {
+	if c == nil || c.TokenVersion == 0 {
+		return 1
+	}
+	return c.TokenVersion
 }
 
 type JWTManager struct {
@@ -40,24 +50,29 @@ func NewJWTManager(secret string, accessTTLMinutes, refreshTTLHours int) *JWTMan
 	}
 }
 
-func (m *JWTManager) GenerateTokenPair(userID uint64, username string) (accessToken string, refreshToken string, accessExpiresIn int64, err error) {
-	accessToken, err = m.generate(userID, username, TokenTypeAccess, m.accessTTL)
+func (m *JWTManager) GenerateTokenPair(userID uint64, username string, tokenVersion ...uint64) (accessToken string, refreshToken string, accessExpiresIn int64, err error) {
+	tv := uint64(1)
+	if len(tokenVersion) > 0 && tokenVersion[0] > 0 {
+		tv = tokenVersion[0]
+	}
+	accessToken, err = m.generate(userID, username, TokenTypeAccess, tv, m.accessTTL)
 	if err != nil {
 		return "", "", 0, err
 	}
-	refreshToken, err = m.generate(userID, username, TokenTypeRefresh, m.refreshTTL)
+	refreshToken, err = m.generate(userID, username, TokenTypeRefresh, tv, m.refreshTTL)
 	if err != nil {
 		return "", "", 0, err
 	}
 	return accessToken, refreshToken, int64(m.accessTTL.Seconds()), nil
 }
 
-func (m *JWTManager) generate(userID uint64, username, tokenType string, ttl time.Duration) (string, error) {
+func (m *JWTManager) generate(userID uint64, username, tokenType string, tokenVersion uint64, ttl time.Duration) (string, error) {
 	now := time.Now()
 	claims := Claims{
-		UserID:    userID,
-		Username:  username,
-		TokenType: tokenType,
+		UserID:       userID,
+		Username:     username,
+		TokenType:    tokenType,
+		TokenVersion: tokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    "chat-server",
 			Subject:   fmt.Sprintf("%d", userID),

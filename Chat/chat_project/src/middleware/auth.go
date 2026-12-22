@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	ContextUserIDKey   = "user_id"
-	ContextUsernameKey = "username"
+	ContextUserIDKey       = "user_id"
+	ContextUsernameKey     = "username"
+	ContextTokenVersionKey = "token_version"
 )
 
 // AuthMiddleware verifies JWT Access Token for routes not listed in jwt.whitelist.
@@ -76,6 +77,7 @@ func AuthMiddleware(jwtManager *utils.JWTManager, whitelist []string) gin.Handle
 
 		c.Set(ContextUserIDKey, claims.UserID)
 		c.Set(ContextUsernameKey, claims.Username)
+		c.Set(ContextTokenVersionKey, claims.EffectiveTokenVersion())
 		c.Next()
 	}
 }

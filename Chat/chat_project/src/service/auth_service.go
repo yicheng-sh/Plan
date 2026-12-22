@@ -35,6 +35,13 @@ func NewAuthService(userDAO dao.UserDAO, jwtManager *utils.JWTManager) *AuthServ
 	}
 }
 
+func effectiveUserTokenVersion(user *http_model.User) uint64 {
+	if user == nil || user.TokenVersion == 0 {
+		return 1
+	}
+	return user.TokenVersion
+}
+
 func (s *AuthService) Register(ctx context.Context, req http_model.RegisterRequest) (*http_model.AuthResponse, error) {
 	username := strings.TrimSpace(req.Username)
 	if !theValidator.IsValidUsername(username) {
@@ -67,6 +74,7 @@ func (s *AuthService) Register(ctx context.Context, req http_model.RegisterReque
 		PasswordHash:          passwordHash,
 		Nickname:              nickname,
 		AllowSearchByUsername: true,
+		TokenVersion:          1,
 	}
 	if err := s.userDAO.Create(ctx, user); err != nil {
 		if errors.Is(err, dao.ErrUserAlreadyExists) {
@@ -83,7 +91,7 @@ func (s *AuthService) Register(ctx context.Context, req http_model.RegisterReque
 		return nil, err
 	}
 
-	accessToken, refreshToken, expiresIn, err := s.jwtManager.GenerateTokenPair(user.ID, user.Username)
+	accessToken, refreshToken, expiresIn, err := s.jwtManager.GenerateTokenPair(user.ID, user.Username, effectiveUserTokenVersion(user))
 	if err != nil {
 		if global.Logger != nil {
 			global.Logger.Errorw("签发注册令牌失败",
@@ -147,7 +155,7 @@ func (s *AuthService) Login(ctx context.Context, req http_model.LoginRequest) (*
 		return nil, ErrInvalidCredentials
 	}
 
-	accessToken, refreshToken, expiresIn, err := s.jwtManager.GenerateTokenPair(user.ID, user.Username)
+	accessToken, refreshToken, expiresIn, err := s.jwtManager.GenerateTokenPair(user.ID, user.Username, effectiveUserTokenVersion(user))
 	if err != nil {
 		if global.Logger != nil {
 			global.Logger.Errorw("签发登录令牌失败",
@@ -194,7 +202,20 @@ func (s *AuthService) Refresh(ctx context.Context, req http_model.RefreshTokenRe
 		return nil, err
 	}
 
-	accessToken, refreshToken, expiresIn, err := s.jwtManager.GenerateTokenPair(user.ID, user.Username)
+	if claims.EffectiveTokenVersion() != effectiveUserTokenVersion(user) {
+		if global.Logger != nil {
+			global.Logger.Warnw("刷新令牌版本已失效（用户已修改密码）",
+				"module", "auth",
+				"op", "refresh",
+				"user_id", user.ID,
+				"token_version", claims.EffectiveTokenVersion(),
+				"current_version", effectiveUserTokenVersion(user),
+			)
+		}
+		return nil, ErrInvalidRefreshToken
+	}
+
+	accessToken, refreshToken, expiresIn, err := s.jwtManager.GenerateTokenPair(user.ID, user.Username, effectiveUserTokenVersion(user))
 	if err != nil {
 		if global.Logger != nil {
 			global.Logger.Errorw("刷新令牌签发失败",

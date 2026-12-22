@@ -63,6 +63,8 @@ func (s *ContactService) ListContacts(ctx context.Context, userID uint64) ([]htt
 	return items, nil
 }
 
+// AddContact preserves backwards compatibility for POST /api/v1/contacts alongside the V1.4 friend-request flow,
+// while strictly enforcing AllowSearchByUsername privacy and bidirectional ErrContactBlocked checks.
 func (s *ContactService) AddContact(ctx context.Context, userID uint64, req http_model.AddContactRequest) (*http_model.ContactItem, bool, error) {
 	var peer *http_model.User
 	var err error
@@ -75,6 +77,9 @@ func (s *ContactService) AddContact(ctx context.Context, userID uint64, req http
 			return nil, false, ErrContactTargetInvalid
 		}
 		peer, err = s.userDAO.FindByUsername(ctx, exact)
+		if err == nil && peer.ID != userID && !peer.AllowSearchByUsername {
+			return nil, false, dao.ErrUserNotFound
+		}
 	}
 	if err != nil {
 		return nil, false, err
@@ -86,7 +91,7 @@ func (s *ContactService) AddContact(ctx context.Context, userID uint64, req http
 
 	contact, created, err := s.contactDAO.AddIdempotent(ctx, userID, peer.ID)
 	if err != nil {
-		if global.Logger != nil {
+		if !errors.Is(err, dao.ErrContactBlocked) && global.Logger != nil {
 			global.Logger.Errorw("添加联系人失败",
 				"module", "contact",
 				"op", "add",

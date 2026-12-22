@@ -72,12 +72,21 @@ func (d *GormContactDAO) FindByPair(ctx context.Context, userID, peerID uint64) 
 }
 
 // AddIdempotent inserts a normal contact if missing; returns existing record if already present.
+// Rejects with ErrContactBlocked whenever either side has blocked the other.
 func (d *GormContactDAO) AddIdempotent(ctx context.Context, userID, peerID uint64) (*http_model.Contact, bool, error) {
 	var result http_model.Contact
 	var created bool
 
 	err := d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		err := tx.Where("user_id = ? AND peer_id = ?", userID, peerID).First(&result).Error
+		blocked, err := eitherSideBlockedTx(tx, userID, peerID)
+		if err != nil {
+			return err
+		}
+		if blocked {
+			return ErrContactBlocked
+		}
+
+		err = tx.Where("user_id = ? AND peer_id = ?", userID, peerID).First(&result).Error
 		if err == nil {
 			created = false
 			return nil
