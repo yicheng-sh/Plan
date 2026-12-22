@@ -18,6 +18,7 @@ var (
 type KeyDAO interface {
 	UpsertBundle(ctx context.Context, deviceKey *crypto_model.DeviceKey, preKeys []crypto_model.OneTimePreKey) (int64, error)
 	ConsumeBundle(ctx context.Context, userID uint64) (*crypto_model.PreKeyBundleResponse, error)
+	GetDeviceBundleReadOnly(ctx context.Context, userID uint64) (*crypto_model.PreKeyBundleResponse, error)
 	CountPreKeys(ctx context.Context, userID uint64) (int64, error)
 }
 
@@ -122,6 +123,27 @@ func (d *GormKeyDAO) ConsumeBundle(ctx context.Context, userID uint64) (*crypto_
 		return nil, err
 	}
 	return resp, nil
+}
+
+// GetDeviceBundleReadOnly fetches a user's device_keys without consuming any one_time_prekey.
+// Used when a client performs self-healing health checks on its own key bundle.
+func (d *GormKeyDAO) GetDeviceBundleReadOnly(ctx context.Context, userID uint64) (*crypto_model.PreKeyBundleResponse, error) {
+	var dk crypto_model.DeviceKey
+	if err := d.db.WithContext(ctx).Where("user_id = ?", userID).First(&dk).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrKeyBundleNotFound
+		}
+		return nil, err
+	}
+	return &crypto_model.PreKeyBundleResponse{
+		UserID:          dk.UserID,
+		RegistrationID:  dk.RegistrationID,
+		IdentityPubKey:  dk.IdentityPubKey,
+		SignedPreKeyID:  dk.SignedPreKeyID,
+		SignedPreKeyPub: dk.SignedPreKeyPub,
+		SignedPreKeySig: dk.SignedPreKeySig,
+		OneTimePreKey:   nil,
+	}, nil
 }
 
 func (d *GormKeyDAO) CountPreKeys(ctx context.Context, userID uint64) (int64, error) {

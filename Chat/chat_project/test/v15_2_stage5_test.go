@@ -1,11 +1,91 @@
 package test
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"path/filepath"
 	"testing"
 
 	"Chat/src/config"
+	"Chat/src/model/crypto_model"
 )
+
+func TestV152SelfBundleHealthCheckDoesNotConsumeOTPK(t *testing.T) {
+	r := setupModule4TestRouter(t)
+
+	alice := registerTestUser(t, r, "selfcheck_alice", "Alice")
+	bob := registerTestUser(t, r, "selfcheck_bob", "Bob")
+
+	uploadReq := crypto_model.UploadKeyBundleRequest{
+		RegistrationID:  7788,
+		IdentityPubKey:  makeFakeBase64Key("alice-identity-pub"),
+		SignedPreKeyID:  1,
+		SignedPreKeyPub: makeFakeBase64Key("alice-spk-pub"),
+		SignedPreKeySig: makeFakeBase64Key("alice-spk-sig"),
+		OneTimePreKeys: []crypto_model.OneTimePreKeyDTO{
+			{KeyID: 1, PublicKey: makeFakeBase64Key("otpk-1")},
+			{KeyID: 2, PublicKey: makeFakeBase64Key("otpk-2")},
+			{KeyID: 3, PublicKey: makeFakeBase64Key("otpk-3")},
+		},
+	}
+	w, _ := doJSONRequest(t, r, http.MethodPut, "/api/v1/keys/bundle", uploadReq, alice.Tokens.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("upload bundle failed: status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// Alice queries her own bundle repeatedly (self-healing check on reload): MUST NOT consume any OTPK.
+	for i := 0; i < 3; i++ {
+		w, env := doJSONRequest(t, r, http.MethodGet, fmt.Sprintf("/api/v1/keys/bundle/%d", alice.User.ID), nil, alice.Tokens.AccessToken)
+		if w.Code != http.StatusOK {
+			t.Fatalf("self bundle fetch %d failed: status=%d body=%s", i, w.Code, w.Body.String())
+		}
+		var bundle crypto_model.PreKeyBundleResponse
+		if err := json.Unmarshal(env.Data, &bundle); err != nil {
+			t.Fatalf("unmarshal self bundle failed: %v", err)
+		}
+		if bundle.RegistrationID != 7788 || bundle.IdentityPubKey != makeFakeBase64Key("alice-identity-pub") {
+			t.Fatalf("unexpected self bundle payload: %+v", bundle)
+		}
+		if bundle.OneTimePreKey != nil {
+			t.Fatalf("self bundle check must not consume OTPK, got %+v", bundle.OneTimePreKey)
+		}
+	}
+
+	// Verify all 3 OTPKs remain intact.
+	w, env := doJSONRequest(t, r, http.MethodGet, "/api/v1/keys/prekey-count", nil, alice.Tokens.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("prekey-count failed: status=%d", w.Code)
+	}
+	var countResp crypto_model.PreKeyCountResponse
+	if err := json.Unmarshal(env.Data, &countResp); err != nil {
+		t.Fatalf("unmarshal count failed: %v", err)
+	}
+	if countResp.RemainingCount != 3 {
+		t.Fatalf("expected 3 remaining OTPKs after self checks, got %d", countResp.RemainingCount)
+	}
+
+	// Bob fetching Alice's bundle MUST still atomically consume 1 OTPK.
+	w, env = doJSONRequest(t, r, http.MethodGet, fmt.Sprintf("/api/v1/keys/bundle/%d", alice.User.ID), nil, bob.Tokens.AccessToken)
+	if w.Code != http.StatusOK {
+		t.Fatalf("peer bundle fetch failed: status=%d body=%s", w.Code, w.Body.String())
+	}
+	var peerBundle crypto_model.PreKeyBundleResponse
+	if err := json.Unmarshal(env.Data, &peerBundle); err != nil {
+		t.Fatalf("unmarshal peer bundle failed: %v", err)
+	}
+	if peerBundle.OneTimePreKey == nil {
+		t.Fatalf("expected peer bundle fetch to consume 1 OTPK")
+	}
+
+	w, env = doJSONRequest(t, r, http.MethodGet, "/api/v1/keys/prekey-count", nil, alice.Tokens.AccessToken)
+	if err := json.Unmarshal(env.Data, &countResp); err != nil {
+		t.Fatalf("unmarshal count after peer fetch failed: %v", err)
+	}
+	if countResp.RemainingCount != 2 {
+		t.Fatalf("expected 2 remaining OTPKs after Bob fetch, got %d", countResp.RemainingCount)
+	}
+}
 
 func TestV152Stage5ConfigEnvOverridesMinIOAndRTC(t *testing.T) {
 	exampleCfgPath := filepath.Join("..", "src", "config", "config.example.yaml")

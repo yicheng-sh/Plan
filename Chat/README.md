@@ -83,7 +83,7 @@ flowchart LR
    Visit `http://localhost:8080` (or your reverse-proxied HTTPS domain). The login screen automatically probes `/api/v1/health` and lets you register your first account.
 
 > **Public Deployment Security Checklist (MUST CHANGE)**:
-> 1. **`CHAT_MINIO_PUBLIC_ENDPOINT` (`MINIO_PUBLIC_ENDPOINT` in `deploy/.env`)**: MUST be set to your browser-reachable public MinIO URL (e.g. `https://s3.yourdomain.com`) — keeping `http://127.0.0.1:9000` will prevent remote browsers from uploading or downloading encrypted media & voice notes. Also configure MinIO bucket CORS to allow `PUT` and `GET` from your web origin.
+> 1. **`CHAT_MINIO_PUBLIC_ENDPOINT`**: MUST be set to your browser/mobile-reachable LAN IP or public HTTPS MinIO URL (e.g. `https://s3.yourdomain.com` or `http://<host-lan-ip>:9000`) — never leave it pointing to `127.0.0.1:9000` for cross-device or Android clients. Also configure MinIO bucket CORS to allow `PUT` and `GET` from your web origin.
 > 2. **`CHAT_CORS_ALLOW_ORIGINS`**: Replace `*` with your exact frontend origin whitelist (e.g. `https://chat.yourdomain.com`).
 > 3. **Secrets & Passwords**: Replace `CHAT_JWT_SECRET` (≥ 32 random chars), `MYSQL_ROOT_PASSWORD`, `MYSQL_PASSWORD`, and `MINIO_SECRET_KEY` with strong unique credentials.
 
@@ -108,9 +108,15 @@ flowchart LR
 | `MINIO_BUCKET` | `chat-media` | Bucket for encrypted `.enc` media blobs |
 | `MINIO_API_PORT` | `9000` | MinIO S3 API port |
 | `MINIO_CONSOLE_PORT` | `9001` | MinIO Web Console port |
-| `MINIO_PUBLIC_ENDPOINT` | `http://127.0.0.1:9000` | Browser-reachable MinIO URL used to sign presigned PUT/GET URLs |
+| `CHAT_MINIO_PUBLIC_ENDPOINT` | *(empty)* | Browser/mobile-reachable LAN IP or HTTPS MinIO URL used to sign presigned PUT/GET URLs |
 | `CHAT_MEDIA_MAX_FILE_SIZE_MB` | `50` | Maximum encrypted file size in MB |
 | `CHAT_MEDIA_RETENTION_DAYS` | `7` | Days before expired encrypted media objects are auto-purged |
+| `CHAT_RTC_STUN_URLS` | *(built-in STUN)* | Comma-separated WebRTC STUN URLs for E2EE voice/video calls |
+| `CHAT_RTC_TURN_URLS` | *(empty)* | Comma-separated TURN/TURNS relay URLs for symmetric NAT / cellular networks |
+| `CHAT_RTC_TURN_USERNAME` | *(empty)* | Static TURN username (optional if using `CHAT_RTC_TURN_SHARED_SECRET`) |
+| `CHAT_RTC_TURN_CREDENTIAL` | *(empty)* | Static TURN credential (optional if using `CHAT_RTC_TURN_SHARED_SECRET`) |
+| `CHAT_RTC_TURN_SHARED_SECRET` | *(empty)* | Coturn HMAC `static-auth-secret` for short-lived ephemeral TURN credentials |
+| `CHAT_RTC_TURN_TTL_SECONDS` | `3600` | Ephemeral TURN credential TTL in seconds |
 
 ---
 

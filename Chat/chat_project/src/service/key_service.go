@@ -103,7 +103,15 @@ func (s *KeyService) ConsumePeerBundle(ctx context.Context, requesterID, targetU
 		return nil, ErrInvalidKeyBundle
 	}
 
-	bundle, err := s.keyDAO.ConsumeBundle(ctx, targetUserID)
+	var (
+		bundle *crypto_model.PreKeyBundleResponse
+		err    error
+	)
+	if requesterID == targetUserID {
+		bundle, err = s.keyDAO.GetDeviceBundleReadOnly(ctx, targetUserID)
+	} else {
+		bundle, err = s.keyDAO.ConsumeBundle(ctx, targetUserID)
+	}
 	if err != nil {
 		if errors.Is(err, dao.ErrKeyBundleNotFound) {
 			return nil, ErrKeyBundleNotFound

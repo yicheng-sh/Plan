@@ -83,7 +83,7 @@ flowchart LR
    浏览器打开 `http://localhost:8080`（或你绑定的 HTTPS 域名），登录页会自动探测 `/api/v1/health` 连通性，随后即可注册账号开始使用。
 
 > **公网部署必改安全清单（生产环境严禁保留默认值）**：
-> 1. **`CHAT_MINIO_PUBLIC_ENDPOINT`（`deploy/.env` 中的 `MINIO_PUBLIC_ENDPOINT`）**：必须改为公网浏览器可访问的 MinIO 地址（如 `https://s3.example.com`），**不可保留 `http://127.0.0.1:9000`**，否则公网用户无法上传/下载加密图片、文件与语音条；同时在 MinIO 桶 CORS 中放行你前端域名的 `PUT` / `GET`。
+> 1. **`CHAT_MINIO_PUBLIC_ENDPOINT`**：跨设备或移动端访问时必须改为浏览器/手机可达的局域网 IP 或公网 HTTPS 地址（如 `https://s3.example.com` 或 `http://<宿主机局域网IP>:9000`），**不可指向 `127.0.0.1:9000`**，否则其他设备无法上传/下载加密图片、文件与语音条；同时在 MinIO 桶 CORS 中放行你前端域名的 `PUT` / `GET`。
 > 2. **`CHAT_CORS_ALLOW_ORIGINS`**：生产环境请填写你真实的前端域名白名单（如 `https://chat.example.com`），不要保留 `*`。
 > 3. **高强度凭证**：务必替换 `CHAT_JWT_SECRET`（≥ 32 位随机字符）、`MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD` 与 `MINIO_SECRET_KEY`。
 
@@ -108,9 +108,15 @@ flowchart LR
 | `MINIO_BUCKET` | `chat-media` | 密文媒体存储桶名称 |
 | `MINIO_API_PORT` | `9000` | MinIO S3 API 端口 |
 | `MINIO_CONSOLE_PORT` | `9001` | MinIO 管理控制台端口 |
-| `MINIO_PUBLIC_ENDPOINT` | `http://127.0.0.1:9000` | 供浏览器直传/直下签名的 MinIO 公网地址 |
+| `CHAT_MINIO_PUBLIC_ENDPOINT` | *（空）* | 供跨设备/移动端直传与直下签名的 MinIO 局域网 IP 或公网 HTTPS 地址 |
 | `CHAT_MEDIA_MAX_FILE_SIZE_MB` | `50` | 单个加密文件大小上限（MB） |
 | `CHAT_MEDIA_RETENTION_DAYS` | `7` | 密文对象自动过期物理清理天数 |
+| `CHAT_RTC_STUN_URLS` | *（内置默认 STUN）* | 逗号分隔的 WebRTC STUN 服务器地址 |
+| `CHAT_RTC_TURN_URLS` | *（空）* | 逗号分隔的 TURN/TURNS 中继地址（用于对称 NAT / 移动蜂窝网通话穿透） |
+| `CHAT_RTC_TURN_USERNAME` | *（空）* | 静态 TURN 用户名（使用 HMAC 临时凭据时可留空） |
+| `CHAT_RTC_TURN_CREDENTIAL` | *（空）* | 静态 TURN 凭据（使用 HMAC 临时凭据时可留空） |
+| `CHAT_RTC_TURN_SHARED_SECRET` | *（空）* | Coturn `static-auth-secret`，用于动态签发短时 HMAC TURN 凭据 |
+| `CHAT_RTC_TURN_TTL_SECONDS` | `3600` | 动态 TURN 凭据有效期（秒） |
 
 ---
 

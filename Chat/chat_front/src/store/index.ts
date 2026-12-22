@@ -2289,6 +2289,7 @@ export const store = createStore<RootState>({
       dispatch('disconnectWebSocket');
       revokeAllMediaObjectUrls();
       resetCryptoProvider();
+      closeAllLocalDBs();
       usePrivacyGuard(false).resetOnLogout();
       commit('CLEAR_SESSION');
     },
