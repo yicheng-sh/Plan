@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApp, h, nextTick, type FunctionalComponent } from 'vue';
+import { createStore } from 'vuex';
+import { i18n } from '@/i18n/index';
+import * as cryptoIndex from '@/crypto/index';
 import { PassthroughCryptoProvider } from '@/crypto/passthroughProvider';
 import {
   deriveCallSafetyEmojis,
@@ -9,9 +13,14 @@ import {
 import {
   CALL_RING_TIMEOUT_MS,
   createWebRTCCallEngine,
+  initWebRTCCallSingleton,
+  useWebRTCCall,
   type WebRTCCallEngine
 } from '@/composables/useWebRTCCall';
+import SessionDetailsDrawer from '@/components/SessionDetailsDrawer.vue';
+import CallOverlay from '@/components/CallOverlay.vue';
 import type { CallSignalWirePayload } from '@/types/call';
+import type { LocalConversation } from '@/types/contact';
 
 interface FakeTrack {
   kind: 'audio' | 'video';
@@ -376,5 +385,198 @@ describe('V1.5 Stage 2: Signal-encrypted WebRTC call engine & state machine', ()
     expect(alice.engine.session.state).toBe('ended');
     expect(alice.engine.session.endReason).toBe('peer_offline');
     expect(alice.createdTracks.every((t) => t.stopped)).toBe(true);
+  });
+
+  it('V1.5.2 #1: preserves singleton reference across initWebRTCCallSingleton and surfaces startCall precondition notices', async () => {
+    // 1. Component grabs singleton BEFORE connectWebSocket initializes real bindings
+    const earlyRef = useWebRTCCall();
+    earlyRef.handleSessionTeardown();
+
+    const crypto = new PassthroughCryptoProvider();
+    const sentSignals: CallSignalWirePayload[] = [];
+    const notices: Array<{ kind: string; text: string }> = [];
+    let currentUid: number | null = 101;
+    let wsOnline = false;
+
+    const configuredRef = initWebRTCCallSingleton({
+      getCurrentUserId: () => currentUid,
+      resolvePeerInfo: (peerId) => ({ peerId, peerName: `User_${peerId}`, peerAvatar: '' }),
+      isPeerMuted: () => false,
+      isConnected: () => wsOnline,
+      getCrypto: () => crypto,
+      getSafetySeed: async (peerId, callId) => `seed-${peerId}-${callId}`,
+      fetchIceServers: async () => [{ urls: ['stun:stun.test:19302'] }],
+      sendWireSignal: (payload) => {
+        sentSignals.push(payload);
+        return true;
+      },
+      recordLocalCallSummary: async () => undefined,
+      createPeerConnection: () => new FakeRTCPeerConnection() as unknown as RTCPeerConnection,
+      getUserMedia: async (c) => makeFakeStream(Boolean(c.video)).stream,
+      ringtone: { startIncoming: vi.fn(), startOutgoing: vi.fn(), stopAll: vi.fn() },
+      onNotify: (kind, text) => notices.push({ kind, text })
+    });
+
+    // Strict reference identity preserved!
+    expect(configuredRef).toBe(earlyRef);
+    expect(useWebRTCCall()).toBe(earlyRef);
+
+    // Disconnected WS surfaces warning instead of silent failure
+    const blockedOffline = await earlyRef.startCall({ peerId: 202, peerName: 'Bob', peerAvatar: '' }, 'audio');
+    expect(blockedOffline).toBe(false);
+    expect(notices.some((n) => n.kind === 'warning')).toBe(true);
+
+    // Unauthenticated state also surfaces warning
+    currentUid = null;
+    wsOnline = true;
+    const blockedNoUser = await earlyRef.startCall({ peerId: 202, peerName: 'Bob', peerAvatar: '' }, 'audio');
+    expect(blockedNoUser).toBe(false);
+    expect(notices).toHaveLength(2);
+
+    // Once authenticated & connected, earlyRef triggers startCall cleanly
+    currentUid = 101;
+    const started = await earlyRef.startCall({ peerId: 202, peerName: 'Bob', peerAvatar: '' }, 'audio');
+    expect(started).toBe(true);
+    expect(earlyRef.session.state).toBe('outgoing');
+    expect(sentSignals).toHaveLength(1);
+
+    // Teardown and verify incoming wire signal updates the exact same earlyRef reactive state
+    earlyRef.handleSessionTeardown();
+    const encOffer = await crypto.encrypt(
+      101,
+      packCallSignalEnvelope({
+        v: 1,
+        call_id: 'incoming-singleton-1',
+        signal: 'offer',
+        media: 'video',
+        sdp: 'v=0\r\nm=audio 9 RTP/SAVPF 111\r\n',
+        ts: Date.now()
+      })
+    );
+    await configuredRef.handleWireSignal({
+      call_id: 'incoming-singleton-1',
+      from_user_id: 202,
+      envelope_type: encOffer.envelopeType,
+      ciphertext: encOffer.ciphertext
+    });
+    expect(earlyRef.session.state).toBe('incoming');
+    expect(earlyRef.session.peerName).toBe('User_202');
+
+    earlyRef.handleSessionTeardown();
+  });
+
+  it('V1.5.2 #2: SessionDetailsDrawer loads safety number immediately when mounted with modelValue=true', async () => {
+    const getSafetyNumber = vi.fn(async (peerId: number) => ({
+      digits: '12345'.repeat(12),
+      groups: Array.from({ length: 12 }, (_, idx) => String(10000 + peerId * 10 + idx)),
+      qrDataUrl: 'data:image/png;base64,AAAA'
+    }));
+    const providerSpy = vi
+      .spyOn(cryptoIndex, 'getActiveSignalProvider')
+      .mockReturnValue({ getSafetyNumber } as unknown as ReturnType<typeof cryptoIndex.getActiveSignalProvider>);
+
+    const store = createStore({
+      actions: {
+        listSharedMedia: async () => [],
+        setSafetyVerified: async () => undefined
+      }
+    });
+
+    const conv: LocalConversation = {
+      peerId: 77,
+      peerUsername: 'bob',
+      peerNickname: 'Bob',
+      peerAvatar: '',
+      pinned: false,
+      muted: false,
+      unreadCount: 0,
+      lastMsgPreview: '',
+      lastMsgAt: Date.now(),
+      burnTtlSeconds: 0,
+      draftText: ''
+    };
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    const StubDrawer: FunctionalComponent<{ modelValue?: boolean; title?: string }> = (_props, { slots }) =>
+      h('div', { class: 'stub-drawer' }, slots.default?.());
+    const StubAlert: FunctionalComponent<{ title?: string }> = (props) =>
+      h('div', { class: 'stub-alert' }, props.title ?? '');
+    const StubButton: FunctionalComponent = (_props, { slots }) =>
+      h('button', { class: 'stub-btn' }, slots.default?.());
+
+    const app = createApp(SessionDetailsDrawer, {
+      modelValue: true,
+      conversation: conv,
+      isSavedMessages: false
+    });
+    app.use(i18n);
+    app.use(store);
+    app.component('ElDrawer', StubDrawer);
+    app.component('ElAlert', StubAlert);
+    app.component('ElButton', StubButton);
+    app.mount(host);
+
+    await nextTick();
+    await Promise.resolve();
+    await nextTick();
+
+    expect(getSafetyNumber).toHaveBeenCalledTimes(1);
+    expect(getSafetyNumber).toHaveBeenCalledWith(77);
+    expect(host.querySelectorAll('.digit-group')).toHaveLength(12);
+    expect(host.querySelector('.qr-img')?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
+
+    app.unmount();
+    host.remove();
+    providerSpy.mockRestore();
+  });
+
+  it('V1.5.2 #7: CallOverlay binds pre-existing remoteStream and localStream srcObject on initial mount', async () => {
+    const engine = useWebRTCCall();
+    engine.handleSessionTeardown();
+
+    const fakeLocal = new MediaStream();
+    const fakeRemote = new MediaStream();
+
+    // Pre-populate streams BEFORE CallOverlay mounts (simulating lazy async component mount)
+    engine.session.state = 'connected';
+    engine.session.mediaKind = 'video';
+    engine.session.cameraEnabled = true;
+    engine.session.remoteVideoActive = true;
+    engine.session.minimized = false;
+    engine.session.peerId = 88;
+    engine.session.peerName = 'Carol';
+    engine.localStream.value = fakeLocal;
+    engine.remoteStream.value = fakeRemote;
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    const StubPopover: FunctionalComponent = (_props, { slots }) =>
+      h('div', [slots.reference?.(), slots.default?.()]);
+
+    const app = createApp(CallOverlay);
+    app.use(i18n);
+    app.component('ElPopover', StubPopover);
+    app.mount(host);
+
+    await nextTick();
+    await nextTick();
+
+    const remoteAudio = host.querySelector('audio.sr-audio') as HTMLAudioElement | null;
+    const remoteVideo = host.querySelector('video.remote-video-canvas') as HTMLVideoElement | null;
+    const localVideo = host.querySelector('video.local-video-el') as HTMLVideoElement | null;
+
+    expect(remoteAudio).not.toBeNull();
+    expect(remoteVideo).not.toBeNull();
+    expect(localVideo).not.toBeNull();
+    expect(remoteAudio?.srcObject).toBe(fakeRemote);
+    expect(remoteVideo?.srcObject).toBe(fakeRemote);
+    expect(localVideo?.srcObject).toBe(fakeLocal);
+
+    app.unmount();
+    host.remove();
+    engine.handleSessionTeardown();
   });
 });

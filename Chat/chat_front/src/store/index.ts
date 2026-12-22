@@ -525,6 +525,7 @@ export const store = createStore<RootState>({
           const conv = state.conversations.find((c) => c.peerId === peerId);
           return Boolean(conv?.muted);
         },
+        isConnected: () => state.wsState === 'connected',
         recordLocalCallSummary: async (peerId, text) => {
           await dispatch('insertSystemWarning', { peerId, text });
         },

@@ -32,6 +32,7 @@ export interface WebRTCCallEngineDeps {
   getCurrentUserId: () => number | null;
   resolvePeerInfo: (peerId: number) => CallPeerInfo;
   isPeerMuted: (peerId: number) => boolean;
+  isConnected?: () => boolean;
   getCrypto: () => CryptoProvider;
   getSafetySeed: (peerId: number, callId: string) => Promise<string>;
   fetchIceServers: () => Promise<RTCIceServer[]>;
@@ -76,7 +77,8 @@ function createInitialSnapshot(): CallSessionSnapshot {
   };
 }
 
-export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
+export function createWebRTCCallEngine(initialDeps: WebRTCCallEngineDeps) {
+  const mutableDeps: WebRTCCallEngineDeps = { ...initialDeps };
   const session = reactive<CallSessionSnapshot>(createInitialSnapshot());
   const localStream = shallowRef<MediaStream | null>(null);
   const remoteStream = shallowRef<MediaStream | null>(null);
@@ -89,12 +91,26 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
   let durationTimer: ReturnType<typeof setInterval> | null = null;
   let endedResetTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const ringtone = deps.ringtone ?? {
+  const defaultRingtone = {
     startIncoming: startIncomingRingtone,
     startOutgoing: startOutgoingRingback,
     stopAll: stopAllCallTones
   };
-  const ringTimeoutMs = deps.ringTimeoutMs ?? CALL_RING_TIMEOUT_MS;
+
+  function getRingtone() {
+    return mutableDeps.ringtone ?? defaultRingtone;
+  }
+
+  function getRingTimeoutMs(): number {
+    return mutableDeps.ringTimeoutMs ?? CALL_RING_TIMEOUT_MS;
+  }
+
+  /**
+   * Hot-update engine dependency callbacks in place without replacing the singleton reference.
+   */
+  function configure(nextDeps: Partial<WebRTCCallEngineDeps>): void {
+    Object.assign(mutableDeps, nextDeps);
+  }
 
   function clearRingTimer(): void {
     if (ringTimer) {
@@ -118,8 +134,10 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
   }
 
   function stopMediaStream(stream: MediaStream | null): void {
-    if (!stream) return;
-    for (const track of stream.getTracks()) {
+    if (!stream || typeof stream.getTracks !== 'function') return;
+    const tracks = stream.getTracks();
+    if (!tracks) return;
+    for (const track of tracks) {
       try {
         track.stop();
       } catch {
@@ -131,7 +149,7 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
   function cleanupCallResources(): void {
     clearRingTimer();
     clearDurationTimer();
-    ringtone.stopAll();
+    getRingtone().stopAll();
 
     if (pc) {
       pc.onicecandidate = null;
@@ -163,8 +181,8 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
   async function sendEncryptedSignal(peerId: number, signalMsg: CallSignalMessage): Promise<boolean> {
     try {
       const carrier = packCallSignalEnvelope(signalMsg);
-      const encrypted = await deps.getCrypto().encrypt(peerId, carrier);
-      return deps.sendWireSignal({
+      const encrypted = await mutableDeps.getCrypto().encrypt(peerId, carrier);
+      return mutableDeps.sendWireSignal({
         call_id: signalMsg.call_id,
         to_user_id: peerId,
         envelope_type: encrypted.envelopeType,
@@ -185,7 +203,7 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
 
   async function refreshSafetyEmojis(peerId: number, callId: string): Promise<void> {
     try {
-      const seed = await deps.getSafetySeed(peerId, callId);
+      const seed = await mutableDeps.getSafetySeed(peerId, callId);
       if (session.callId === callId && session.peerId === peerId) {
         session.safetyEmojis = deriveCallSafetyEmojis(seed);
       }
@@ -216,8 +234,8 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
           : false
     };
 
-    if (deps.getUserMedia) {
-      return deps.getUserMedia(constraints);
+    if (mutableDeps.getUserMedia) {
+      return mutableDeps.getUserMedia(constraints);
     }
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       throw new Error('当前浏览器或环境不支持音视频采集（需 HTTPS 安全上下文）');
@@ -230,10 +248,10 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
     peerId: number,
     stream: MediaStream
   ): Promise<RTCPeerConnection> {
-    const iceServers = await deps.fetchIceServers();
+    const iceServers = await mutableDeps.fetchIceServers();
     const rtcConfig: RTCConfiguration = { iceServers };
-    const peerConn = deps.createPeerConnection
-      ? deps.createPeerConnection(rtcConfig)
+    const peerConn = mutableDeps.createPeerConnection
+      ? mutableDeps.createPeerConnection(rtcConfig)
       : new RTCPeerConnection(rtcConfig);
 
     pc = peerConn;
@@ -313,7 +331,7 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
       return;
     }
     clearRingTimer();
-    ringtone.stopAll();
+    getRingtone().stopAll();
     session.state = 'connected';
     session.networkQuality = 'good';
     session.connectedAt = Date.now();
@@ -360,7 +378,7 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
         const shouldNotifyPeer = session.state === 'outgoing';
         void finishCall('timeout', shouldNotifyPeer);
       }
-    }, ringTimeoutMs);
+    }, getRingTimeoutMs());
   }
 
   async function finishCall(
@@ -400,7 +418,7 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
     session.minimized = false;
 
     if (peerId !== null) {
-      const summary = deps.formatSummary({
+      const summary = mutableDeps.formatSummary({
         mediaKind,
         direction,
         endReason,
@@ -408,7 +426,7 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
       });
       if (summary) {
         try {
-          await deps.recordLocalCallSummary(peerId, summary);
+          await mutableDeps.recordLocalCallSummary(peerId, summary);
         } catch (err) {
           logger.warn('rtc', 'record_summary', '写入本地通话摘要记录失败', { peer_id: peerId }, err);
         }
@@ -431,9 +449,18 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
   }
 
   async function startCall(peer: CallPeerInfo, mediaKind: CallMediaKind): Promise<boolean> {
-    const meId = deps.getCurrentUserId();
-    if (!meId || peer.peerId === meId) return false;
+    const meId = mutableDeps.getCurrentUserId();
+    if (!meId) {
+      mutableDeps.onNotify?.('warning', trCall('call.notReadyTip'));
+      return false;
+    }
+    if (peer.peerId === meId) return false;
     if (session.state !== 'idle') {
+      mutableDeps.onNotify?.('warning', trCall('call.busyTip'));
+      return false;
+    }
+    if (mutableDeps.isConnected && !mutableDeps.isConnected()) {
+      mutableDeps.onNotify?.('warning', trCall('call.wsDisconnectedTip'));
       return false;
     }
 
@@ -475,12 +502,13 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
         ts: Date.now()
       });
       if (!sent) {
+        mutableDeps.onNotify?.('error', trCall('call.signalSendFailed'));
         await finishCall('failed', false);
         return false;
       }
 
       armRingTimeout(callId);
-      ringtone.startOutgoing(deps.isPeerMuted(peer.peerId));
+      getRingtone().startOutgoing(mutableDeps.isPeerMuted(peer.peerId));
       void refreshSafetyEmojis(peer.peerId, callId);
       return true;
     } catch (err) {
@@ -488,9 +516,7 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
       cleanupCallResources();
       resetToIdle();
       const msg = err instanceof Error ? err.message : '';
-      if (msg) {
-        deps.onNotify?.('error', msg);
-      }
+      mutableDeps.onNotify?.('error', msg || trCall('call.startFailedTip'));
       return false;
     }
   }
@@ -505,7 +531,7 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
     const offerSdp = pendingOfferSdp;
 
     clearRingTimer();
-    ringtone.stopAll();
+    getRingtone().stopAll();
     session.state = 'connecting';
     session.networkQuality = 'connecting';
 
@@ -614,13 +640,13 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
   }
 
   async function handleWireSignal(wire: CallSignalWirePayload): Promise<void> {
-    const meId = deps.getCurrentUserId();
+    const meId = mutableDeps.getCurrentUserId();
     const fromUserId = wire.from_user_id;
     if (!meId || !fromUserId || fromUserId === meId) return;
 
     let msg: CallSignalMessage;
     try {
-      const decrypted = await deps.getCrypto().decrypt(fromUserId, wire.envelope_type, wire.ciphertext);
+      const decrypted = await mutableDeps.getCrypto().decrypt(fromUserId, wire.envelope_type, wire.ciphertext);
       msg = parseCallSignalEnvelope(decrypted);
     } catch (err) {
       logger.warn(
@@ -652,7 +678,7 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
             call_id: msg.call_id
           });
           cleanupCallResources();
-          const peer = deps.resolvePeerInfo(fromUserId);
+          const peer = mutableDeps.resolvePeerInfo(fromUserId);
           Object.assign(session, {
             ...createInitialSnapshot(),
             callId: msg.call_id,
@@ -683,7 +709,7 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
 
         clearEndedResetTimer();
         cleanupCallResources();
-        const peer = deps.resolvePeerInfo(fromUserId);
+        const peer = mutableDeps.resolvePeerInfo(fromUserId);
         Object.assign(session, {
           ...createInitialSnapshot(),
           callId: msg.call_id,
@@ -698,7 +724,7 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
         });
         pendingOfferSdp = msg.sdp;
         armRingTimeout(msg.call_id);
-        ringtone.startIncoming(deps.isPeerMuted(fromUserId));
+        getRingtone().startIncoming(mutableDeps.isPeerMuted(fromUserId));
         void refreshSafetyEmojis(fromUserId, msg.call_id);
 
         void sendEncryptedSignal(fromUserId, {
@@ -730,7 +756,7 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
           return;
         }
         clearRingTimer();
-        ringtone.stopAll();
+        getRingtone().stopAll();
         session.state = 'connecting';
         try {
           await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
@@ -823,6 +849,7 @@ export function createWebRTCCallEngine(deps: WebRTCCallEngineDeps) {
     session,
     localStream,
     remoteStream,
+    configure,
     startCall,
     acceptIncomingCall,
     declineIncomingCall,
@@ -849,66 +876,40 @@ function trCall(key: string, params?: Record<string, unknown>): string {
 
 let singletonEngine: WebRTCCallEngine | null = null;
 
-export function initWebRTCCallSingleton(bindings: {
-  getCurrentUserId: () => number | null;
-  resolvePeerInfo: (peerId: number) => CallPeerInfo;
-  isPeerMuted: (peerId: number) => boolean;
-  recordLocalCallSummary: (peerId: number, text: string) => Promise<void>;
-  onNotify?: (kind: 'info' | 'warning' | 'error', text: string) => void;
-}): WebRTCCallEngine {
-  singletonEngine = createWebRTCCallEngine({
-    getCurrentUserId: bindings.getCurrentUserId,
-    resolvePeerInfo: bindings.resolvePeerInfo,
-    isPeerMuted: bindings.isPeerMuted,
-    getCrypto: () => getCryptoProvider(),
-    getSafetySeed: async (peerId, callId) => {
-      const signalProvider = getActiveSignalProvider();
-      if (signalProvider) {
-        try {
-          const info = await signalProvider.getSafetyNumber(peerId);
-          return info.digits;
-        } catch {
-          // Fall back to deterministic session seed if safety number unavailable
-        }
-      }
-      const meId = bindings.getCurrentUserId() ?? 0;
-      return `${Math.min(meId, peerId)}:${Math.max(meId, peerId)}:${callId}`;
-    },
-    fetchIceServers: fetchICEServers,
-    sendWireSignal: (payload) => chatWSClient.sendCallSignal(payload),
-    recordLocalCallSummary: bindings.recordLocalCallSummary,
-    onNotify: bindings.onNotify,
-    formatSummary: ({ mediaKind, direction, endReason, durationSec }) => {
-      const mediaLabel = mediaKind === 'video' ? trCall('call.videoCallLabel') : trCall('call.audioCallLabel');
-      if (durationSec > 0) {
-        return trCall('call.summaryCompleted', {
-          media: mediaLabel,
-          duration: formatCallDuration(durationSec)
-        });
-      }
-      if (endReason === 'peer_offline') {
-        return trCall('call.summaryOffline', { media: mediaLabel });
-      }
-      if (endReason === 'busy') {
-        return trCall('call.summaryBusy', { media: mediaLabel });
-      }
-      if (endReason === 'declined') {
-        return direction === 'out'
-          ? trCall('call.summaryDeclinedByPeer', { media: mediaLabel })
-          : trCall('call.summaryDeclinedBySelf', { media: mediaLabel });
-      }
-      if (endReason === 'cancelled') {
-        return trCall('call.summaryCancelled', { media: mediaLabel });
-      }
-      if (endReason === 'timeout') {
-        return direction === 'out'
-          ? trCall('call.summaryNoAnswer', { media: mediaLabel })
-          : trCall('call.summaryMissed', { media: mediaLabel });
-      }
-      return trCall('call.summaryEnded', { media: mediaLabel });
-    }
-  });
-  return singletonEngine;
+function formatDefaultCallSummary(params: {
+  mediaKind: CallMediaKind;
+  direction: 'out' | 'in';
+  endReason: CallEndReason;
+  durationSec: number;
+}): string {
+  const { mediaKind, direction, endReason, durationSec } = params;
+  const mediaLabel = mediaKind === 'video' ? trCall('call.videoCallLabel') : trCall('call.audioCallLabel');
+  if (durationSec > 0) {
+    return trCall('call.summaryCompleted', {
+      media: mediaLabel,
+      duration: formatCallDuration(durationSec)
+    });
+  }
+  if (endReason === 'peer_offline') {
+    return trCall('call.summaryOffline', { media: mediaLabel });
+  }
+  if (endReason === 'busy') {
+    return trCall('call.summaryBusy', { media: mediaLabel });
+  }
+  if (endReason === 'declined') {
+    return direction === 'out'
+      ? trCall('call.summaryDeclinedByPeer', { media: mediaLabel })
+      : trCall('call.summaryDeclinedBySelf', { media: mediaLabel });
+  }
+  if (endReason === 'cancelled') {
+    return trCall('call.summaryCancelled', { media: mediaLabel });
+  }
+  if (endReason === 'timeout') {
+    return direction === 'out'
+      ? trCall('call.summaryNoAnswer', { media: mediaLabel })
+      : trCall('call.summaryMissed', { media: mediaLabel });
+  }
+  return trCall('call.summaryEnded', { media: mediaLabel });
 }
 
 export function useWebRTCCall(): WebRTCCallEngine {
@@ -922,8 +923,62 @@ export function useWebRTCCall(): WebRTCCallEngine {
       fetchIceServers: fetchICEServers,
       sendWireSignal: (payload) => chatWSClient.sendCallSignal(payload),
       recordLocalCallSummary: async () => undefined,
-      formatSummary: ({ durationSec }) => formatCallDuration(durationSec)
+      formatSummary: formatDefaultCallSummary
     });
   }
   return singletonEngine;
+}
+
+/**
+ * Configure the persistent singleton WebRTC engine in place without ever replacing
+ * its object reference, so all mounted Vue components and the store share one live state.
+ */
+export function initWebRTCCallSingleton(
+  bindings: {
+    getCurrentUserId: () => number | null;
+    resolvePeerInfo: (peerId: number) => CallPeerInfo;
+    isPeerMuted: (peerId: number) => boolean;
+    isConnected?: () => boolean;
+    recordLocalCallSummary: (peerId: number, text: string) => Promise<void>;
+    onNotify?: (kind: 'info' | 'warning' | 'error', text: string) => void;
+  } & Partial<
+    Pick<
+      WebRTCCallEngineDeps,
+      'getCrypto' | 'getSafetySeed' | 'fetchIceServers' | 'sendWireSignal' | 'createPeerConnection' | 'getUserMedia' | 'ringtone' | 'ringTimeoutMs'
+    >
+  >
+): WebRTCCallEngine {
+  const engine = useWebRTCCall();
+  engine.configure({
+    getCurrentUserId: bindings.getCurrentUserId,
+    resolvePeerInfo: bindings.resolvePeerInfo,
+    isPeerMuted: bindings.isPeerMuted,
+    isConnected: bindings.isConnected,
+    getCrypto: bindings.getCrypto ?? (() => getCryptoProvider()),
+    getSafetySeed:
+      bindings.getSafetySeed ??
+      (async (peerId, callId) => {
+        const signalProvider = getActiveSignalProvider();
+        if (signalProvider) {
+          try {
+            const info = await signalProvider.getSafetyNumber(peerId);
+            return info.digits;
+          } catch {
+            // Fall back to deterministic session seed if safety number unavailable
+          }
+        }
+        const meId = bindings.getCurrentUserId() ?? 0;
+        return `${Math.min(meId, peerId)}:${Math.max(meId, peerId)}:${callId}`;
+      }),
+    fetchIceServers: bindings.fetchIceServers ?? fetchICEServers,
+    sendWireSignal: bindings.sendWireSignal ?? ((payload) => chatWSClient.sendCallSignal(payload)),
+    recordLocalCallSummary: bindings.recordLocalCallSummary,
+    onNotify: bindings.onNotify,
+    formatSummary: formatDefaultCallSummary,
+    ...(bindings.createPeerConnection ? { createPeerConnection: bindings.createPeerConnection } : {}),
+    ...(bindings.getUserMedia ? { getUserMedia: bindings.getUserMedia } : {}),
+    ...(bindings.ringtone ? { ringtone: bindings.ringtone } : {}),
+    ...(bindings.ringTimeoutMs !== undefined ? { ringTimeoutMs: bindings.ringTimeoutMs } : {})
+  });
+  return engine;
 }

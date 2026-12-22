@@ -480,28 +480,34 @@ watch(
   { flush: 'post' }
 );
 
+function bindMediaElement(el: HTMLMediaElement | null, stream: MediaStream | null): void {
+  if (!el) return;
+  if (el.srcObject !== stream) {
+    el.srcObject = stream;
+  }
+  if (stream && typeof el.play === 'function') {
+    void el.play().catch(() => {
+      // Ignore autoplay rejection in restricted environments
+    });
+  }
+}
+
 watch(
-  [call.remoteStream, remoteAudioRef, remoteVideoRef],
+  [call.remoteStream, remoteAudioRef, remoteVideoRef, () => session.state, () => session.minimized, isVideoMode],
   () => {
     const stream = call.remoteStream.value;
-    if (remoteAudioRef.value) {
-      remoteAudioRef.value.srcObject = stream;
-    }
-    if (remoteVideoRef.value) {
-      remoteVideoRef.value.srcObject = stream;
-    }
+    bindMediaElement(remoteAudioRef.value, stream);
+    bindMediaElement(remoteVideoRef.value, stream);
   },
-  { flush: 'post' }
+  { flush: 'post', immediate: true }
 );
 
 watch(
-  [call.localStream, localVideoRef, () => session.cameraEnabled, () => session.minimized],
+  [call.localStream, localVideoRef, () => session.cameraEnabled, () => session.minimized, () => session.state, isVideoMode],
   () => {
-    if (localVideoRef.value) {
-      localVideoRef.value.srcObject = call.localStream.value;
-    }
+    bindMediaElement(localVideoRef.value, call.localStream.value);
   },
-  { flush: 'post' }
+  { flush: 'post', immediate: true }
 );
 
 onBeforeUnmount(() => {

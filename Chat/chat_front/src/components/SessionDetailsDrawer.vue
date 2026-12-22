@@ -68,13 +68,23 @@
 
           <div v-if="loading" class="loading-box">{{ t('safety.computing') }}</div>
 
-          <el-alert
-            v-else-if="errorMsg"
-            :title="errorMsg"
-            type="warning"
-            :closable="false"
-            show-icon
-          />
+          <div v-else-if="errorMsg" class="safety-error-box" data-testid="safety-error-box">
+            <el-alert
+              :title="errorMsg"
+              type="warning"
+              :closable="false"
+              show-icon
+            />
+            <button
+              type="button"
+              class="safety-retry-btn"
+              data-testid="retry-safety-btn"
+              @click="loadSafetyNumber"
+            >
+              <ChatIcon name="refresh-cw" :size="14" />
+              <span>{{ t('safety.retryBtn') }}</span>
+            </button>
+          </div>
 
           <template v-else-if="safetyInfo">
             <div class="qr-wrap">
@@ -106,6 +116,24 @@
               </button>
             </div>
           </template>
+
+          <div v-else class="safety-error-box" data-testid="safety-empty-fallback">
+            <el-alert
+              :title="t('safety.loadFailed')"
+              type="info"
+              :closable="false"
+              show-icon
+            />
+            <button
+              type="button"
+              class="safety-retry-btn"
+              data-testid="retry-safety-btn"
+              @click="loadSafetyNumber"
+            >
+              <ChatIcon name="refresh-cw" :size="14" />
+              <span>{{ t('safety.retryBtn') }}</span>
+            </button>
+          </div>
         </section>
       </template>
 
@@ -266,6 +294,8 @@ const decryptingIds = reactive<Record<string, boolean>>({});
 const loading = ref(false);
 const errorMsg = ref('');
 const safetyInfo = ref<SafetyNumberInfo | null>(null);
+let safetyRequestSeq = 0;
+let mediaRequestSeq = 0;
 
 const isSafetyVerified = computed(() => {
   if (!props.conversation?.safetyVerifiedDigits || !safetyInfo.value) return false;
@@ -288,7 +318,9 @@ function formatDateLabel(ms: number): string {
 }
 
 async function loadSafetyNumber(): Promise<void> {
-  if (!props.modelValue || !props.conversation) return;
+  if (!props.modelValue || !props.conversation || props.isSavedMessages) return;
+  const seq = ++safetyRequestSeq;
+  const targetPeerId = props.conversation.peerId;
   loading.value = true;
   errorMsg.value = '';
   safetyInfo.value = null;
@@ -298,33 +330,53 @@ async function loadSafetyNumber(): Promise<void> {
     if (!provider) {
       throw new Error(t('safety.cryptoNotReady'));
     }
-    safetyInfo.value = await provider.getSafetyNumber(props.conversation.peerId);
+    const result = await provider.getSafetyNumber(targetPeerId);
+    if (seq !== safetyRequestSeq || !props.modelValue || props.conversation?.peerId !== targetPeerId) {
+      return;
+    }
+    safetyInfo.value = result;
   } catch (err) {
+    if (seq !== safetyRequestSeq || !props.modelValue || props.conversation?.peerId !== targetPeerId) {
+      return;
+    }
     errorMsg.value = extractApiErrorMessage(err, t('safety.loadFailed'));
     logger.warn(
       'safety_number',
       'compute',
       '获取安全码失败',
-      { peer_id: props.conversation.peerId },
+      { peer_id: targetPeerId },
       err
     );
   } finally {
-    loading.value = false;
+    if (seq === safetyRequestSeq) {
+      loading.value = false;
+    }
   }
 }
 
 async function loadSharedMedia(): Promise<void> {
   if (!props.modelValue || !props.conversation) return;
+  const seq = ++mediaRequestSeq;
+  const targetPeerId = props.conversation.peerId;
+  const targetCategory = mediaCategory.value;
   mediaLoading.value = true;
   try {
     const list = (await store.dispatch('listSharedMedia', {
-      peerId: props.conversation.peerId,
-      category: mediaCategory.value,
+      peerId: targetPeerId,
+      category: targetCategory,
       limit: 100
     })) as LocalMessage[];
+    if (
+      seq !== mediaRequestSeq ||
+      !props.modelValue ||
+      props.conversation?.peerId !== targetPeerId ||
+      mediaCategory.value !== targetCategory
+    ) {
+      return;
+    }
     mediaItems.value = list;
 
-    if (mediaCategory.value === 'image') {
+    if (targetCategory === 'image') {
       for (const item of list) {
         if (!item.isViewOnce) {
           const cached = getMediaObjectUrl(item.id);
@@ -335,7 +387,9 @@ async function loadSharedMedia(): Promise<void> {
       }
     }
   } finally {
-    mediaLoading.value = false;
+    if (seq === mediaRequestSeq) {
+      mediaLoading.value = false;
+    }
   }
 }
 
@@ -441,18 +495,24 @@ async function copyDigits(): Promise<void> {
 watch(
   () => [props.modelValue, props.conversation?.peerId, props.isSavedMessages],
   () => {
-    if (props.modelValue) {
-      if (props.isSavedMessages) {
-        activeTab.value = 'media';
+    if (!props.modelValue) {
+      safetyRequestSeq += 1;
+      mediaRequestSeq += 1;
+      loading.value = false;
+      mediaLoading.value = false;
+      return;
+    }
+    if (props.isSavedMessages) {
+      activeTab.value = 'media';
+      void loadSharedMedia();
+    } else {
+      void loadSafetyNumber();
+      if (activeTab.value === 'media') {
         void loadSharedMedia();
-      } else {
-        void loadSafetyNumber();
-        if (activeTab.value === 'media') {
-          void loadSharedMedia();
-        }
       }
     }
-  }
+  },
+  { immediate: true }
 );
 </script>
 
@@ -573,6 +633,33 @@ watch(
   text-align: center;
   font-size: 13px;
   color: @text-muted;
+}
+
+.safety-error-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.safety-retry-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid @border-color;
+  background-color: @bg-subtle;
+  color: @text-primary;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+
+  &:hover {
+    background-color: @bg-hover;
+  }
 }
 
 .qr-wrap {
