@@ -1,6 +1,6 @@
 import { createStore, type Commit } from 'vuex';
 import { getServerUrl, resetServerUrl, setServerUrl } from '@/config';
-import { tokenStorage } from '@/api/http';
+import { extractApiErrorMessage, tokenStorage } from '@/api/http';
 import { loginAccount, registerAccount } from '@/api/auth';
 import { fetchMyProfile, updateMyProfile, uploadMyAvatar } from '@/api/user';
 import {
@@ -39,8 +39,13 @@ import {
   revokeAllMediaObjectUrls,
   revokeMediaObjectUrl
 } from '@/utils/mediaUrlRegistry';
-import { chatWSClient, createClientMsgId } from '@/ws/wsClient';
+import {
+  chatWSClient,
+  createClientMsgId,
+  type WSServerErrorPayload
+} from '@/ws/wsClient';
 import { computeLocalBurnAt, formatBurnDuration } from '@/composables/useBurnTimer';
+import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import { i18n } from '@/i18n/index';
 import { triggerIncomingPrivacyAlert } from '@/utils/notification';
 import {
@@ -369,7 +374,7 @@ export const store = createStore<RootState>({
       logger.info('store', 'login', '账号登录成功', { user_id: res.user.id });
       return res.user;
     },
-    async restoreSession({ commit, state }): Promise<boolean> {
+    async restoreSession({ commit, dispatch, state }): Promise<boolean> {
       const hasToken = Boolean(state.accessToken || tokenStorage.getRefreshToken());
       if (!hasToken) {
         commit('SET_INITIALIZED', true);
@@ -381,8 +386,23 @@ export const store = createStore<RootState>({
         commit('SET_INITIALIZED', true);
         return true;
       } catch (err) {
-        logger.warn('store', 'restore_session', '恢复会话失败，已清除本地登录态', undefined, err);
-        commit('CLEAR_SESSION');
+        const status =
+          err && typeof err === 'object'
+            ? (err as { response?: { status?: number } }).response?.status
+            : undefined;
+        if (status === 401 || status === 403) {
+          logger.warn('store', 'restore_session', '登录凭证已失效，已安全清理本地会话', { status }, err);
+          await dispatch('cleanupSessionRuntime');
+        } else {
+          logger.warn(
+            'store',
+            'restore_session',
+            '恢复会话时遇到网络或服务异常，已保留本地令牌以便重试',
+            { status },
+            err
+          );
+          ElMessage.warning(tr('auth.restoreSessionNetworkError'));
+        }
         commit('SET_INITIALIZED', true);
         return false;
       }
@@ -584,6 +604,9 @@ export const store = createStore<RootState>({
         },
         onSendTimeout: (clientMsgId) => {
           void dispatch('markMessageFailed', clientMsgId);
+        },
+        onServerError: (payload) => {
+          void dispatch('handleServerError', payload);
         }
       });
       chatWSClient.connect();
@@ -886,7 +909,7 @@ export const store = createStore<RootState>({
       const action: 'add' | 'remove' = existingUsers.includes(me.id) ? 'remove' : 'add';
 
       const msgDAO = getMessageDAO(me.id);
-      const updated = await msgDAO.applyMessageReaction(message.id, emoji, me.id, action);
+      const updated = await msgDAO.applyMessageReaction(message.id, emoji, me.id, action, message.peerId);
       if (!updated) return null;
 
       await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
@@ -910,12 +933,15 @@ export const store = createStore<RootState>({
       };
       try {
         const encrypted = await getCryptoProvider().encrypt(message.peerId, controlPayload);
-        chatWSClient.sendMessage({
+        const sent = chatWSClient.sendMessage({
           client_msg_id: `react_${createClientMsgId()}`,
           to_user_id: message.peerId,
           envelope_type: encrypted.envelopeType,
           ciphertext: encrypted.ciphertext
         });
+        if (!sent) {
+          ElMessage.warning(tr('chat.reactionSyncFailed'));
+        }
       } catch (err) {
         logger.warn(
           'chat',
@@ -924,6 +950,7 @@ export const store = createStore<RootState>({
           { peer_id: message.peerId, target_msg_id: message.id },
           err
         );
+        ElMessage.error(extractApiErrorMessage(err, tr('chat.reactionSyncFailed')));
       }
 
       return updated;
@@ -1116,12 +1143,15 @@ export const store = createStore<RootState>({
       };
       try {
         const encrypted = await getCryptoProvider().encrypt(message.peerId, editControlPayload);
-        chatWSClient.sendMessage({
+        const sent = chatWSClient.sendMessage({
           client_msg_id: `edit_${createClientMsgId()}`,
           to_user_id: message.peerId,
           envelope_type: encrypted.envelopeType,
           ciphertext: encrypted.ciphertext
         });
+        if (!sent) {
+          ElMessage.warning(tr('chat.editSyncFailed'));
+        }
       } catch (err) {
         logger.warn(
           'chat',
@@ -1130,6 +1160,7 @@ export const store = createStore<RootState>({
           { peer_id: message.peerId, target_msg_id: message.id },
           err
         );
+        ElMessage.error(extractApiErrorMessage(err, tr('chat.editSyncFailed')));
       }
 
       logger.info('chat', 'edit_message', '已编辑本地文本消息并发送加密同步', {
@@ -1251,11 +1282,13 @@ export const store = createStore<RootState>({
         if (!sent) {
           await msgDAO.updateStatus(clientMsgId, 'failed');
           await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
+          throw new Error(tr('chat.wsNotConnectedSendFailed'));
         }
       } catch (err) {
         logger.error('media', 'send_voice', '加密语音条信封发送失败', { peer_id: payload.peerId }, err);
         await msgDAO.updateStatus(clientMsgId, 'failed');
         await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
+        throw err;
       }
 
       logger.info('media', 'send_voice', '端侧加密语音条上传并发送完成', {
@@ -1345,11 +1378,13 @@ export const store = createStore<RootState>({
         if (!sent) {
           await msgDAO.updateStatus(clientMsgId, 'failed');
           await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
+          ElMessage.warning(tr('chat.wsNotConnectedSendFailed'));
         }
       } catch (err) {
         logger.error('chat', 'send_message', '消息加密或发送失败', { peer_id: payload.peerId }, err);
         await msgDAO.updateStatus(clientMsgId, 'failed');
         await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
+        ElMessage.error(extractApiErrorMessage(err, tr('chat.sendFailed')));
       }
 
       return localMsg;
@@ -1471,11 +1506,13 @@ export const store = createStore<RootState>({
         if (!sent) {
           await msgDAO.updateStatus(clientMsgId, 'failed');
           await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
+          throw new Error(tr('chat.wsNotConnectedSendFailed'));
         }
       } catch (err) {
         logger.error('media', 'send_media', '加密媒体信封发送失败', { peer_id: payload.peerId }, err);
         await msgDAO.updateStatus(clientMsgId, 'failed');
         await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
+        throw err;
       }
 
       logger.info('media', 'send_media', '端侧加密媒体上传并发送完成', {
@@ -1525,11 +1562,13 @@ export const store = createStore<RootState>({
         if (!sent) {
           await msgDAO.updateStatus(message.id, 'failed');
           await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
+          ElMessage.warning(tr('chat.wsNotConnectedSendFailed'));
         }
       } catch (err) {
         logger.warn('chat', 'retry_message', '重发消息失败', { client_msg_id: message.id }, err);
         await msgDAO.updateStatus(message.id, 'failed');
         await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
+        ElMessage.error(extractApiErrorMessage(err, tr('chat.sendFailed')));
       }
     },
     async markMessageFailed({ commit, state }, clientMsgId: string): Promise<void> {
@@ -1540,6 +1579,14 @@ export const store = createStore<RootState>({
       if (!existing || existing.status !== 'sending') return;
       await msgDAO.updateStatus(clientMsgId, 'failed');
       await refreshPeerMessageWindow(commit, state, me.id, existing.peerId, 0);
+    },
+    async handleServerError({ dispatch }, payload: WSServerErrorPayload): Promise<void> {
+      const targetId = payload.client_msg_id || payload.req_id;
+      if (targetId) {
+        await dispatch('markMessageFailed', targetId);
+      }
+      const msg = payload.message?.trim() || tr('chat.wsServerErrorFallback');
+      ElMessage.error(msg);
     },
     async handleIncomingDeliver({ commit, dispatch, state }, payload: MsgDeliverPayload): Promise<void> {
       const me = state.user;
@@ -1693,7 +1740,7 @@ export const store = createStore<RootState>({
         return;
       }
 
-      // Handle E2EE message reaction control envelope (owner verified, no unread/order/notify side effects)
+      // Handle E2EE message reaction control envelope (owner & peer conversation verified)
       if (plaintext.type === 'reaction') {
         const rx = plaintext.reaction;
         if (rx) {
@@ -1701,7 +1748,8 @@ export const store = createStore<RootState>({
             rx.target_msg_id,
             rx.emoji,
             payload.from_user_id,
-            rx.action
+            rx.action,
+            payload.from_user_id
           );
           if (updated) {
             await refreshPeerMessageWindow(commit, state, me.id, payload.from_user_id, 0);
@@ -1946,12 +1994,15 @@ export const store = createStore<RootState>({
       };
       try {
         const encrypted = await getCryptoProvider().encrypt(payload.peerId, controlPayload);
-        chatWSClient.sendMessage({
+        const sent = chatWSClient.sendMessage({
           client_msg_id: `burn_${createClientMsgId()}`,
           to_user_id: payload.peerId,
           envelope_type: encrypted.envelopeType,
           ciphertext: encrypted.ciphertext
         });
+        if (!sent) {
+          ElMessage.warning(tr('chat.burnSyncFailed'));
+        }
       } catch (err) {
         logger.warn(
           'burn_timer',
@@ -1960,6 +2011,7 @@ export const store = createStore<RootState>({
           { peer_id: payload.peerId, burn_ttl: nextTtl },
           err
         );
+        ElMessage.error(extractApiErrorMessage(err, tr('chat.burnSyncFailed')));
       }
     },
     async handleBurnMessagesExpired({ commit, state }, expired: LocalMessage[]): Promise<void> {
@@ -2041,8 +2093,12 @@ export const store = createStore<RootState>({
       const msgDAO = getMessageDAO(me.id);
       const convDAO = getConversationDAO(me.id);
 
-      const revoked = await msgDAO.markRevoked(payload.target_client_msg_id);
+      const revoked = await msgDAO.markRevoked(payload.target_client_msg_id, {
+        expectedPeerId: payload.peer_id,
+        expectedDirection: 'in'
+      });
       if (revoked) {
+        revokeMediaObjectUrl(revoked.id);
         const unpinned = await convDAO.clearPinnedMessageIfMatches(revoked.peerId, [revoked.id]);
         const updatedList = await refreshPeerMessageWindow(commit, state, me.id, revoked.peerId, 0);
 
@@ -2138,14 +2194,18 @@ export const store = createStore<RootState>({
         };
         try {
           const encrypted = await getCryptoProvider().encrypt(payload.peerId, controlPlaintext);
-          chatWSClient.sendMessage({
+          const sent = chatWSClient.sendMessage({
             client_msg_id: createClientMsgId(),
             to_user_id: payload.peerId,
             envelope_type: encrypted.envelopeType,
             ciphertext: encrypted.ciphertext
           });
+          if (!sent) {
+            ElMessage.warning(tr('chat.pinSyncFailed'));
+          }
         } catch (err) {
           logger.warn('chat', 'pin_update', '发送 E2EE 置顶消息同步帧失败', { peer_id: payload.peerId }, err);
+          ElMessage.error(extractApiErrorMessage(err, tr('chat.pinSyncFailed')));
         }
       }
 
@@ -2166,6 +2226,10 @@ export const store = createStore<RootState>({
       const userId = state.user?.id;
       const dao = getConversationDAO(userId);
       const msgDAO = getMessageDAO(userId);
+      const existingIds = await msgDAO.listIdsByPeer(peerId);
+      for (const id of existingIds) {
+        revokeMediaObjectUrl(id);
+      }
       await dao.deleteLocal(peerId);
       await msgDAO.deleteAllForPeer(peerId);
       const sorted = await dao.listSorted();
@@ -2221,12 +2285,16 @@ export const store = createStore<RootState>({
       );
       logger.info('store', 'remove_contact', '已移除联系人并清理本地加密会话', { peer_id: peerId });
     },
-    async logout({ commit, dispatch, state }, options?: { clearLocalRecords?: boolean }): Promise<void> {
-      const userId = state.user?.id;
+    cleanupSessionRuntime({ commit, dispatch }): void {
       dispatch('disconnectWebSocket');
       revokeAllMediaObjectUrls();
       resetCryptoProvider();
+      usePrivacyGuard(false).resetOnLogout();
       commit('CLEAR_SESSION');
+    },
+    async logout({ dispatch, state }, options?: { clearLocalRecords?: boolean }): Promise<void> {
+      const userId = state.user?.id;
+      await dispatch('cleanupSessionRuntime');
       if (options?.clearLocalRecords) {
         try {
           await deleteChatLocalDB(userId);

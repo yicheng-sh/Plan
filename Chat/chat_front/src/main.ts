@@ -13,7 +13,7 @@ import { setAuthExpiredHandler } from '@/api/http';
 initTheme();
 
 setAuthExpiredHandler(() => {
-  store.commit('CLEAR_SESSION');
+  void store.dispatch('cleanupSessionRuntime');
   if (router.currentRoute.value.name !== 'login') {
     void router.push({ name: 'login' });
   }

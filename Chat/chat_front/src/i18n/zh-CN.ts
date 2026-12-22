@@ -46,7 +46,8 @@ export default {
     rulePasswordRequired: '请输入密码',
     rulePasswordMin: '密码长度至少为 8 位',
     ruleConfirmRequired: '请再次输入密码',
-    rulePasswordMismatch: '两次输入的密码不一致'
+    rulePasswordMismatch: '两次输入的密码不一致',
+    restoreSessionNetworkError: '网络波动或服务暂时不可达，已保留本地登录状态，请稍后重试'
   },
   menu: {
     profile: '编辑个人资料',
@@ -233,7 +234,14 @@ export default {
     unverifiedTooltip: '端对端加密（点击核验 60 位安全码）',
     contractCardTitle: '此对话默认启用 Signal 双棘轮端对端加密',
     contractCardDesc: '所有消息与媒体均在你的设备上本地加密，服务端无法读取任何明文。',
-    contractCardAction: '核验 60 位安全码'
+    contractCardAction: '核验 60 位安全码',
+    sendFailed: '加密消息发送失败，请重试',
+    wsNotConnectedSendFailed: '实时通道未连接，消息已暂存为发送失败，重连后可点击重发',
+    wsServerErrorFallback: '服务器拒绝了本次实时请求，请稍后重试',
+    editSyncFailed: '消息编辑同步发送失败，对方可能暂未收到更新',
+    reactionSyncFailed: '表情回应同步发送失败，请检查网络状态',
+    burnSyncFailed: '阅后即焚时长同步发送失败，对方端可能尚未生效',
+    pinSyncFailed: '置顶状态同步发送失败，对方端可能尚未生效'
   },
   system: {
     identityChanged: '安全码已变更：对方的设备或加密身份密钥发生变化，请点击右上角「⋮」更多菜单中的「安全码」重新核验。',

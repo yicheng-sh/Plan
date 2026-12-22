@@ -46,7 +46,8 @@ export default {
     rulePasswordRequired: 'Password is required',
     rulePasswordMin: 'Password must be at least 8 characters',
     ruleConfirmRequired: 'Please confirm your password',
-    rulePasswordMismatch: 'Passwords do not match'
+    rulePasswordMismatch: 'Passwords do not match',
+    restoreSessionNetworkError: 'Network or server temporarily unreachable. Your local session was kept — please retry.'
   },
   menu: {
     profile: 'Edit Profile',
@@ -233,7 +234,14 @@ export default {
     unverifiedTooltip: 'End-to-end encrypted (click to verify 60-digit safety number)',
     contractCardTitle: 'Signal Double Ratchet E2EE is always on',
     contractCardDesc: 'Messages and media are encrypted locally on your device. The server cannot read any plaintext.',
-    contractCardAction: 'Verify 60-digit Safety Number'
+    contractCardAction: 'Verify 60-digit Safety Number',
+    sendFailed: 'Failed to encrypt or send message. Please retry.',
+    wsNotConnectedSendFailed: 'Real-time connection is offline. Message marked failed — tap retry once reconnected.',
+    wsServerErrorFallback: 'Server rejected this real-time request. Please try again.',
+    editSyncFailed: 'Failed to sync message edit to peer',
+    reactionSyncFailed: 'Failed to sync reaction to peer',
+    burnSyncFailed: 'Failed to sync disappearing timer change to peer',
+    pinSyncFailed: 'Failed to sync pinned message change to peer'
   },
   system: {
     identityChanged: 'Safety number changed: peer device or encryption identity key changed. Open "⋮" → "Safety No." to re-verify.',

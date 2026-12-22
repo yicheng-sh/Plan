@@ -1,3 +1,4 @@
+import Dexie from 'dexie';
 import { getChatLocalDB, type ChatLocalDatabase } from '@/db/index';
 import { computeLocalBurnAt } from '@/composables/useBurnTimer';
 import type { LocalMessage, MessageCryptoProof, MessageStatus } from '@/types/message';
@@ -35,24 +36,32 @@ export class MessageDAO {
     return rows.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   }
 
-  /**
-   * Returns the latest `limit` messages for a conversation ordered chronologically (ASC),
-   * along with `hasMore` indicating whether older messages exist in IndexedDB.
-   */
-  async listByPeerLatest(peerId: number, limit = 50): Promise<MessagePageResult> {
-    const all = await this.listByPeer(peerId);
-    const safeLimit = Math.max(1, limit);
-    if (all.length <= safeLimit) {
-      return { messages: all, hasMore: false };
-    }
-    return {
-      messages: all.slice(all.length - safeLimit),
-      hasMore: true
-    };
+  async listIdsByPeer(peerId: number): Promise<string[]> {
+    const keys = await this.db.messages.where('peerId').equals(peerId).primaryKeys();
+    return keys.map((k) => String(k));
   }
 
   /**
-   * Paginates older messages strictly before `beforeCreatedAt` (or same timestamp excluding already loaded IDs).
+   * Returns the latest `limit` messages for a conversation ordered chronologically (ASC)
+   * using the `[peerId+createdAt]` compound index cursor instead of loading all history into RAM.
+   */
+  async listByPeerLatest(peerId: number, limit = 50): Promise<MessagePageResult> {
+    const safeLimit = Math.max(1, limit);
+    const rows = await this.db.messages
+      .where('[peerId+createdAt]')
+      .between([peerId, Dexie.minKey], [peerId, Dexie.maxKey], true, true)
+      .reverse()
+      .limit(safeLimit + 1)
+      .toArray();
+    const hasMore = rows.length > safeLimit;
+    const page = hasMore ? rows.slice(0, safeLimit) : rows;
+    page.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    return { messages: page, hasMore };
+  }
+
+  /**
+   * Paginates older messages <= `beforeCreatedAt` (excluding already loaded IDs)
+   * using the `[peerId+createdAt]` compound index cursor.
    */
   async listByPeerBefore(
     peerId: number,
@@ -60,39 +69,64 @@ export class MessageDAO {
     limit = 50,
     excludeIds?: ReadonlySet<string>
   ): Promise<MessagePageResult> {
-    const all = await this.listByPeer(peerId);
     const safeLimit = Math.max(1, limit);
-    const older = all.filter((m) => {
-      if (excludeIds?.has(m.id)) return false;
-      return m.createdAt <= beforeCreatedAt;
-    });
-    if (older.length <= safeLimit) {
-      return { messages: older, hasMore: false };
+    let query = this.db.messages
+      .where('[peerId+createdAt]')
+      .between([peerId, Dexie.minKey], [peerId, beforeCreatedAt], true, true)
+      .reverse();
+    if (excludeIds && excludeIds.size > 0) {
+      query = query.filter((m) => !excludeIds.has(m.id));
     }
-    return {
-      messages: older.slice(older.length - safeLimit),
-      hasMore: true
-    };
+    const rows = await query.limit(safeLimit + 1).toArray();
+    const hasMore = rows.length > safeLimit;
+    const page = hasMore ? rows.slice(0, safeLimit) : rows;
+    page.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    return { messages: page, hasMore };
   }
 
   /**
-   * Loads a contiguous tail window that guarantees `targetMsgId` is included (plus a small older buffer).
+   * Loads a contiguous tail window that guarantees `targetMsgId` is included (plus a small older buffer)
+   * using indexed lookups and the `[peerId+createdAt]` compound index.
    */
   async listByPeerIncludingMessage(
     peerId: number,
     targetMsgId: string,
     minWindow = 50
   ): Promise<MessagePageResult & { found: boolean }> {
-    const all = await this.listByPeer(peerId);
-    const idx = all.findIndex((m) => m.id === targetMsgId || m.serverMsgId === targetMsgId);
-    if (idx < 0) {
-      const latest = await this.listByPeerLatest(peerId, minWindow);
+    const safeMinWindow = Math.max(1, minWindow);
+    let target = await this.db.messages.get(targetMsgId);
+    if (!target || target.peerId !== peerId) {
+      const byServer = await this.db.messages.where('serverMsgId').equals(targetMsgId).first();
+      target = byServer && byServer.peerId === peerId ? byServer : undefined;
+    }
+    if (!target) {
+      const latest = await this.listByPeerLatest(peerId, safeMinWindow);
       return { ...latest, found: false };
     }
-    const startIdx = Math.max(0, Math.min(idx - 10, all.length - Math.max(1, minWindow)));
+
+    // Grab all messages from target.createdAt to latest, plus up to 10 older buffer messages
+    const fromTarget = await this.db.messages
+      .where('[peerId+createdAt]')
+      .between([peerId, target.createdAt], [peerId, Dexie.maxKey], true, true)
+      .toArray();
+    const seen = new Set(fromTarget.map((m) => m.id));
+    const olderBufferNeeded = Math.max(10, safeMinWindow - fromTarget.length);
+    const olderRaw = await this.db.messages
+      .where('[peerId+createdAt]')
+      .between([peerId, Dexie.minKey], [peerId, target.createdAt], true, true)
+      .reverse()
+      .filter((m) => !seen.has(m.id))
+      .limit(olderBufferNeeded + 1)
+      .toArray();
+
+    const hasMore = olderRaw.length > olderBufferNeeded;
+    const olderSlice = hasMore ? olderRaw.slice(0, olderBufferNeeded) : olderRaw;
+    const combined = [...olderSlice, ...fromTarget];
+    combined.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+
     return {
-      messages: all.slice(startIdx),
-      hasMore: startIdx > 0,
+      messages: combined,
+      hasMore,
       found: true
     };
   }
@@ -242,10 +276,20 @@ export class MessageDAO {
 
   /**
    * Marks a message revoked and physically clears its plaintext content & cryptoProof from local IndexedDB.
+   * When expectedPeerId / expectedDirection are supplied, strictly enforces peer & direction ownership.
    */
-  async markRevoked(id: string): Promise<LocalMessage | undefined> {
+  async markRevoked(
+    id: string,
+    options?: { expectedPeerId?: number; expectedDirection?: 'in' | 'out' }
+  ): Promise<LocalMessage | undefined> {
     const existing = await this.db.messages.get(id);
     if (!existing) return undefined;
+    if (options?.expectedPeerId !== undefined && existing.peerId !== options.expectedPeerId) {
+      return undefined;
+    }
+    if (options?.expectedDirection !== undefined && existing.direction !== options.expectedDirection) {
+      return undefined;
+    }
 
     const revoked: LocalMessage = {
       ...existing,
@@ -386,13 +430,17 @@ export class MessageDAO {
     messageId: string,
     emoji: string,
     userId: number,
-    action: 'add' | 'remove'
+    action: 'add' | 'remove',
+    expectedPeerId?: number
   ): Promise<LocalMessage | undefined> {
     const cleanEmoji = emoji.trim();
     if (!cleanEmoji || userId <= 0) return undefined;
 
     const existing = await this.db.messages.get(messageId);
     if (!existing) return undefined;
+    if (expectedPeerId !== undefined && existing.peerId !== expectedPeerId) {
+      return undefined;
+    }
     if (
       existing.status === 'revoked' ||
       existing.contentType === 'system' ||

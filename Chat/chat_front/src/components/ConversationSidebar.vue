@@ -191,7 +191,7 @@
             {{
               isExistingContact(remoteUser.id)
                 ? t('addContact.sendMessage')
-                : t('addContact.addAndChat')
+                : t('addContact.sendRequest')
             }}
           </button>
         </div>

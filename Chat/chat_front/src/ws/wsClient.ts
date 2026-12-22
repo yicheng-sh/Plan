@@ -19,6 +19,13 @@ import type {
 } from '@/types/message';
 import { logger } from '@/utils/logger';
 
+export interface WSServerErrorPayload {
+  code?: number;
+  message?: string;
+  client_msg_id?: string;
+  req_id?: string;
+}
+
 export interface WSClientHandlers {
   onStateChange?: (state: WSConnectionState) => void;
   onDeliver?: (payload: MsgDeliverPayload) => void;
@@ -32,6 +39,7 @@ export interface WSClientHandlers {
   onCallSignal?: (payload: CallSignalWirePayload) => void;
   onCallSignalResult?: (payload: CallSignalResultWirePayload) => void;
   onSendTimeout?: (clientMsgId: string) => void;
+  onServerError?: (payload: WSServerErrorPayload) => void;
 }
 
 const HEARTBEAT_INTERVAL_MS = 30000;
@@ -270,11 +278,46 @@ export class ChatWSClient {
           this.handlers.onCallSignalResult?.(frame.payload as CallSignalResultWirePayload);
         }
         break;
-      case 'error':
+      case 'error': {
+        const rawErr =
+          frame.payload && typeof frame.payload === 'object'
+            ? (frame.payload as Record<string, unknown>)
+            : {};
+        const clientMsgId =
+          typeof rawErr.client_msg_id === 'string' && rawErr.client_msg_id.trim()
+            ? rawErr.client_msg_id.trim()
+            : undefined;
+        const reqId =
+          typeof frame.req_id === 'string' && frame.req_id.trim()
+            ? frame.req_id.trim()
+            : undefined;
+        const message =
+          typeof rawErr.message === 'string'
+            ? rawErr.message
+            : typeof rawErr.msg === 'string'
+              ? rawErr.msg
+              : undefined;
+        const code = typeof rawErr.code === 'number' ? rawErr.code : undefined;
+
+        const timerKey = clientMsgId || reqId;
+        if (timerKey) {
+          this.clearSendTimer(timerKey);
+        }
+
         logger.warn('ws', 'server_error', '服务端返回 WebSocket 错误帧', {
-          payload: frame.payload
+          code,
+          client_msg_id: clientMsgId,
+          req_id: reqId,
+          message
+        });
+        this.handlers.onServerError?.({
+          code,
+          message,
+          client_msg_id: clientMsgId,
+          req_id: reqId
         });
         break;
+      }
       default:
         break;
     }
