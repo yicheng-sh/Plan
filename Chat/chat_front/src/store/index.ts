@@ -13,11 +13,12 @@ import {
   updateContactStatus
 } from '@/api/contact';
 import { ElMessage } from 'element-plus';
-import { deleteChatLocalDB } from '@/db/index';
+import { closeAllLocalDBs, deleteChatLocalDB, getChatLocalDB } from '@/db/index';
 import { getConversationDAO } from '@/db/conversationDao';
 import { getMessageDAO, type SharedMediaCategory } from '@/db/messageDao';
 import {
   activateSignalCryptoForUser,
+  getActiveSignalProvider,
   getCryptoProvider,
   resetCryptoProvider
 } from '@/crypto/index';
@@ -337,14 +338,22 @@ export const store = createStore<RootState>({
     }
   },
   actions: {
-    updateServerUrl({ commit }, rawUrl: string): string {
+    updateServerUrl({ commit, state }, rawUrl: string): string {
       const normalized = setServerUrl(rawUrl);
+      if (normalized !== state.serverUrl) {
+        closeAllLocalDBs();
+        resetCryptoProvider();
+      }
       commit('SET_SERVER_URL', normalized);
       logger.info('store', 'update_server_url', '已更新服务器地址', { server_url: normalized });
       return normalized;
     },
-    restoreDefaultServerUrl({ commit }): string {
+    restoreDefaultServerUrl({ commit, state }): string {
       const def = resetServerUrl();
+      if (def !== state.serverUrl) {
+        closeAllLocalDBs();
+        resetCryptoProvider();
+      }
       commit('SET_SERVER_URL', def);
       return def;
     },
@@ -1536,6 +1545,9 @@ export const store = createStore<RootState>({
       const me = state.user;
       if (!me) return;
 
+      const msgDAO = getMessageDAO(me.id);
+      const convDAO = getConversationDAO(me.id);
+
       let plaintext: MessagePlaintext;
       try {
         plaintext = await getCryptoProvider().decrypt(
@@ -1547,15 +1559,67 @@ export const store = createStore<RootState>({
         logger.warn(
           'chat',
           'decrypt_deliver',
-          '解密收到的消息失败，已安全忽略该帧',
+          '解密收到的消息失败，写入本地不可解密占位提示并确认投递以终止离线重推死循环',
           { from_user_id: payload.from_user_id, server_msg_id: payload.server_msg_id },
           err
         );
+
+        const dedupId = payload.server_msg_id
+          ? `undecryptable_${payload.server_msg_id}`
+          : `undecryptable_${payload.client_msg_id || Date.now()}`;
+        const existingByDedup = await msgDAO.getById(dedupId);
+        const existingByClient = payload.client_msg_id ? await msgDAO.getById(payload.client_msg_id) : undefined;
+        if (!existingByDedup && !existingByClient) {
+          const createdAt = payload.created_at || Date.now();
+          const noticeText = tr('system.undecryptableNotice');
+          const placeholder: LocalMessage = {
+            id: dedupId,
+            serverMsgId: payload.server_msg_id,
+            peerId: payload.from_user_id,
+            senderId: 0,
+            direction: 'in',
+            contentType: 'system',
+            plaintextPayload: {
+              v: 1,
+              type: 'system',
+              text: noticeText,
+              reply_to: null,
+              burn_ttl: 0,
+              view_once: false
+            },
+            status: 'delivered',
+            replyToId: null,
+            burnTtlSeconds: 0,
+            burnAt: null,
+            isViewOnce: false,
+            viewOnceConsumed: false,
+            createdAt
+          };
+          await msgDAO.put(placeholder);
+
+          const contact = state.contacts.find((c) => c.peer_id === payload.from_user_id);
+          await convDAO.touchWithMessage({
+            peerId: payload.from_user_id,
+            peerUsername: contact?.username,
+            peerNickname: contact?.nickname,
+            peerAvatar: contact?.avatar_url,
+            preview: tr('system.undecryptablePreview'),
+            timestamp: createdAt,
+            incrementUnread: state.activePeerId !== payload.from_user_id
+          });
+          await refreshPeerMessageWindow(commit, state, me.id, payload.from_user_id, 1);
+          commit('SET_CONVERSATIONS', await convDAO.listSorted());
+        }
+
+        // Send client_delivered ACK immediately so server deletes the undecryptable offline dead-letter
+        chatWSClient.sendAck({
+          server_msg_id: payload.server_msg_id,
+          client_msg_id: payload.client_msg_id,
+          ack_type: 'client_delivered',
+          peer_id: payload.from_user_id
+        });
         return;
       }
-
-      const msgDAO = getMessageDAO(me.id);
-      const convDAO = getConversationDAO(me.id);
 
       // Handle E2EE burn_timer_update control message
       if (plaintext.type === 'burn_timer_update') {
@@ -2135,11 +2199,27 @@ export const store = createStore<RootState>({
     },
     async removeContact({ commit, state }, peerId: number): Promise<void> {
       await deleteContact(peerId);
+      const signalProvider = getActiveSignalProvider();
+      if (signalProvider) {
+        try {
+          await signalProvider.clearPeerSession(peerId);
+        } catch (err) {
+          logger.warn('crypto', 'clear_peer_session', '删除联系人后清理 Signal 会话失败', { peer_id: peerId }, err);
+        }
+      } else if (state.user) {
+        try {
+          const db = getChatLocalDB(state.user.id);
+          await db.signal_sessions.delete(`${peerId}.1`);
+          await db.identity.delete(`peerIdentity:${peerId}`);
+        } catch (err) {
+          logger.warn('crypto', 'clear_peer_session', '删除联系人后直接清理本地会话缓存失败', { peer_id: peerId }, err);
+        }
+      }
       commit(
         'SET_CONTACTS',
         state.contacts.filter((c) => c.peer_id !== peerId)
       );
-      logger.info('store', 'remove_contact', '已移除联系人', { peer_id: peerId });
+      logger.info('store', 'remove_contact', '已移除联系人并清理本地加密会话', { peer_id: peerId });
     },
     async logout({ commit, dispatch, state }, options?: { clearLocalRecords?: boolean }): Promise<void> {
       const userId = state.user?.id;

@@ -249,7 +249,9 @@ export default {
     previewImage: '[图片]',
     previewViewOnceImage: '[单次查看图片]',
     previewFile: '[文件] {name}',
-    previewVoice: '[语音 {duration}]'
+    previewVoice: '[语音 {duration}]',
+    undecryptableNotice: '收到一条无法解密的历史加密消息，对方可能已更换设备或重置密钥，请让对方重新发送。',
+    undecryptablePreview: '[无法解密的加密消息]'
   },
   burn: {
     off: '关闭阅后即焚',

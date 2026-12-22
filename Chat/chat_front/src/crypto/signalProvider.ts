@@ -39,6 +39,24 @@ const INITIAL_PREKEY_BATCH_SIZE = 50;
 const LOW_PREKEY_THRESHOLD = 10;
 const DEVICE_ID = 1;
 
+function isBundleNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const maybeAxios = err as { response?: { status?: number }; message?: string };
+  if (maybeAxios.response?.status === 404) {
+    return true;
+  }
+  const msg = typeof maybeAxios.message === 'string' ? maybeAxios.message : '';
+  return /not\s*found|尚未上传|404/i.test(msg);
+}
+
+function isRecoverableSessionError(err: unknown): boolean {
+  if (err instanceof SyntaxError) return true;
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /no\s+session|bad\s+mac|message\s+key|untrusted\s+identity|identity\s+key|session\s+error|invalid\s+key|corrupt|prekey|deserialize|json/i.test(
+    msg
+  );
+}
+
 export interface KeyServerTransport {
   uploadKeyBundle(payload: UploadKeyBundlePayload): Promise<PreKeyCountResponse>;
   fetchPeerKeyBundle(userId: number): Promise<PreKeyBundleResponse>;
@@ -104,7 +122,40 @@ export class SignalCryptoProvider implements CryptoProvider {
       return;
     }
 
-    // Existing identity found locally: check remaining One-Time PreKeys on server
+    // Self-healing health check: verify server still holds our matching device_keys bundle
+    const localIdentityPubB64 = arrayBufferToBase64(existingIdentity.pubKey);
+    const localSpkMeta = await this.store.getSignedPreKeyMeta();
+    let healedFullBundle = false;
+    try {
+      const serverSelf = await this.transport.fetchPeerKeyBundle(this.userId);
+      const mismatch =
+        serverSelf.identity_pub_key !== localIdentityPubB64 ||
+        serverSelf.registration_id !== existingRegId ||
+        (localSpkMeta !== undefined && serverSelf.signed_prekey_id !== localSpkMeta.keyId);
+      if (mismatch) {
+        logger.warn('crypto', 'self_heal_bundle', '检测到服务端设备公钥包与本机不一致，自动重传完整公钥包', {
+          user_id: this.userId
+        });
+        await this.syncCurrentPublicBundleToServer();
+        healedFullBundle = true;
+      }
+    } catch (err) {
+      if (isBundleNotFoundError(err)) {
+        logger.warn('crypto', 'self_heal_bundle', '服务端缺失本机设备公钥包，自动重新上传完整公钥包', {
+          user_id: this.userId
+        });
+        await this.syncCurrentPublicBundleToServer();
+        healedFullBundle = true;
+      } else {
+        logger.warn('crypto', 'check_self_bundle', '自检服务端设备公钥包失败，稍后重试', { user_id: this.userId }, err);
+      }
+    }
+
+    if (healedFullBundle) {
+      return;
+    }
+
+    // Existing identity verified on server: check remaining One-Time PreKeys on server
     try {
       const { remaining_count } = await this.transport.fetchPreKeyCount();
       if (remaining_count < LOW_PREKEY_THRESHOLD) {
@@ -151,8 +202,20 @@ export class SignalCryptoProvider implements CryptoProvider {
   async syncCurrentPublicBundleToServer(): Promise<void> {
     const identity = await this.store.getIdentityKeyPair();
     const regId = await this.store.getLocalRegistrationId();
-    const spkMeta = await this.store.getSignedPreKeyMeta();
-    if (!identity || !regId || !spkMeta) return;
+    if (!identity || !regId) return;
+
+    let spkMeta = await this.store.getSignedPreKeyMeta();
+    if (!spkMeta) {
+      const signedPreKeyId = 1;
+      const signedPreKey = await KeyHelper.generateSignedPreKey(identity, signedPreKeyId);
+      await this.store.storeSignedPreKey(signedPreKeyId, signedPreKey.keyPair);
+      spkMeta = {
+        keyId: signedPreKeyId,
+        pubKey: arrayBufferToBase64(signedPreKey.keyPair.pubKey),
+        signature: arrayBufferToBase64(signedPreKey.signature)
+      };
+      await this.store.putSignedPreKeyMeta(spkMeta);
+    }
 
     const startId = await this.store.getNextPreKeyId();
     const preKeysDTO = await this.generateAndStorePreKeyBatch(startId, INITIAL_PREKEY_BATCH_SIZE);
@@ -165,6 +228,27 @@ export class SignalCryptoProvider implements CryptoProvider {
       signed_prekey_pub: spkMeta.pubKey,
       signed_prekey_sig: spkMeta.signature,
       one_time_prekeys: preKeysDTO
+    });
+
+    logger.info('crypto', 'sync_bundle', '已将本机完整公钥包重新同步至服务端', {
+      user_id: this.userId,
+      prekey_count: preKeysDTO.length
+    });
+  }
+
+  /**
+   * Clears local Signal ratchet session and cached peer identity key for a contact
+   * (e.g. when removing a contact so re-adding establishes a completely clean X3DH session).
+   */
+  async clearPeerSession(peerId: number): Promise<void> {
+    return this.enqueuePeerOp(peerId, async () => {
+      const address = new SignalProtocolAddress(String(peerId), DEVICE_ID);
+      await this.store.removeSession(address.toString());
+      await this.store.removePeerIdentityKey(peerId);
+      logger.info('crypto', 'clear_peer_session', '已清理联系人本地 Signal 会话与远端身份缓存', {
+        user_id: this.userId,
+        peer_id: peerId
+      });
     });
   }
 
@@ -203,14 +287,46 @@ export class SignalCryptoProvider implements CryptoProvider {
       await this.ensureInitialized();
       const address = new SignalProtocolAddress(String(peerId), DEVICE_ID);
       const cipher = new SessionCipher(this.store, address);
+      const plaintextBuf = utf8ToArrayBuffer(JSON.stringify(plaintext));
 
-      const hasSession = await cipher.hasOpenSession();
-      if (!hasSession) {
+      let hadExistingSession = false;
+      try {
+        hadExistingSession = await cipher.hasOpenSession();
+      } catch (err) {
+        logger.warn(
+          'crypto',
+          'encrypt_corrupt_session',
+          '检测到损坏的本地 Signal 会话记录，已清理并重建 X3DH 会话',
+          { peer_id: peerId },
+          err
+        );
+        await this.store.removeSession(address.toString());
+        hadExistingSession = false;
+      }
+      if (!hadExistingSession) {
         await this.establishSessionWithPeer(peerId, address);
       }
 
-      const plaintextBuf = utf8ToArrayBuffer(JSON.stringify(plaintext));
-      const encrypted = await cipher.encrypt(plaintextBuf);
+      let encrypted;
+      try {
+        encrypted = await cipher.encrypt(plaintextBuf);
+      } catch (err) {
+        if (!hadExistingSession) {
+          throw err;
+        }
+        // Bounded 1-time automatic X3DH session rebuild if the local ratchet session was corrupted
+        logger.warn(
+          'crypto',
+          'encrypt_rebuild_session',
+          '本地 Signal 会话加密失败，清理损坏会话并重建 X3DH 会话重试一次',
+          { peer_id: peerId },
+          err
+        );
+        await this.store.removeSession(address.toString());
+        await this.establishSessionWithPeer(peerId, address);
+        encrypted = await cipher.encrypt(plaintextBuf);
+      }
+
       if (!encrypted.body) {
         throw new Error('Signal 加密返回空密文');
       }
@@ -228,12 +344,39 @@ export class SignalCryptoProvider implements CryptoProvider {
     return this.enqueuePeerOp(peerId, async () => {
       await this.ensureInitialized();
       const address = new SignalProtocolAddress(String(peerId), DEVICE_ID);
+      const addrStr = address.toString();
       const cipher = new SessionCipher(this.store, address);
 
       const binaryBody = base64ToBinaryString(ciphertext);
       let decryptedBuf: ArrayBuffer;
       if (envelopeType === 1) {
-        decryptedBuf = await cipher.decryptPreKeyWhisperMessage(binaryBody, 'binary');
+        try {
+          decryptedBuf = await cipher.decryptPreKeyWhisperMessage(binaryBody, 'binary');
+        } catch (err) {
+          if (!isRecoverableSessionError(err)) {
+            throw err;
+          }
+          // Bounded 1-time recovery for PreKeySignalMessage when a stale session conflicts with peer key reset.
+          // Snapshot previous session so tampered/forged packets can never wipe a healthy session.
+          const prevSession = await this.store.loadSession(addrStr);
+          if (!prevSession) {
+            throw err;
+          }
+          logger.warn(
+            'crypto',
+            'decrypt_prekey_recover',
+            'PreKeySignalMessage 解密与旧会话冲突，尝试重建会话重试一次',
+            { peer_id: peerId },
+            err
+          );
+          await this.store.removeSession(addrStr);
+          try {
+            decryptedBuf = await cipher.decryptPreKeyWhisperMessage(binaryBody, 'binary');
+          } catch (retryErr) {
+            await this.store.storeSession(addrStr, prevSession);
+            throw retryErr;
+          }
+        }
       } else {
         decryptedBuf = await cipher.decryptWhisperMessage(binaryBody, 'binary');
       }

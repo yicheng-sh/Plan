@@ -249,7 +249,9 @@ export default {
     previewImage: '[Photo]',
     previewViewOnceImage: '[View-once photo]',
     previewFile: '[File] {name}',
-    previewVoice: '[Voice {duration}]'
+    previewVoice: '[Voice {duration}]',
+    undecryptableNotice: 'Received an encrypted message that could not be decrypted. The sender may have switched devices or reset keys — please ask them to resend.',
+    undecryptablePreview: '[Undecryptable encrypted message]'
   },
   burn: {
     off: 'Off',

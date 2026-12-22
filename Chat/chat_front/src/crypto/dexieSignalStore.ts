@@ -130,6 +130,16 @@ export class DexieSignalStore implements StorageType {
     return row?.value;
   }
 
+  async removePeerIdentityKey(peerId: number): Promise<void> {
+    await this.db.identity.delete(`peerIdentity:${peerId}`);
+    const prefix = `${peerId}:`;
+    for (const entry of Array.from(this.notifiedChanges)) {
+      if (entry.startsWith(prefix)) {
+        this.notifiedChanges.delete(entry);
+      }
+    }
+  }
+
   async isTrustedIdentity(
     identifier: string,
     identityKey: ArrayBuffer

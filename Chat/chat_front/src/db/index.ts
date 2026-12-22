@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { getServerUrl } from '@/config';
 import type { LocalConversation } from '@/types/contact';
 import type { LocalMessage } from '@/types/message';
 import type { IdentityStoreRecord, SignalSessionRecord } from '@/types/crypto';
@@ -35,8 +36,23 @@ export class ChatLocalDatabase extends Dexie {
 
 const dbCache = new Map<string, ChatLocalDatabase>();
 
-export function getLocalDbName(userId?: number | null): string {
-  return userId ? `CipherChatLocalDB_u${userId}` : 'CipherChatLocalDB';
+/**
+ * Computes a deterministic 8-char hex FNV-1a scope hash for a normalized Server URL
+ * so IndexedDB keys & messages never collide across different backend environments.
+ */
+export function hashServerUrlScope(serverUrl: string): string {
+  const normalized = serverUrl.trim().toLowerCase().replace(/\/+$/, '');
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+export function getLocalDbName(userId?: number | null, serverUrlOverride?: string): string {
+  const scope = hashServerUrlScope(serverUrlOverride ?? getServerUrl());
+  return userId ? `CipherChatLocalDB_u${userId}_${scope}` : `CipherChatLocalDB_${scope}`;
 }
 
 export function getChatLocalDB(userId?: number | null): ChatLocalDatabase {
@@ -47,6 +63,17 @@ export function getChatLocalDB(userId?: number | null): ChatLocalDatabase {
     dbCache.set(name, instance);
   }
   return instance;
+}
+
+export function closeAllLocalDBs(): void {
+  for (const instance of dbCache.values()) {
+    try {
+      instance.close();
+    } catch {
+      // Ignore close errors during environment switch
+    }
+  }
+  dbCache.clear();
 }
 
 export async function deleteChatLocalDB(userId?: number | null): Promise<void> {
