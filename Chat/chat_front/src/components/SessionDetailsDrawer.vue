@@ -148,6 +148,19 @@
                 <span>{{ t('safety.retryBtn') }}</span>
               </button>
             </div>
+
+            <div v-if="!isSavedMessages && conversation" class="session-reset-wrap">
+              <button
+                type="button"
+                class="session-reset-btn"
+                data-testid="reset-crypto-session-btn"
+                :disabled="resettingSession"
+                @click="handleResetCryptoSession"
+              >
+                <ChatIcon name="refresh-cw" :size="14" />
+                <span>{{ t('safety.resetSessionBtn') }}</span>
+              </button>
+            </div>
           </section>
         </div>
 
@@ -291,7 +304,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import ChatIcon from '@/components/ChatIcon.vue';
 import UserAvatar from '@/components/UserAvatar.vue';
 import { getActiveSignalProvider } from '@/crypto/index';
@@ -334,6 +347,7 @@ const decryptingIds = reactive<Record<string, boolean>>({});
 const loading = ref(false);
 const errorMsg = ref('');
 const safetyInfo = ref<SafetyNumberInfo | null>(null);
+const resettingSession = ref(false);
 let safetyRequestSeq = 0;
 let mediaRequestSeq = 0;
 
@@ -350,6 +364,41 @@ async function toggleSafetyVerified(): Promise<void> {
     digits: nextDigits
   });
   ElMessage.success(nextDigits ? t('safety.verifiedSuccess') : t('safety.unverifiedSuccess'));
+}
+
+async function handleResetCryptoSession(): Promise<void> {
+  if (!props.conversation || resettingSession.value) return;
+  try {
+    await ElMessageBox.confirm(
+      t('safety.resetSessionConfirmDesc'),
+      t('safety.resetSessionConfirmTitle'),
+      {
+        confirmButtonText: t('safety.resetSessionConfirmBtn'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning'
+      }
+    );
+  } catch (err) {
+    if (err === 'cancel' || err === 'close') return;
+    return;
+  }
+
+  resettingSession.value = true;
+  try {
+    await store.dispatch('resetPeerCryptoSession', props.conversation.peerId);
+    ElMessage.success(t('safety.resetSessionSuccess'));
+  } catch (err) {
+    ElMessage.error(extractApiErrorMessage(err, t('safety.resetSessionFailed')));
+    logger.warn(
+      'safety_number',
+      'reset_session',
+      '重置加密会话失败',
+      { peer_id: props.conversation.peerId },
+      err
+    );
+  } finally {
+    resettingSession.value = false;
+  }
 }
 
 function formatDateLabel(ms: number): string {
@@ -821,6 +870,54 @@ watch(
 
   &:hover {
     background-color: @bg-hover;
+  }
+}
+
+.session-reset-wrap {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid @border-subtle;
+}
+
+.session-reset-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid @border-color;
+  background: transparent;
+  color: @text-secondary;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color @dur-fast ease,
+    background-color @dur-fast ease,
+    color @dur-fast ease,
+    transform @dur-fast @ease-spring,
+    opacity @dur-fast ease;
+
+  &:hover:not(:disabled) {
+    border-color: rgba(245, 158, 11, 0.45);
+    background-color: rgba(245, 158, 11, 0.08);
+    color: #f59e0b;
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 }
 
