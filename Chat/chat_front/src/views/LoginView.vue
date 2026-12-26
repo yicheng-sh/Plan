@@ -25,10 +25,12 @@
           <span class="server-label">{{ t('auth.serverUrl') }}</span>
           <span class="status-pill" :class="`status-${healthState}`">{{ healthLabel }}</span>
         </div>
-        <div v-if="showNativeSetupHint" class="native-setup-banner">
-          <strong>{{ t('native.serverSetupTitle') }}</strong>
-          <p>{{ t('native.serverSetupHint') }}</p>
-        </div>
+        <Transition name="hint-fade">
+          <div v-if="showNativeSetupHint" class="native-setup-banner">
+            <strong>{{ t('native.serverSetupTitle') }}</strong>
+            <p>{{ t('native.serverSetupHint') }}</p>
+          </div>
+        </Transition>
         <div class="server-input-row">
           <el-input
             v-model="serverUrlInput"
@@ -40,13 +42,15 @@
             {{ t('auth.probeBtn') }}
           </el-button>
         </div>
-        <p
-          v-if="showInsecureHttpHint"
-          class="server-security-hint"
-          data-testid="insecure-http-hint"
-        >
-          {{ t('native.insecureHttpWarning') }}
-        </p>
+        <Transition name="hint-fade">
+          <p
+            v-if="showInsecureHttpHint"
+            class="server-security-hint"
+            data-testid="insecure-http-hint"
+          >
+            {{ t('native.insecureHttpWarning') }}
+          </p>
+        </Transition>
         <p v-if="healthMessage" class="server-hint" :class="{ 'is-error': healthState === 'error' }">
           {{ healthMessage }}
         </p>
@@ -142,14 +146,16 @@
         </el-tab-pane>
       </el-tabs>
 
-      <el-alert
-        v-if="authError"
-        :title="authError"
-        type="error"
-        show-icon
-        :closable="false"
-        class="auth-error-alert"
-      />
+      <Transition name="hint-fade">
+        <el-alert
+          v-if="authError"
+          :title="authError"
+          type="error"
+          show-icon
+          :closable="false"
+          class="auth-error-alert"
+        />
+      </Transition>
     </div>
   </div>
 </template>
@@ -356,11 +362,12 @@ onMounted(() => {
 @import '@/styles/variables.less';
 
 .auth-page {
-  min-height: 100vh;
+  min-height: var(--app-dvh, 100dvh);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px 16px;
+  padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   background:
     radial-gradient(circle at 20% 18%, rgba(16, 185, 129, 0.11), transparent 44%),
     radial-gradient(circle at 82% 84%, rgba(43, 130, 230, 0.12), transparent 48%),
@@ -377,6 +384,18 @@ onMounted(() => {
   border-radius: 26px;
   box-shadow: @elevated-shadow, @top-highlight;
   padding: 22px 26px 28px;
+  animation: auth-card-enter 260ms @ease-out-expo both;
+}
+
+@keyframes auth-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .top-utility-bar {
@@ -415,11 +434,14 @@ onMounted(() => {
   height: 48px;
   border-radius: 16px;
   background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 20px @verified-glow;
+  box-shadow:
+    0 8px 20px @verified-glow,
+    inset 0 1px 0 rgba(255, 255, 255, 0.34);
   flex-shrink: 0;
 }
 
@@ -493,6 +515,9 @@ onMounted(() => {
   border-radius: 999px;
   background-color: @bg-hover;
   color: @text-secondary;
+  transition:
+    background-color @dur-base ease,
+    color @dur-base ease;
 
   &.status-ok {
     background-color: rgba(22, 163, 74, 0.16);
@@ -549,5 +574,23 @@ onMounted(() => {
 
 .auth-error-alert {
   margin-top: 14px;
+}
+
+.hint-fade-enter-active {
+  transition:
+    opacity @dur-base @ease-out-expo,
+    transform @dur-base @ease-out-expo;
+}
+
+.hint-fade-leave-active {
+  transition:
+    opacity @dur-fast ease,
+    transform @dur-fast ease;
+}
+
+.hint-fade-enter-from,
+.hint-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 </style>

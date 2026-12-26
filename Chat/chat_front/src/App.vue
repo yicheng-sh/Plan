@@ -1,5 +1,9 @@
 <template>
-  <router-view />
+  <router-view v-slot="{ Component }">
+    <Transition name="route-fade" mode="out-in">
+      <component :is="Component" />
+    </Transition>
+  </router-view>
 </template>
 
 <script setup lang="ts">
@@ -50,3 +54,29 @@ onBeforeUnmount(() => {
   }
 });
 </script>
+
+<style scoped lang="less">
+@import '@/styles/variables.less';
+
+.route-fade-enter-active {
+  transition:
+    opacity 180ms @ease-out-expo,
+    transform 180ms @ease-out-expo;
+}
+
+.route-fade-leave-active {
+  transition:
+    opacity @dur-fast ease,
+    transform @dur-fast ease;
+}
+
+.route-fade-enter-from {
+  opacity: 0;
+  transform: scale(0.992);
+}
+
+.route-fade-leave-to {
+  opacity: 0;
+  transform: scale(0.996);
+}
+</style>

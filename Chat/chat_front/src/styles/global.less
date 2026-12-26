@@ -143,10 +143,63 @@ body,
    Replaces boxy Element Plus defaults with translucent, rounded, tactile UI
    ========================================================================== */
 
+/* Scoped theme transition: smooth color interpolation without global `*` transition jank */
+html.theme-transitioning {
+  body,
+  .sidebar,
+  .chat-window,
+  .chat-header,
+  .msg-bubble,
+  .auth-card {
+    transition:
+      background-color @dur-base ease,
+      border-color @dur-base ease,
+      color @dur-base ease !important;
+  }
+}
+
 .el-overlay {
   background-color: rgba(10, 15, 28, 0.44) !important;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+}
+
+.dialog-fade-enter-active {
+  transition: opacity @dur-base @ease-out-expo !important;
+
+  .el-dialog {
+    animation: dialog-pop-in @dur-base @ease-out-expo both;
+  }
+}
+
+.dialog-fade-leave-active {
+  transition: opacity @dur-fast ease !important;
+
+  .el-dialog {
+    animation: dialog-pop-out @dur-fast ease both;
+  }
+}
+
+@keyframes dialog-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dialog-pop-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
 }
 
 .el-dialog {
@@ -272,6 +325,32 @@ body,
   .el-popper__arrow {
     display: none !important;
   }
+}
+
+.el-zoom-in-top-enter-active,
+.el-zoom-in-bottom-enter-active {
+  transition:
+    transform @dur-fast @ease-out-expo,
+    opacity @dur-fast ease !important;
+}
+
+.el-zoom-in-top-leave-active,
+.el-zoom-in-bottom-leave-active {
+  transition:
+    transform 110ms ease,
+    opacity 110ms ease !important;
+}
+
+.el-zoom-in-top-enter-from,
+.el-zoom-in-top-leave-to {
+  opacity: 0 !important;
+  transform: scale(0.96) translateY(-4px) !important;
+}
+
+.el-zoom-in-bottom-enter-from,
+.el-zoom-in-bottom-leave-to {
+  opacity: 0 !important;
+  transform: scale(0.96) translateY(4px) !important;
 }
 
 .el-dropdown-menu {
@@ -609,5 +688,17 @@ body,
     width: 100% !important;
     border-radius: 0 !important;
     border-left: none !important;
+  }
+}
+
+/* Global accessibility motion reduction across all animations & transitions */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

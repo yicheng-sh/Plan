@@ -1,72 +1,90 @@
 <template>
   <!-- 全屏应用密码锁 -->
-  <div v-if="isLocked" class="lock-overlay" role="dialog" aria-modal="true" :aria-label="t('privacy.lockedTitle')">
-    <div class="lock-card">
-      <div class="lock-emblem" aria-hidden="true">
-        <ChatIcon name="shield-e2ee" :size="30" :stroke-width="1.8" />
-      </div>
-      <h2>{{ t('privacy.lockedTitle') }}</h2>
-      <p>{{ t('privacy.lockedSubtitle') }}</p>
-
-      <div class="unlock-form">
-        <el-input
-          v-model="passcodeInput"
-          type="password"
-          show-password
-          maxlength="8"
-          :disabled="cooldownRemainingSec > 0 || verifying"
-          :placeholder="t('privacy.unlockPlaceholder')"
-          @keyup.enter="handleUnlock"
-        />
-        <el-button
-          type="primary"
-          class="unlock-btn"
-          :loading="verifying"
-          :disabled="cooldownRemainingSec > 0"
-          @click="handleUnlock"
-        >
-          {{
-            cooldownRemainingSec > 0
-              ? t('privacy.cooldownBtn', { sec: cooldownRemainingSec })
-              : t('privacy.unlockBtn')
-          }}
-        </el-button>
-      </div>
-
-      <p v-if="cooldownRemainingSec > 0" class="unlock-error" data-testid="lock-cooldown-msg">
-        {{ t('privacy.cooldownNotice', { sec: cooldownRemainingSec }) }}
-      </p>
-      <p v-else-if="errorMsg" class="unlock-error">{{ errorMsg }}</p>
-
-      <button
-        type="button"
-        class="forgot-pin-btn"
-        data-testid="forgot-pin-logout-btn"
-        @click="handleForgotPinLogout"
+  <Transition name="privacy-fade">
+    <div
+      v-if="isLocked"
+      class="lock-overlay"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="t('privacy.lockedTitle')"
+    >
+      <div
+        class="lock-card"
+        :class="{ 'is-shaking': shakeError }"
+        data-testid="privacy-lock-card"
       >
-        {{ t('privacy.forgotPinAction') }}
-      </button>
+        <div class="lock-emblem" aria-hidden="true">
+          <ChatIcon name="shield-e2ee" :size="30" :stroke-width="1.8" />
+        </div>
+        <h2>{{ t('privacy.lockedTitle') }}</h2>
+        <p>{{ t('privacy.lockedSubtitle') }}</p>
+
+        <div class="unlock-form">
+          <el-input
+            ref="unlockInputRef"
+            v-model="passcodeInput"
+            type="password"
+            show-password
+            maxlength="8"
+            :disabled="cooldownRemainingSec > 0 || verifying"
+            :placeholder="t('privacy.unlockPlaceholder')"
+            @keyup.enter="handleUnlock"
+          />
+          <el-button
+            type="primary"
+            class="unlock-btn"
+            :loading="verifying"
+            :disabled="cooldownRemainingSec > 0"
+            @click="handleUnlock"
+          >
+            {{
+              cooldownRemainingSec > 0
+                ? t('privacy.cooldownBtn', { sec: cooldownRemainingSec })
+                : t('privacy.unlockBtn')
+            }}
+          </el-button>
+        </div>
+
+        <p v-if="cooldownRemainingSec > 0" class="unlock-error" data-testid="lock-cooldown-msg">
+          {{ t('privacy.cooldownNotice', { sec: cooldownRemainingSec }) }}
+        </p>
+        <p v-else-if="errorMsg" class="unlock-error">{{ errorMsg }}</p>
+
+        <button
+          type="button"
+          class="forgot-pin-btn"
+          data-testid="forgot-pin-logout-btn"
+          @click="handleForgotPinLogout"
+        >
+          {{ t('privacy.forgotPinAction') }}
+        </button>
+      </div>
     </div>
-  </div>
+  </Transition>
 
   <!-- 切出窗口自动高斯模糊防窥遮罩 -->
-  <div v-else-if="isBackgroundBlurred" class="blur-overlay" aria-hidden="true">
-    <div class="blur-badge">
-      <ChatIcon name="shield-verified" :size="16" class="blur-shield" />
-      <span>{{ t('privacy.blurBadge') }}</span>
+  <Transition name="privacy-fade">
+    <div v-if="!isLocked && isBackgroundBlurred" class="blur-overlay" aria-hidden="true">
+      <div class="blur-badge">
+        <ChatIcon name="shield-verified" :size="16" class="blur-shield" />
+        <span>{{ t('privacy.blurBadge') }}</span>
+      </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
+import type { InputInstance } from 'element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import ChatIcon from '@/components/ChatIcon.vue';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import { MAX_LOCK_FAILED_ATTEMPTS } from '@/utils/privacyLock';
+
+const SHAKE_DURATION_MS = 380;
 
 const { t } = useI18n();
 const store = useStore();
@@ -81,9 +99,53 @@ const {
   resetOnLogout
 } = usePrivacyGuard(false);
 
+const unlockInputRef = ref<InputInstance>();
 const passcodeInput = ref('');
 const errorMsg = ref('');
 const verifying = ref(false);
+const shakeError = ref(false);
+let shakeTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearShakeTimer(): void {
+  if (shakeTimer !== null) {
+    clearTimeout(shakeTimer);
+    shakeTimer = null;
+  }
+}
+
+function triggerPinShake(): void {
+  clearShakeTimer();
+  shakeError.value = true;
+  shakeTimer = setTimeout(() => {
+    shakeTimer = null;
+    shakeError.value = false;
+  }, SHAKE_DURATION_MS);
+}
+
+function focusUnlockInput(): void {
+  void nextTick(() => {
+    if (cooldownRemainingSec.value === 0) {
+      unlockInputRef.value?.focus();
+    }
+  });
+}
+
+watch(
+  isLocked,
+  (locked) => {
+    if (locked) {
+      focusUnlockInput();
+    } else {
+      clearShakeTimer();
+      shakeError.value = false;
+    }
+  },
+  { immediate: true }
+);
+
+onBeforeUnmount(() => {
+  clearShakeTimer();
+});
 
 async function handleUnlock(): Promise<void> {
   if (cooldownRemainingSec.value > 0) {
@@ -91,23 +153,34 @@ async function handleUnlock(): Promise<void> {
   }
   if (!passcodeInput.value) {
     errorMsg.value = t('privacy.unlockPlaceholder');
+    triggerPinShake();
+    focusUnlockInput();
     return;
   }
   errorMsg.value = '';
   verifying.value = true;
+  let shouldRefocus = false;
   try {
     const ok = await unlockWithPasscode(passcodeInput.value);
     if (ok) {
       passcodeInput.value = '';
+      clearShakeTimer();
+      shakeError.value = false;
     } else if (cooldownRemainingSec.value > 0) {
       passcodeInput.value = '';
       errorMsg.value = t('privacy.cooldownNotice', { sec: cooldownRemainingSec.value });
+      triggerPinShake();
     } else {
       const left = Math.max(1, MAX_LOCK_FAILED_ATTEMPTS - settings.failedAttempts);
       errorMsg.value = t('privacy.wrongPasscodeAttempts', { left });
+      triggerPinShake();
+      shouldRefocus = true;
     }
   } finally {
     verifying.value = false;
+    if (shouldRefocus) {
+      focusUnlockInput();
+    }
   }
 }
 
@@ -245,5 +318,64 @@ async function handleForgotPinLogout(): Promise<void> {
 
 .blur-shield {
   color: @verified-color;
+}
+
+.lock-card.is-shaking {
+  animation: pin-shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes pin-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  18% {
+    transform: translateX(-7px);
+  }
+  36% {
+    transform: translateX(6px);
+  }
+  54% {
+    transform: translateX(-5px);
+  }
+  72% {
+    transform: translateX(4px);
+  }
+  88% {
+    transform: translateX(-2px);
+  }
+}
+
+.privacy-fade-enter-active {
+  transition: opacity @dur-base @ease-out-expo;
+
+  .lock-card,
+  .blur-badge {
+    transition:
+      opacity @dur-base @ease-out-expo,
+      transform @dur-base @ease-out-expo;
+  }
+}
+
+.privacy-fade-leave-active {
+  transition: opacity @dur-fast ease;
+
+  .lock-card,
+  .blur-badge {
+    transition:
+      opacity @dur-fast ease,
+      transform @dur-fast ease;
+  }
+}
+
+.privacy-fade-enter-from,
+.privacy-fade-leave-to {
+  opacity: 0;
+
+  .lock-card,
+  .blur-badge {
+    opacity: 0;
+    transform: scale(0.95);
+  }
 }
 </style>
