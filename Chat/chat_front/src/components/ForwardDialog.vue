@@ -4,10 +4,34 @@
     :title="t('chat.forwardTitle')"
     width="400px"
     @update:model-value="$emit('update:modelValue', $event)"
+    @closed="filterQuery = ''"
   >
+    <div class="forward-search-wrap">
+      <div class="forward-search-capsule">
+        <ChatIcon name="search" :size="15" class="forward-search-icon" />
+        <input
+          v-model="filterQuery"
+          type="text"
+          class="forward-search-input"
+          data-testid="forward-search-input"
+          :placeholder="t('sidebar.searchPlaceholder')"
+          :aria-label="t('common.search')"
+        >
+        <button
+          v-if="filterQuery"
+          type="button"
+          class="forward-search-clear"
+          :aria-label="t('common.close')"
+          @click="filterQuery = ''"
+        >
+          <ChatIcon name="x" :size="14" />
+        </button>
+      </div>
+    </div>
+
     <div class="contact-list">
       <button
-        v-if="savedContactTarget"
+        v-if="showSavedRow && savedContactTarget"
         type="button"
         class="contact-row saved-row"
         data-testid="forward-saved-messages-row"
@@ -23,12 +47,12 @@
         </span>
       </button>
 
-      <div v-if="forwardableContacts.length === 0 && !savedContactTarget" class="empty-tip">
-        {{ t('chat.forwardEmpty') }}
+      <div v-if="filteredContacts.length === 0 && !showSavedRow" class="empty-tip">
+        {{ filterQuery.trim() ? t('chat.searchNoMatch') : t('chat.forwardEmpty') }}
       </div>
 
       <button
-        v-for="contact in forwardableContacts"
+        v-for="contact in filteredContacts"
         :key="contact.peer_id"
         type="button"
         class="contact-row"
@@ -53,7 +77,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import ChatIcon from '@/components/ChatIcon.vue';
@@ -61,7 +85,7 @@ import UserAvatar from '@/components/UserAvatar.vue';
 import type { UserProfile } from '@/types/auth';
 import { CONTACT_STATUS_NORMAL, type ContactItem } from '@/types/contact';
 
-defineProps<{
+const props = defineProps<{
   modelValue: boolean;
 }>();
 
@@ -72,6 +96,14 @@ defineEmits<{
 
 const { t } = useI18n();
 const store = useStore();
+const filterQuery = ref('');
+
+watch(
+  () => props.modelValue,
+  () => {
+    filterQuery.value = '';
+  }
+);
 
 const currentUser = computed(() => store.getters.currentUser as UserProfile | null);
 
@@ -93,10 +125,94 @@ const forwardableContacts = computed(() => {
   const list = store.state.contacts as ContactItem[];
   return list.filter((c) => c.status === CONTACT_STATUS_NORMAL);
 });
+
+const normalizedQuery = computed(() => filterQuery.value.trim().toLowerCase());
+
+const filteredContacts = computed(() => {
+  const q = normalizedQuery.value;
+  if (!q) return forwardableContacts.value;
+  return forwardableContacts.value.filter(
+    (c) =>
+      c.nickname.toLowerCase().includes(q) ||
+      c.username.toLowerCase().includes(q)
+  );
+});
+
+const showSavedRow = computed(() => {
+  if (!savedContactTarget.value) return false;
+  const q = normalizedQuery.value;
+  if (!q) return true;
+  return (
+    t('savedMessages.title').toLowerCase().includes(q) ||
+    t('savedMessages.subtitle').toLowerCase().includes(q) ||
+    savedContactTarget.value.username.toLowerCase().includes(q)
+  );
+});
 </script>
 
 <style scoped lang="less">
 @import '@/styles/variables.less';
+
+.forward-search-wrap {
+  margin-bottom: 12px;
+}
+
+.forward-search-capsule {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background-color: @bg-subtle;
+  border: 1px solid @border-subtle;
+  transition:
+    border-color @dur-fast ease,
+    background-color @dur-fast ease,
+    box-shadow @dur-fast ease;
+
+  &:focus-within {
+    border-color: @accent-color;
+    background-color: @bg-surface;
+    box-shadow: 0 0 0 3px @accent-soft;
+  }
+}
+
+.forward-search-icon {
+  color: @text-muted;
+  flex-shrink: 0;
+}
+
+.forward-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  color: @text-primary;
+  outline: none;
+
+  &::placeholder {
+    color: @text-muted;
+  }
+}
+
+.forward-search-clear {
+  border: none;
+  background: transparent;
+  color: @text-muted;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 50%;
+  cursor: pointer;
+
+  &:hover {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
+}
 
 .empty-tip {
   text-align: center;
@@ -137,6 +253,11 @@ const forwardableContacts = computed(() => {
 
   &:active {
     transform: scale(0.985);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 
   &.saved-row {

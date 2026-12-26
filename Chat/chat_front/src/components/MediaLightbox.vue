@@ -366,4 +366,29 @@ onBeforeUnmount(() => {
     cursor: zoom-out;
   }
 }
+
+@media (max-width: 640px) {
+  .lightbox-toolbar {
+    height: 56px;
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .file-title {
+    max-width: 140px;
+    font-size: 12.5px;
+  }
+
+  .zoom-group {
+    display: none;
+  }
+
+  .lb-pill-btn {
+    padding: 0 10px;
+
+    span {
+      display: none;
+    }
+  }
+}
 </style>

@@ -160,7 +160,12 @@
           <el-input v-model="passwordForm.new_password" type="password" show-password />
         </el-form-item>
         <el-form-item :label="t('account.confirmNewPwd')" prop="confirm_password" class="last-item">
-          <el-input v-model="passwordForm.confirm_password" type="password" show-password />
+          <el-input
+            v-model="passwordForm.confirm_password"
+            type="password"
+            show-password
+            @keyup.enter="onConfirmPasswordEnter"
+          />
         </el-form-item>
       </el-form>
     </div>
@@ -396,6 +401,14 @@ async function handleSaveProfile(): Promise<void> {
   }
 }
 
+function onConfirmPasswordEnter(event: Event): void {
+  const kb = event as KeyboardEvent;
+  if (kb.isComposing || kb.key === 'Process' || kb.keyCode === 229 || savingPassword.value) {
+    return;
+  }
+  void handleChangePassword();
+}
+
 async function handleChangePassword(): Promise<void> {
   const ok = await passwordFormRef.value?.validate().catch(() => false);
   if (!ok) return;
@@ -556,6 +569,12 @@ defineExpose({
     opacity: 0.78;
   }
 
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+
   &:disabled {
     opacity: 0.45;
     cursor: not-allowed;
@@ -583,6 +602,12 @@ defineExpose({
 
   &:hover {
     color: @text-primary;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+    border-radius: 6px;
   }
 }
 
@@ -754,5 +779,21 @@ defineExpose({
   font-weight: 500;
   color: @text-primary;
   line-height: 1.45;
+}
+
+@media (max-width: 480px) {
+  .profile-hero {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .hero-meta {
+    width: 100%;
+  }
+
+  .hero-avatar-actions {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
 }
 </style>

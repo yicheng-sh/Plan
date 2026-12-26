@@ -203,6 +203,7 @@ async function handleAddContact(): Promise<void> {
 
 .search-row {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 
@@ -271,5 +272,16 @@ async function handleAddContact(): Promise<void> {
   padding: 4px 10px;
   border-radius: 999px;
   background-color: @bg-subtle;
+}
+
+@media (max-width: 480px) {
+  .found-card {
+    flex-wrap: wrap;
+  }
+
+  .found-card > .el-button,
+  .found-card > .self-tag {
+    margin-left: auto;
+  }
 }
 </style>
