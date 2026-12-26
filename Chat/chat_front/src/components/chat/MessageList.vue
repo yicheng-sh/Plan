@@ -67,6 +67,7 @@
             :class="[
               msg.direction === 'out' ? 'is-out' : 'is-in',
               {
+                'is-first-row': index === 0,
                 'is-group-first': groupMetaList[index]?.isFirstInGroup,
                 'is-group-last': groupMetaList[index]?.isLastInGroup,
                 'is-grouped-prev': groupMetaList[index]?.isGroupedWithPrev,
@@ -197,7 +198,14 @@
                       >
                         <ChatIcon name="shield-verified" :size="13" />
                       </span>
-                      <span v-if="msg.direction === 'out'" class="msg-status" :class="`st-${msg.status}`">
+                      <span
+                        v-if="msg.direction === 'out'"
+                        class="msg-status"
+                        :class="`st-${msg.status}`"
+                        :title="statusTooltip(msg.status)"
+                        :aria-label="statusTooltip(msg.status)"
+                        data-testid="msg-status-indicator"
+                      >
                         <button
                           v-if="msg.status === 'failed'"
                           type="button"
@@ -543,6 +551,23 @@ function isBurnUrgent(msg: LocalMessage): boolean {
   if (msg.burnTtlSeconds <= 0 || msg.burnAt === null) return false;
   const remain = msg.burnAt - props.burnNowTick;
   return remain > 0 && remain <= 2000;
+}
+
+function statusTooltip(status: LocalMessage['status']): string {
+  switch (status) {
+    case 'sending':
+      return t('chat.statusSending');
+    case 'sent':
+      return t('chat.statusSent');
+    case 'delivered':
+      return t('chat.statusDelivered');
+    case 'read':
+      return t('chat.statusRead');
+    case 'failed':
+      return t('chat.statusFailedRetry');
+    default:
+      return '';
+  }
 }
 
 function reactionEntries(msg: LocalMessage): Array<[string, number[]]> {
@@ -982,7 +1007,7 @@ defineExpose({
 .message-list {
   flex: 1;
   overflow-y: auto;
-  padding: 20px 24px 18px;
+  padding: 24px 24px 22px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1195,6 +1220,8 @@ defineExpose({
 }
 
 .msg-row {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: row;
   align-items: flex-start;
@@ -1204,6 +1231,11 @@ defineExpose({
     transform 260ms cubic-bezier(0.4, 0, 1, 1), filter 260ms cubic-bezier(0.4, 0, 1, 1);
   border-radius: @radius-md;
   padding: 1px 6px;
+
+  &:hover,
+  &:focus-within {
+    z-index: 18;
+  }
 
   &.is-grouped-prev {
     margin-top: 0;
@@ -1318,9 +1350,10 @@ defineExpose({
   -webkit-touch-callout: none;
   touch-action: manipulation;
 
-  &:hover .hover-actions {
+  &:hover .hover-actions,
+  &:focus-within .hover-actions {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
     pointer-events: auto;
   }
 
@@ -1362,29 +1395,63 @@ defineExpose({
 /* 零文档流占位的毛玻璃顶部悬浮操作胶囊 */
 .hover-actions {
   position: absolute;
-  top: -15px;
-  z-index: 20;
+  top: -34px;
+  z-index: 24;
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px 5px;
+  padding: 3px 6px;
   border-radius: 999px;
   background-color: @glass-bg;
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
   border: 1px solid @glass-border;
   box-shadow: @elevated-shadow;
+  white-space: nowrap;
   opacity: 0;
-  transform: translateY(3px);
+  transform: translateY(4px) scale(0.96);
   pointer-events: none;
-  transition: opacity 140ms ease, transform 140ms ease;
+  transition: opacity 150ms ease, transform 160ms @ease-spring;
+
+  /* 透明鼠标桥接区，填满胶囊与气泡之间的缝隙，防止鼠标移向胶囊时闪烁消失 */
+  &::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    height: 10px;
+  }
 }
 
+/* 对方消息靠左 -> 胶囊左对齐向右展开，绝不向左捅穿容器 */
 .is-in .hover-actions {
-  right: 6px;
+  left: 0;
+  right: auto;
 }
 
+/* 己方消息靠右 -> 胶囊右对齐向左展开，绝不向右卡出屏幕 */
 .is-out .hover-actions {
-  left: 6px;
+  right: 0;
+  left: auto;
+}
+
+/* 首条消息防止贴顶被裁切：自动翻转到气泡下方 */
+.is-first-row .hover-actions {
+  top: auto;
+  bottom: -34px;
+  transform: translateY(-4px) scale(0.96);
+
+  &::after {
+    top: auto;
+    bottom: 100%;
+  }
+}
+
+@media (hover: none), (max-width: 767px) {
+  .hover-actions {
+    display: none !important;
+  }
 }
 
 .float-emoji-btn {
@@ -1620,8 +1687,35 @@ defineExpose({
   align-items: center;
   color: @text-muted;
 
+  &.st-sending {
+    opacity: 0.65;
+  }
+
+  &.st-sent {
+    color: @text-muted;
+    opacity: 0.85;
+  }
+
+  &.st-delivered {
+    color: @text-secondary;
+  }
+
   &.st-read {
     color: @accent-color;
+    filter: drop-shadow(0 0 3px @accent-soft);
+    animation: status-read-pop 240ms @ease-spring;
+  }
+}
+
+@keyframes status-read-pop {
+  0% {
+    transform: scale(0.86);
+  }
+  60% {
+    transform: scale(1.16);
+  }
+  100% {
+    transform: scale(1);
   }
 }
 
@@ -1894,7 +1988,7 @@ defineExpose({
 
 @media (max-width: 767px) {
   .message-list {
-    padding: 12px 12px 8px;
+    padding: 16px 12px 14px;
   }
 
   .bubble-wrap {
