@@ -110,7 +110,7 @@
               :placeholder="t('media.captionPlaceholder')"
               :disabled="uploadingMedia"
               @input="$emit('update:pendingCaption', ($event.target as HTMLInputElement).value)"
-              @keydown.enter.prevent="$emit('send-media')"
+              @keydown.enter="onCaptionEnter"
             >
             <el-progress v-if="uploadingMedia" :percentage="uploadProgress" :stroke-width="5" />
           </div>
@@ -176,6 +176,8 @@
                 :maxlength="MAX_TEXT_LEN"
                 :placeholder="t('chat.composerPlaceholder')"
                 @input="onTextareaInput"
+                @compositionstart="onCompositionStart"
+                @compositionend="onCompositionEnd"
                 @keydown="onTextareaKeydown"
                 @paste="onTextareaPaste"
                 @focus="$emit('focus')"
@@ -343,6 +345,8 @@ const { t } = useI18n();
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const pendingThumbUrl = ref('');
+const isComposing = ref(false);
+let lastCompositionEndAt = 0;
 
 function revokePendingThumb(): void {
   if (pendingThumbUrl.value) {
@@ -408,11 +412,42 @@ function onTextareaInput(event: Event): void {
   void nextTick(autoResize);
 }
 
+function onCompositionStart(): void {
+  isComposing.value = true;
+}
+
+function onCompositionEnd(event: CompositionEvent): void {
+  isComposing.value = false;
+  lastCompositionEndAt = Date.now();
+  const val = (event.target as HTMLTextAreaElement | null)?.value ?? '';
+  if (val !== props.draftText) {
+    emit('update:draftText', val);
+    emit('draft-input');
+    void nextTick(autoResize);
+  }
+}
+
+function isImeEnterEvent(event: KeyboardEvent): boolean {
+  if (event.isComposing || isComposing.value) return true;
+  if (event.key === 'Process' || event.keyCode === 229) return true;
+  if (Date.now() - lastCompositionEndAt < 120) return true;
+  return false;
+}
+
+function onCaptionEnter(event: KeyboardEvent): void {
+  if (event.isComposing || event.key === 'Process' || event.keyCode === 229) {
+    return;
+  }
+  event.preventDefault();
+  emit('send-media');
+}
+
 function onTextareaKeydown(event: KeyboardEvent): void {
   if (
     event.key === 'ArrowUp' &&
     !props.draftText &&
     !props.editingTarget &&
+    !isComposing.value &&
     !event.metaKey &&
     !event.ctrlKey &&
     !event.altKey &&
@@ -423,6 +458,9 @@ function onTextareaKeydown(event: KeyboardEvent): void {
     return;
   }
   if (event.key === 'Enter' && !event.shiftKey) {
+    if (isImeEnterEvent(event)) {
+      return;
+    }
     event.preventDefault();
     emit('send');
   }
@@ -471,14 +509,27 @@ function focusTextarea(): void {
   });
 }
 
+function clearTextarea(): void {
+  isComposing.value = false;
+  const el = textareaRef.value;
+  if (el) {
+    el.value = '';
+    el.style.height = 'auto';
+  }
+  void nextTick(autoResize);
+}
+
 watch(
   () => props.draftText,
-  () => {
+  (val) => {
+    if (val === '' && textareaRef.value && textareaRef.value.value !== '' && !isComposing.value) {
+      textareaRef.value.value = '';
+    }
     void nextTick(autoResize);
   }
 );
 
-defineExpose({ focusTextarea, autoResize });
+defineExpose({ focusTextarea, autoResize, clearTextarea });
 </script>
 
 <style scoped lang="less">

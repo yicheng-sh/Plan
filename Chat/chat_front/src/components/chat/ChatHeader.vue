@@ -168,7 +168,7 @@
         data-testid="inchat-search-input"
         :placeholder="t('chat.searchInChatPlaceholder')"
         @input="$emit('update:inChatSearchQuery', ($event.target as HTMLInputElement).value)"
-        @keydown.enter.prevent="$emit('step-search', 1)"
+        @keydown.enter="onSearchEnter"
         @keydown.esc.prevent="$emit('close-search')"
       >
       <span v-if="inChatSearchQuery.trim()" class="inchat-search-count">
@@ -236,7 +236,7 @@ defineProps<{
   inChatMatchIndex: number;
 }>();
 
-defineEmits<{
+const emit = defineEmits<{
   (e: 'back'): void;
   (e: 'burn-select', seconds: number): void;
   (e: 'more-command', command: string): void;
@@ -294,6 +294,14 @@ function burnShortLabel(seconds: number): string {
     default:
       return formatBurnDuration(seconds);
   }
+}
+
+function onSearchEnter(event: KeyboardEvent): void {
+  if (event.isComposing || event.key === 'Process' || event.keyCode === 229) {
+    return;
+  }
+  event.preventDefault();
+  emit('step-search', 1);
 }
 
 function focusSearchInput(): void {

@@ -27,6 +27,7 @@ export interface ChatWindowHeaderBridge {
 
 export interface ChatWindowComposerBridge {
   focusTextarea(): void;
+  clearTextarea?(): void;
 }
 
 export function useChatWindowActions(params: {
@@ -84,6 +85,7 @@ export function useChatWindowActions(params: {
   let typingStopTimer: ReturnType<typeof setTimeout> | null = null;
   let highlightTimer: ReturnType<typeof setTimeout> | null = null;
   let inChatSearchTimer: ReturnType<typeof setTimeout> | null = null;
+  let isSendingText = false;
 
   const isPendingImage = computed(() => Boolean(pendingFile.value && isImageMime(pendingFile.value.type)));
 
@@ -283,7 +285,7 @@ export function useChatWindowActions(params: {
   }
 
   async function handleSend(): Promise<void> {
-    if (!conversation.value) return;
+    if (!conversation.value || isSendingText) return;
     const trimmed = draftText.value.trim();
 
     if (editingTarget.value) {
@@ -294,8 +296,14 @@ export function useChatWindowActions(params: {
       const target = editingTarget.value;
       editingTarget.value = null;
       draftText.value = '';
-      const updated = await store.dispatch('editTextMessage', { message: target, newText: trimmed });
-      if (updated) ElMessage.success(t('chat.editSuccess'));
+      composerRef.value?.clearTextarea?.();
+      isSendingText = true;
+      try {
+        const updated = await store.dispatch('editTextMessage', { message: target, newText: trimmed });
+        if (updated) ElMessage.success(t('chat.editSuccess'));
+      } finally {
+        isSendingText = false;
+      }
       return;
     }
 
@@ -304,6 +312,7 @@ export function useChatWindowActions(params: {
     const replyToId = replyTarget.value?.id ?? null;
     const peerId = conversation.value.peerId;
     draftText.value = '';
+    composerRef.value?.clearTextarea?.();
     replyTarget.value = null;
     void store.dispatch('saveConversationDraft', { peerId, draftText: '' });
 
@@ -312,8 +321,13 @@ export function useChatWindowActions(params: {
       typingStopTimer = null;
     }
     void store.dispatch('sendTypingSignal', { peerId, isTyping: false });
-    await store.dispatch('sendTextMessage', { peerId, text, replyToId });
-    listRef.value?.scrollToBottom();
+    isSendingText = true;
+    try {
+      await store.dispatch('sendTextMessage', { peerId, text, replyToId });
+      listRef.value?.scrollToBottom();
+    } finally {
+      isSendingText = false;
+    }
   }
 
   async function copyMessage(msg: LocalMessage): Promise<void> {

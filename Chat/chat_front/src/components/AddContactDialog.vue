@@ -13,7 +13,7 @@
         v-model="usernameInput"
         :placeholder="t('addContact.placeholder')"
         clearable
-        @keyup.enter="handleSearch"
+        @keyup.enter="onSearchKeyup"
       />
       <el-button type="primary" :loading="searching" @click="handleSearch">
         {{ t('common.search') }}
@@ -58,7 +58,7 @@
         class="request-note-input"
         data-testid="friend-request-note-input"
         :placeholder="t('addContact.requestMessagePlaceholder')"
-        @keyup.enter="handleAddContact"
+        @keyup.enter="onNoteKeyup"
       />
     </div>
   </el-dialog>
@@ -107,6 +107,21 @@ const alreadyContact = computed(() => {
   const contacts = store.state.contacts as ContactItem[];
   return contacts.some((c) => c.peer_id === foundUser.value?.id);
 });
+
+function isImeKeyboardEvent(event: Event): boolean {
+  const kb = event as KeyboardEvent;
+  return Boolean(kb.isComposing || kb.key === 'Process' || kb.keyCode === 229);
+}
+
+function onSearchKeyup(event: Event): void {
+  if (isImeKeyboardEvent(event) || searching.value) return;
+  void handleSearch();
+}
+
+function onNoteKeyup(event: Event): void {
+  if (isImeKeyboardEvent(event) || adding.value) return;
+  void handleAddContact();
+}
 
 function resetState(): void {
   usernameInput.value = '';
