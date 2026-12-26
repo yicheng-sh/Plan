@@ -629,11 +629,24 @@ async function handleClearAll(): Promise<void> {
   border-radius: 999px;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  transition:
+    background-color @dur-fast ease,
+    color @dur-fast ease,
+    border-color @dur-fast ease,
+    transform @dur-fast @ease-spring;
 
   &:hover {
     background-color: @verified-color;
     color: #ffffff;
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 
   &.amber {
@@ -732,5 +745,18 @@ async function handleClearAll(): Promise<void> {
 
 .btn-gap {
   margin-left: 5px;
+}
+
+@media (max-width: 767px) {
+  .setting-section {
+    :deep(.el-radio-group) {
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    :deep(.el-radio-button__inner) {
+      padding: 6px 11px !important;
+    }
+  }
 }
 </style>

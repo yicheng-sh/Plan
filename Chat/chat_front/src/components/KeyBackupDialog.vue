@@ -287,11 +287,23 @@ async function handleImport(): Promise<void> {
   color: @text-primary;
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.16s ease, background-color 0.16s ease;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    transform @dur-fast @ease-spring;
 
   &:hover {
     border-color: @accent-color;
     background-color: @accent-soft;
+  }
+
+  &:active {
+    transform: scale(0.985);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 
   &.has-file {

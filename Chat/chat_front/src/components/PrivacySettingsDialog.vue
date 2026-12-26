@@ -48,7 +48,7 @@
           <el-select
             :model-value="settings.autoLockSeconds"
             size="small"
-            style="width: 210px"
+            class="timeout-select"
             @update:model-value="handleTimeoutChange"
           >
             <el-option
@@ -400,7 +400,12 @@ function handleLockNow(): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
+}
+
+.timeout-select {
+  width: 210px;
 }
 
 .field-label {
@@ -412,6 +417,7 @@ function handleLockNow(): void {
 .lock-actions {
   margin-top: 12px;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -432,5 +438,15 @@ function handleLockNow(): void {
 
 .enable-btn {
   width: 100%;
+}
+
+@media (max-width: 767px) {
+  .timeout-select {
+    width: 100%;
+  }
+
+  .sub-form {
+    flex-direction: column;
+  }
 }
 </style>

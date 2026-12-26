@@ -26,6 +26,7 @@
         <button
           type="button"
           class="voice-play-btn"
+          :class="{ playing: audioPlaying }"
           :disabled="loading"
           :aria-label="t('media.voiceLabel')"
           @click="handleToggleVoice"
@@ -72,7 +73,9 @@
     <!-- 普通加密图片 -->
     <template v-else-if="message.contentType === 'image' && media">
       <div v-if="previewUrl" class="img-preview-wrap" @click="openNormalLightbox">
-        <img :src="previewUrl" :alt="media.name" class="img-thumb">
+        <div class="img-thumb-frame">
+          <img :src="previewUrl" :alt="media.name" class="img-thumb">
+        </div>
         <span class="img-caption">{{ media.name }} · {{ formatFileSize(media.size) }}</span>
       </div>
       <div v-else class="media-placeholder">
@@ -392,7 +395,8 @@ onBeforeUnmount(() => {
 @import '@/styles/variables.less';
 
 .media-bubble {
-  min-width: 196px;
+  min-width: 0;
+  max-width: 100%;
   position: relative;
   overflow: hidden;
   border-radius: @radius-sm;
@@ -472,15 +476,38 @@ onBeforeUnmount(() => {
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.14s ease;
+  transition:
+    background-color @dur-fast ease,
+    transform @dur-fast @ease-spring,
+    box-shadow @dur-fast ease,
+    opacity @dur-fast ease;
 
   &:hover:not(:disabled) {
     background-color: @accent-hover;
   }
 
+  &:active:not(:disabled) {
+    transform: scale(0.94);
+  }
+
+  &.playing {
+    box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.22);
+    animation: voice-playing-ring 1.4s ease-in-out infinite;
+  }
+
   &:disabled {
     opacity: 0.55;
     cursor: wait;
+  }
+}
+
+@keyframes voice-playing-ring {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(59, 130, 246, 0.08);
   }
 }
 
@@ -559,14 +586,28 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   cursor: zoom-in;
+
+  &:hover .img-thumb {
+    transform: scale(1.02);
+  }
+}
+
+.img-thumb-frame {
+  overflow: hidden;
+  border-radius: @radius-sm;
+  max-width: 260px;
 }
 
 .img-thumb {
+  width: 100%;
   max-width: 260px;
   max-height: 240px;
   border-radius: @radius-sm;
   object-fit: cover;
   display: block;
+  transition:
+    transform 0.24s @ease-out-expo,
+    opacity 0.24s ease;
 }
 
 .img-caption {
@@ -642,5 +683,27 @@ onBeforeUnmount(() => {
   margin: 4px 0 0;
   font-size: 11px;
   color: @danger-color;
+}
+
+@media (max-width: 767px) {
+  .file-card {
+    min-width: 0;
+    width: min(260px, 100%);
+  }
+
+  .voice-card {
+    min-width: 0;
+    width: min(230px, 100%);
+  }
+
+  .voice-body {
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-play-btn.playing {
+    animation: none;
+  }
 }
 </style>

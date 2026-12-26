@@ -172,6 +172,7 @@ async function copyText(text: string): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -208,11 +209,19 @@ async function copyText(text: string): Promise<void> {
   padding: 2px 8px;
   border-radius: 999px;
   cursor: pointer;
-  transition: border-color 0.14s ease, color 0.14s ease;
+  transition:
+    background-color @dur-fast ease,
+    border-color @dur-fast ease,
+    color @dur-fast ease,
+    transform @dur-fast @ease-spring;
 
   &:hover {
     border-color: @accent-color;
     color: @accent-color;
+  }
+
+  &:active {
+    transform: scale(0.96);
   }
 }
 
