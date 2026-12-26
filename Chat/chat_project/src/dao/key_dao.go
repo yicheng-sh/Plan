@@ -44,6 +44,14 @@ func (d *GormKeyDAO) UpsertBundle(ctx context.Context, deviceKey *crypto_model.D
 			}).Create(deviceKey).Error; err != nil {
 				return err
 			}
+			// Full bundle upload replaces the device identity/SPK; physically purge any stale
+			// one_time_prekeys in the same transaction so new key_ids (1..50) are never silently
+			// discarded by DoNothing on (user_id, key_id) conflict.
+			if err := tx.Unscoped().
+				Where("user_id = ?", targetUserID).
+				Delete(&crypto_model.OneTimePreKey{}).Error; err != nil {
+				return err
+			}
 		}
 
 		if len(preKeys) > 0 {

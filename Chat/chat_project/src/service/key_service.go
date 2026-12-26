@@ -140,6 +140,41 @@ func (s *KeyService) ConsumePeerBundle(ctx context.Context, requesterID, targetU
 	return bundle, nil
 }
 
+// GetPeerBundleReadOnly fetches target user's device_keys without consuming any one_time_prekey.
+func (s *KeyService) GetPeerBundleReadOnly(ctx context.Context, requesterID, targetUserID uint64) (*crypto_model.PreKeyBundleResponse, error) {
+	if targetUserID == 0 {
+		return nil, ErrInvalidKeyBundle
+	}
+
+	bundle, err := s.keyDAO.GetDeviceBundleReadOnly(ctx, targetUserID)
+	if err != nil {
+		if errors.Is(err, dao.ErrKeyBundleNotFound) {
+			return nil, ErrKeyBundleNotFound
+		}
+		if global.Logger != nil {
+			global.Logger.Errorw("只读拉取对方公钥包失败",
+				"module", "key",
+				"op", "get_bundle_readonly",
+				"err", err,
+				"user_id", requesterID,
+				"peer_id", targetUserID,
+			)
+		}
+		return nil, err
+	}
+
+	if global.Logger != nil {
+		global.Logger.Infow("只读拉取对方公钥包完成",
+			"module", "key",
+			"op", "get_bundle_readonly",
+			"user_id", requesterID,
+			"peer_id", targetUserID,
+			"consumed_otpk", false,
+		)
+	}
+	return bundle, nil
+}
+
 func (s *KeyService) GetPreKeyCount(ctx context.Context, userID uint64) (int64, error) {
 	count, err := s.keyDAO.CountPreKeys(ctx, userID)
 	if err != nil {

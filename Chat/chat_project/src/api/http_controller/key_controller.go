@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"Chat/src/middleware"
 	"Chat/src/model/crypto_model"
@@ -61,7 +62,15 @@ func (ctl *KeyController) GetPeerBundle(c *gin.Context) {
 		return
 	}
 
-	bundle, err := ctl.keyService.ConsumePeerBundle(c.Request.Context(), userID, targetID)
+	readonlyParam := strings.TrimSpace(c.Query("readonly"))
+	isReadOnly := readonlyParam == "1" || strings.EqualFold(readonlyParam, "true")
+
+	var bundle *crypto_model.PreKeyBundleResponse
+	if isReadOnly {
+		bundle, err = ctl.keyService.GetPeerBundleReadOnly(c.Request.Context(), userID, targetID)
+	} else {
+		bundle, err = ctl.keyService.ConsumePeerBundle(c.Request.Context(), userID, targetID)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrKeyBundleNotFound):
