@@ -46,6 +46,7 @@ import {
 } from '@/ws/wsClient';
 import { computeLocalBurnAt, formatBurnDuration } from '@/composables/useBurnTimer';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
+import { canMarkConversationAsRead } from '@/utils/readVisibility';
 import { i18n } from '@/i18n/index';
 import { triggerIncomingPrivacyAlert } from '@/utils/notification';
 import {
@@ -156,6 +157,13 @@ function buildPreview(payload: MessagePlaintext): string {
     return tr('system.previewFile', { name: payload.media?.name || '' }).trim();
   }
   return payload.text.replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+
+let isSyncingActiveReadState = false;
+
+function isViewportReadableForReadReceipt(): boolean {
+  const { isLocked } = usePrivacyGuard(false);
+  return canMarkConversationAsRead(isLocked.value);
 }
 
 /**
@@ -860,31 +868,98 @@ export const store = createStore<RootState>({
 
       commit('SET_ACTIVE_PEER_ID', peerId);
       if (peerId !== null) {
-        const dao = getConversationDAO(state.user?.id);
-        await dao.setUnreadCount(peerId, 0);
-        const sorted = await dao.listSorted();
-        commit('SET_CONVERSATIONS', sorted);
         await dispatch('loadMessages', peerId);
 
-        if (prevUnreadCount > 0 && !isSaved) {
-          const loaded = state.messagesByPeer[peerId] ?? [];
-          const incoming = loaded.filter(
-            (m) => m.direction === 'in' && m.contentType !== 'system' && m.status !== 'revoked'
-          );
-          const firstIdx = Math.max(0, incoming.length - prevUnreadCount);
-          const firstUnread = incoming[firstIdx];
-          commit('SET_FIRST_UNREAD_MSG_ID', {
-            peerId,
-            msgId: firstUnread ? firstUnread.id : null
-          });
-        } else {
-          commit('SET_FIRST_UNREAD_MSG_ID', { peerId, msgId: null });
+        if (state.activePeerId !== peerId) {
+          return;
         }
 
-        if (!isSaved) {
+        if (isViewportReadableForReadReceipt()) {
+          const dao = getConversationDAO(state.user?.id);
+          await dao.setUnreadCount(peerId, 0);
+          const sorted = await dao.listSorted();
+          commit('SET_CONVERSATIONS', sorted);
+
+          if (prevUnreadCount > 0 && !isSaved) {
+            const loaded = state.messagesByPeer[peerId] ?? [];
+            const incoming = loaded.filter(
+              (m) => m.direction === 'in' && m.contentType !== 'system' && m.status !== 'revoked'
+            );
+            const firstIdx = Math.max(0, incoming.length - prevUnreadCount);
+            const firstUnread = incoming[firstIdx];
+            commit('SET_FIRST_UNREAD_MSG_ID', {
+              peerId,
+              msgId: firstUnread ? firstUnread.id : null
+            });
+          } else {
+            commit('SET_FIRST_UNREAD_MSG_ID', { peerId, msgId: null });
+          }
+
+          if (!isSaved) {
+            chatWSClient.queryPresence(peerId);
+            await dispatch('sendReadReceiptForPeer', peerId);
+          }
+        } else if (!isSaved) {
           chatWSClient.queryPresence(peerId);
+        }
+      }
+    },
+    async syncActiveConversationReadState({ commit, dispatch, state }): Promise<void> {
+      const me = state.user;
+      const peerId = state.activePeerId;
+      if (!me || peerId === null || peerId === me.id) return;
+      if (!isViewportReadableForReadReceipt()) return;
+      if (isSyncingActiveReadState) return;
+
+      isSyncingActiveReadState = true;
+      try {
+        const convDAO = getConversationDAO(me.id);
+        const activeConv =
+          state.conversations.find((c) => c.peerId === peerId) ??
+          (await convDAO.getByPeerId(peerId));
+        const unreadCount = activeConv?.unreadCount ?? 0;
+
+        const msgDAO = getMessageDAO(me.id);
+        const existingMessages = await msgDAO.listByPeer(peerId);
+        const hasIncomingToAck = existingMessages.some(
+          (m) => m.direction === 'in' && m.contentType !== 'system' && m.status !== 'revoked'
+        );
+        const hasUnarmedBurn = existingMessages.some(
+          (m) =>
+            m.direction === 'in' &&
+            m.contentType !== 'system' &&
+            m.burnTtlSeconds > 0 &&
+            m.burnAt === null
+        );
+
+        if (unreadCount <= 0 && !hasUnarmedBurn) {
+          return;
+        }
+
+        if (state.activePeerId !== peerId || !isViewportReadableForReadReceipt()) {
+          return;
+        }
+
+        if (unreadCount > 0) {
+          if (!state.firstUnreadMsgIdByPeer[peerId]) {
+            const incoming = existingMessages.filter(
+              (m) => m.direction === 'in' && m.contentType !== 'system' && m.status !== 'revoked'
+            );
+            const firstIdx = Math.max(0, incoming.length - unreadCount);
+            const firstUnread = incoming[firstIdx];
+            if (firstUnread) {
+              commit('SET_FIRST_UNREAD_MSG_ID', { peerId, msgId: firstUnread.id });
+            }
+          }
+          await convDAO.setUnreadCount(peerId, 0);
+          commit('SET_CONVERSATIONS', await convDAO.listSorted());
+        }
+
+        if (hasIncomingToAck) {
           await dispatch('sendReadReceiptForPeer', peerId);
         }
+      } finally {
+        isSyncingActiveReadState = false;
       }
     },
     async jumpToSearchResult(
@@ -1284,6 +1359,9 @@ export const store = createStore<RootState>({
           await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
           throw new Error(tr('chat.wsNotConnectedSendFailed'));
         }
+        if (state.firstUnreadMsgIdByPeer[payload.peerId]) {
+          commit('SET_FIRST_UNREAD_MSG_ID', { peerId: payload.peerId, msgId: null });
+        }
       } catch (err) {
         logger.error('media', 'send_voice', '加密语音条信封发送失败', { peer_id: payload.peerId }, err);
         await msgDAO.updateStatus(clientMsgId, 'failed');
@@ -1379,6 +1457,8 @@ export const store = createStore<RootState>({
           await msgDAO.updateStatus(clientMsgId, 'failed');
           await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
           ElMessage.warning(tr('chat.wsNotConnectedSendFailed'));
+        } else if (state.firstUnreadMsgIdByPeer[payload.peerId]) {
+          commit('SET_FIRST_UNREAD_MSG_ID', { peerId: payload.peerId, msgId: null });
         }
       } catch (err) {
         logger.error('chat', 'send_message', '消息加密或发送失败', { peer_id: payload.peerId }, err);
@@ -1507,6 +1587,9 @@ export const store = createStore<RootState>({
           await msgDAO.updateStatus(clientMsgId, 'failed');
           await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
           throw new Error(tr('chat.wsNotConnectedSendFailed'));
+        }
+        if (state.firstUnreadMsgIdByPeer[payload.peerId]) {
+          commit('SET_FIRST_UNREAD_MSG_ID', { peerId: payload.peerId, msgId: null });
         }
       } catch (err) {
         logger.error('media', 'send_media', '加密媒体信封发送失败', { peer_id: payload.peerId }, err);
@@ -1858,7 +1941,8 @@ export const store = createStore<RootState>({
         await msgDAO.put(incoming);
 
         const isActive = state.activePeerId === payload.from_user_id;
-        if (isActive) {
+        const canAutoRead = isActive && isViewportReadableForReadReceipt();
+        if (canAutoRead) {
           if (plaintext.type === 'text') {
             markMessageAnimating(payload.client_msg_id, 'decrypt-in');
           } else if (plaintext.type === 'image' || plaintext.type === 'file' || plaintext.type === 'audio') {
@@ -1874,8 +1958,15 @@ export const store = createStore<RootState>({
           peerAvatar: contact?.avatar_url,
           preview: buildPreview(plaintext),
           timestamp: createdAt,
-          incrementUnread: !isActive
+          incrementUnread: !canAutoRead
         });
+
+        if (isActive && !canAutoRead && !state.firstUnreadMsgIdByPeer[payload.from_user_id]) {
+          commit('SET_FIRST_UNREAD_MSG_ID', {
+            peerId: payload.from_user_id,
+            msgId: payload.client_msg_id
+          });
+        }
 
         await refreshPeerMessageWindow(commit, state, me.id, payload.from_user_id, 1);
         commit('SET_CONVERSATIONS', await convDAO.listSorted());
@@ -1894,7 +1985,7 @@ export const store = createStore<RootState>({
         peer_id: payload.from_user_id
       });
 
-      if (state.activePeerId === payload.from_user_id) {
+      if (state.activePeerId === payload.from_user_id && isViewportReadableForReadReceipt()) {
         await dispatch('sendReadReceiptForPeer', payload.from_user_id);
       }
     },
@@ -1921,6 +2012,7 @@ export const store = createStore<RootState>({
     async sendReadReceiptForPeer({ commit, state }, peerId: number): Promise<void> {
       const me = state.user;
       if (!me || peerId === me.id) return;
+      if (!isViewportReadableForReadReceipt()) return;
 
       const localNow = Date.now();
       const msgDAO = getMessageDAO(me.id);

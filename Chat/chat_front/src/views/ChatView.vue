@@ -53,6 +53,7 @@ import type { UserProfile } from '@/types/auth';
 import type { LocalConversation } from '@/types/contact';
 import type { LocalMessage } from '@/types/message';
 import { NATIVE_BACK_EVENT } from '@/utils/nativePlatform';
+import { canMarkConversationAsRead } from '@/utils/readVisibility';
 import { logger } from '@/utils/logger';
 
 const AddContactDialog = defineAsyncComponent(() => import('@/components/AddContactDialog.vue'));
@@ -108,6 +109,18 @@ watch(accountDialogsRef, (inst) => {
 });
 
 const { isLocked, lockNow } = usePrivacyGuard(true);
+
+function handleSyncReadState(): void {
+  if (canMarkConversationAsRead(isLocked.value)) {
+    void store.dispatch('syncActiveConversationReadState');
+  }
+}
+
+watch(isLocked, (locked) => {
+  if (!locked) {
+    handleSyncReadState();
+  }
+});
 
 useBurnTimer(
   () => (store.getters.currentUser as UserProfile | null)?.id,
@@ -192,6 +205,8 @@ function handleNativeBack(event: Event): void {
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalSearchShortcut);
   window.addEventListener(NATIVE_BACK_EVENT, handleNativeBack);
+  document.addEventListener('visibilitychange', handleSyncReadState);
+  window.addEventListener('focus', handleSyncReadState);
   try {
     await store.dispatch('initCryptoKeys');
     await store.dispatch('loadWorkspaceData');
@@ -205,6 +220,8 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleGlobalSearchShortcut);
   window.removeEventListener(NATIVE_BACK_EVENT, handleNativeBack);
+  document.removeEventListener('visibilitychange', handleSyncReadState);
+  window.removeEventListener('focus', handleSyncReadState);
   store.dispatch('disconnectWebSocket');
 });
 </script>
