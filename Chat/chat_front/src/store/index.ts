@@ -1603,11 +1603,20 @@ export const store = createStore<RootState>({
           payload.ciphertext
         );
       } catch (err) {
+        const errName = err instanceof Error ? err.name : typeof err;
+        const errMessage = err instanceof Error ? err.message : String(err ?? '');
         logger.warn(
           'chat',
           'decrypt_deliver',
           '解密收到的消息失败，写入本地不可解密占位提示并确认投递以终止离线重推死循环',
-          { from_user_id: payload.from_user_id, server_msg_id: payload.server_msg_id },
+          {
+            peer_id: payload.from_user_id,
+            client_msg_id: payload.client_msg_id,
+            server_msg_id: payload.server_msg_id,
+            envelope_type: payload.envelope_type,
+            err_name: errName,
+            err_message: errMessage
+          },
           err
         );
 
@@ -2290,6 +2299,13 @@ export const store = createStore<RootState>({
         state.contacts.filter((c) => c.peer_id !== peerId)
       );
       logger.info('store', 'remove_contact', '已移除联系人并清理本地加密会话', { peer_id: peerId });
+    },
+    async resetPeerCryptoSession(_ctx, peerId: number): Promise<void> {
+      const provider = getActiveSignalProvider();
+      if (!provider) {
+        throw new Error('Crypto provider not initialized');
+      }
+      await provider.resetPeerSession(peerId);
     },
     cleanupSessionRuntime({ commit, dispatch }): void {
       dispatch('disconnectWebSocket');

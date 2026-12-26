@@ -11,8 +11,14 @@ export async function uploadKeyBundle(payload: UploadKeyBundlePayload): Promise<
   return res.data.data;
 }
 
-export async function fetchPeerKeyBundle(userId: number): Promise<PreKeyBundleResponse> {
-  const res = await httpClient.get<ApiEnvelope<PreKeyBundleResponse>>(`/keys/bundle/${userId}`);
+export async function fetchPeerKeyBundle(
+  userId: number,
+  options?: { readonly?: boolean }
+): Promise<PreKeyBundleResponse> {
+  const res = await httpClient.get<ApiEnvelope<PreKeyBundleResponse>>(
+    `/keys/bundle/${userId}`,
+    options?.readonly ? { params: { readonly: 1 } } : undefined
+  );
   return res.data.data;
 }
 

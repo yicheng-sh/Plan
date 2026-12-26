@@ -31,6 +31,7 @@ const KEY_IDENTITY_PAIR = 'identityKeyPair';
 const KEY_REGISTRATION_ID = 'registrationId';
 const KEY_SIGNED_PREKEY_META = 'signedPreKeyMeta';
 const KEY_NEXT_PREKEY_ID = 'nextPreKeyId';
+const KEY_BUNDLE_SYNC_VERSION = 'bundleSyncVersion';
 
 function extractPeerIdFromIdentifier(identifier: string): number {
   const base = identifier.split('.')[0];
@@ -117,6 +118,18 @@ export class DexieSignalStore implements StorageType {
     await this.db.identity.put({
       key: KEY_NEXT_PREKEY_ID,
       value: String(nextId)
+    });
+  }
+
+  async getBundleSyncVersion(): Promise<string | null> {
+    const row = await this.db.identity.get(KEY_BUNDLE_SYNC_VERSION);
+    return row ? row.value : null;
+  }
+
+  async setBundleSyncVersion(version: string): Promise<void> {
+    await this.db.identity.put({
+      key: KEY_BUNDLE_SYNC_VERSION,
+      value: version
     });
   }
 
@@ -228,6 +241,14 @@ export class DexieSignalStore implements StorageType {
 
   async removeSession(encodedAddress: string): Promise<void> {
     await this.db.signal_sessions.delete(encodedAddress);
+  }
+
+  /**
+   * Removes all Signal ratchet sessions for a peer across device IDs while strictly
+   * preserving `identity` (including cached peerIdentity), `messages`, and `conversations`.
+   */
+  async removeAllSessionsForPeer(peerId: number): Promise<void> {
+    await this.db.signal_sessions.where('address').startsWith(`${peerId}.`).delete();
   }
 
   private notifyIdentityChangeOnce(peerId: number, prevB64: string, nextB64: string): void {

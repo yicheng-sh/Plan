@@ -38,6 +38,7 @@ import { logger } from '@/utils/logger';
 const INITIAL_PREKEY_BATCH_SIZE = 50;
 const LOW_PREKEY_THRESHOLD = 10;
 const DEVICE_ID = 1;
+const CURRENT_BUNDLE_SYNC_VERSION = 'v1.5.4';
 
 function isBundleNotFoundError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
@@ -59,7 +60,7 @@ function isRecoverableSessionError(err: unknown): boolean {
 
 export interface KeyServerTransport {
   uploadKeyBundle(payload: UploadKeyBundlePayload): Promise<PreKeyCountResponse>;
-  fetchPeerKeyBundle(userId: number): Promise<PreKeyBundleResponse>;
+  fetchPeerKeyBundle(userId: number, options?: { readonly?: boolean }): Promise<PreKeyBundleResponse>;
   fetchPreKeyCount(): Promise<PreKeyCountResponse>;
 }
 
@@ -122,12 +123,12 @@ export class SignalCryptoProvider implements CryptoProvider {
       return;
     }
 
-    // Self-healing health check: verify server still holds our matching device_keys bundle
+    // Self-healing health check: verify server still holds our matching device_keys bundle (readonly)
     const localIdentityPubB64 = arrayBufferToBase64(existingIdentity.pubKey);
     const localSpkMeta = await this.store.getSignedPreKeyMeta();
     let healedFullBundle = false;
     try {
-      const serverSelf = await this.transport.fetchPeerKeyBundle(this.userId);
+      const serverSelf = await this.transport.fetchPeerKeyBundle(this.userId, { readonly: true });
       const mismatch =
         serverSelf.identity_pub_key !== localIdentityPubB64 ||
         serverSelf.registration_id !== existingRegId ||
@@ -148,6 +149,24 @@ export class SignalCryptoProvider implements CryptoProvider {
         healedFullBundle = true;
       } else {
         logger.warn('crypto', 'check_self_bundle', '自检服务端设备公钥包失败，稍后重试', { user_id: this.userId }, err);
+      }
+    }
+
+    if (!healedFullBundle) {
+      const syncVer = await this.store.getBundleSyncVersion();
+      if (syncVer !== CURRENT_BUNDLE_SYNC_VERSION) {
+        try {
+          await this.syncCurrentPublicBundleToServer();
+          healedFullBundle = true;
+        } catch (err) {
+          logger.warn(
+            'crypto',
+            'v154_resync_bundle',
+            '一次性公钥包自愈同步失败，下次启动自动重试',
+            { user_id: this.userId },
+            err
+          );
+        }
       }
     }
 
@@ -192,6 +211,7 @@ export class SignalCryptoProvider implements CryptoProvider {
       signed_prekey_sig: arrayBufferToBase64(signedPreKey.signature),
       one_time_prekeys: preKeysDTO
     });
+    await this.store.setBundleSyncVersion(CURRENT_BUNDLE_SYNC_VERSION);
 
     logger.info('crypto', 'init_keys', '本地设备密钥初始化完成并已上传公钥包', {
       user_id: this.userId,
@@ -229,10 +249,25 @@ export class SignalCryptoProvider implements CryptoProvider {
       signed_prekey_sig: spkMeta.signature,
       one_time_prekeys: preKeysDTO
     });
+    await this.store.setBundleSyncVersion(CURRENT_BUNDLE_SYNC_VERSION);
 
     logger.info('crypto', 'sync_bundle', '已将本机完整公钥包重新同步至服务端', {
       user_id: this.userId,
       prekey_count: preKeysDTO.length
+    });
+  }
+
+  /**
+   * Resets only the local Signal ratchet sessions with a peer (preserving cached peerIdentity
+   * and all local chat history) so the next outgoing message initiates a clean X3DH handshake.
+   */
+  async resetPeerSession(peerId: number): Promise<void> {
+    return this.enqueuePeerOp(peerId, async () => {
+      await this.store.removeAllSessionsForPeer(peerId);
+      logger.info('crypto', 'reset_peer_session', '已重置与对端的加密会话状态', {
+        user_id: this.userId,
+        peer_id: peerId
+      });
     });
   }
 
@@ -395,8 +430,9 @@ export class SignalCryptoProvider implements CryptoProvider {
 
     let peerIdentityKey = await this.store.getPeerIdentityKey(peerId);
     if (!peerIdentityKey) {
-      const address = new SignalProtocolAddress(String(peerId), DEVICE_ID);
-      await this.establishSessionWithPeer(peerId, address);
+      const bundle = await this.transport.fetchPeerKeyBundle(peerId, { readonly: true });
+      const peerIdentityBuf = base64ToArrayBuffer(bundle.identity_pub_key);
+      await this.store.saveIdentity(`${peerId}.${DEVICE_ID}`, peerIdentityBuf);
       peerIdentityKey = await this.store.getPeerIdentityKey(peerId);
     }
     if (!peerIdentityKey) {
