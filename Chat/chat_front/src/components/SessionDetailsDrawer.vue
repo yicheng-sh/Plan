@@ -46,203 +46,243 @@
         </button>
       </div>
 
-      <!-- 标签 1：安全与验证（保留现有 60 位安全码与二维码） -->
-      <template v-if="activeTab === 'security'">
-        <div class="e2ee-badge">
-          <div class="e2ee-badge-head">
-            <span class="e2ee-shield-pill">
-              <ChatIcon name="shield-e2ee" :size="17" />
-            </span>
-            <strong>{{ t('safety.e2eeEnabled') }}</strong>
-          </div>
-          <p>{{ t('safety.e2eeDesc') }}</p>
-        </div>
-
-        <section class="safety-section">
-          <div class="section-header">
-            <span>{{ t('safety.safetyNumberLabel') }}</span>
-            <el-button v-if="safetyInfo" link type="primary" size="small" @click="copyDigits">
-              {{ t('safety.copyDigits') }}
-            </el-button>
-          </div>
-
-          <div v-if="loading" class="loading-box">{{ t('safety.computing') }}</div>
-
-          <div v-else-if="errorMsg" class="safety-error-box" data-testid="safety-error-box">
-            <el-alert
-              :title="errorMsg"
-              type="warning"
-              :closable="false"
-              show-icon
-            />
-            <button
-              type="button"
-              class="safety-retry-btn"
-              data-testid="retry-safety-btn"
-              @click="loadSafetyNumber"
-            >
-              <ChatIcon name="refresh-cw" :size="14" />
-              <span>{{ t('safety.retryBtn') }}</span>
-            </button>
-          </div>
-
-          <template v-else-if="safetyInfo">
-            <div class="qr-wrap">
-              <img :src="safetyInfo.qrDataUrl" :alt="t('safety.safetyNumberLabel')" class="qr-img">
-            </div>
-
-            <div class="digits-grid" :aria-label="t('safety.safetyNumberLabel')">
-              <span v-for="(grp, idx) in safetyInfo.groups" :key="idx" class="digit-group">
-                {{ grp }}
+      <Transition name="drawer-tab-fade" mode="out-in">
+        <!-- 标签 1：安全与验证（保留现有 60 位安全码与二维码） -->
+        <div v-if="activeTab === 'security'" key="tab-security" class="drawer-tab-panel">
+          <div class="e2ee-badge">
+            <div class="e2ee-badge-head">
+              <span class="e2ee-shield-pill">
+                <ChatIcon name="shield-e2ee" :size="17" />
               </span>
+              <strong>{{ t('safety.e2eeEnabled') }}</strong>
+            </div>
+            <p>{{ t('safety.e2eeDesc') }}</p>
+          </div>
+
+          <section class="safety-section">
+            <div class="section-header">
+              <span>{{ t('safety.safetyNumberLabel') }}</span>
+              <el-button v-if="safetyInfo" link type="primary" size="small" @click="copyDigits">
+                {{ t('safety.copyDigits') }}
+              </el-button>
             </div>
 
-            <p class="verify-tip">{{ t('safety.verifyTip') }}</p>
-
-            <div class="verify-action-wrap">
-              <div v-if="isSafetyVerified" class="verified-status-pill">
-                <ChatIcon name="shield-verified" :size="16" />
-                <span>{{ t('safety.verifiedBadge') }}</span>
+            <div
+              v-if="loading"
+              class="safety-skeleton"
+              data-testid="safety-skeleton"
+              aria-busy="true"
+              :aria-label="t('safety.computing')"
+            >
+              <div class="qr-skeleton-wrap">
+                <div class="skeleton-shimmer qr-skeleton-box" />
               </div>
+              <div class="digits-skeleton-grid">
+                <span v-for="idx in 12" :key="idx" class="skeleton-shimmer digit-skeleton-pill" />
+              </div>
+            </div>
+
+            <div v-else-if="errorMsg" class="safety-error-box" data-testid="safety-error-box">
+              <el-alert
+                :title="errorMsg"
+                type="warning"
+                :closable="false"
+                show-icon
+              />
               <button
                 type="button"
-                class="verify-toggle-btn"
-                :class="{ verified: isSafetyVerified }"
-                data-testid="toggle-safety-verified-btn"
-                @click="toggleSafetyVerified"
+                class="safety-retry-btn"
+                data-testid="retry-safety-btn"
+                @click="loadSafetyNumber"
               >
-                <ChatIcon :name="isSafetyVerified ? 'x' : 'check'" :size="15" />
-                <span>{{ isSafetyVerified ? t('safety.unmarkVerified') : t('safety.markVerified') }}</span>
+                <ChatIcon name="refresh-cw" :size="14" />
+                <span>{{ t('safety.retryBtn') }}</span>
               </button>
             </div>
-          </template>
 
-          <div v-else class="safety-error-box" data-testid="safety-empty-fallback">
-            <el-alert
-              :title="t('safety.loadFailed')"
-              type="info"
-              :closable="false"
-              show-icon
-            />
+            <template v-else-if="safetyInfo">
+              <div class="qr-wrap">
+                <img :src="safetyInfo.qrDataUrl" :alt="t('safety.safetyNumberLabel')" class="qr-img">
+              </div>
+
+              <div class="digits-grid" :aria-label="t('safety.safetyNumberLabel')">
+                <span v-for="(grp, idx) in safetyInfo.groups" :key="idx" class="digit-group">
+                  {{ grp }}
+                </span>
+              </div>
+
+              <p class="verify-tip">{{ t('safety.verifyTip') }}</p>
+
+              <div class="verify-action-wrap">
+                <div v-if="isSafetyVerified" class="verified-status-pill">
+                  <ChatIcon name="shield-verified" :size="16" />
+                  <span>{{ t('safety.verifiedBadge') }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="verify-toggle-btn"
+                  :class="{ verified: isSafetyVerified }"
+                  data-testid="toggle-safety-verified-btn"
+                  @click="toggleSafetyVerified"
+                >
+                  <ChatIcon :name="isSafetyVerified ? 'x' : 'check'" :size="15" />
+                  <span>{{ isSafetyVerified ? t('safety.unmarkVerified') : t('safety.markVerified') }}</span>
+                </button>
+              </div>
+            </template>
+
+            <div v-else class="safety-error-box" data-testid="safety-empty-fallback">
+              <el-alert
+                :title="t('safety.loadFailed')"
+                type="info"
+                :closable="false"
+                show-icon
+              />
+              <button
+                type="button"
+                class="safety-retry-btn"
+                data-testid="retry-safety-btn"
+                @click="loadSafetyNumber"
+              >
+                <ChatIcon name="refresh-cw" :size="14" />
+                <span>{{ t('safety.retryBtn') }}</span>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- 标签 2：纯本地零知识会话媒体库 -->
+        <div v-else key="tab-media" class="drawer-tab-panel">
+          <div class="media-subtabs">
             <button
               type="button"
-              class="safety-retry-btn"
-              data-testid="retry-safety-btn"
-              @click="loadSafetyNumber"
+              class="subtab-btn"
+              :class="{ active: mediaCategory === 'image' }"
+              @click="selectMediaCategory('image')"
             >
-              <ChatIcon name="refresh-cw" :size="14" />
-              <span>{{ t('safety.retryBtn') }}</span>
+              {{ t('safety.mediaTabImages') }}
+            </button>
+            <button
+              type="button"
+              class="subtab-btn"
+              :class="{ active: mediaCategory === 'file' }"
+              @click="selectMediaCategory('file')"
+            >
+              {{ t('safety.mediaTabFiles') }}
+            </button>
+            <button
+              type="button"
+              class="subtab-btn"
+              :class="{ active: mediaCategory === 'audio' }"
+              @click="selectMediaCategory('audio')"
+            >
+              {{ t('safety.mediaTabAudio') }}
             </button>
           </div>
-        </section>
-      </template>
 
-      <!-- 标签 2：纯本地零知识会话媒体库 -->
-      <template v-else>
-        <div class="media-subtabs">
-          <button
-            type="button"
-            class="subtab-btn"
-            :class="{ active: mediaCategory === 'image' }"
-            @click="selectMediaCategory('image')"
+          <div
+            v-if="mediaLoading && mediaCategory === 'image'"
+            class="media-image-grid"
+            data-testid="media-skeleton-grid"
+            aria-busy="true"
+            :aria-label="t('common.loading')"
           >
-            {{ t('safety.mediaTabImages') }}
-          </button>
-          <button
-            type="button"
-            class="subtab-btn"
-            :class="{ active: mediaCategory === 'file' }"
-            @click="selectMediaCategory('file')"
-          >
-            {{ t('safety.mediaTabFiles') }}
-          </button>
-          <button
-            type="button"
-            class="subtab-btn"
-            :class="{ active: mediaCategory === 'audio' }"
-            @click="selectMediaCategory('audio')"
-          >
-            {{ t('safety.mediaTabAudio') }}
-          </button>
-        </div>
-
-        <div v-if="mediaLoading" class="loading-box">{{ t('common.loading') }}</div>
-        <div v-else-if="mediaItems.length === 0" class="loading-box">{{ t('safety.mediaEmpty') }}</div>
-
-        <!-- 图片网格 -->
-        <div v-else-if="mediaCategory === 'image'" class="media-image-grid">
-          <button
-            v-for="msg in mediaItems"
-            :key="msg.id"
-            type="button"
-            class="media-grid-cell"
-            :disabled="decryptingIds[msg.id]"
-            @click="handleOpenSharedImage(msg)"
-          >
-            <img
-              v-if="!msg.isViewOnce && decryptedImageUrls[msg.id]"
-              :src="decryptedImageUrls[msg.id]"
-              :alt="msg.plaintextPayload.media?.name || ''"
-              class="grid-thumb"
-            >
-            <div v-else class="grid-placeholder">
-              <ChatIcon :name="msg.isViewOnce ? 'eye' : 'image'" :size="20" />
-              <span class="grid-label">
-                {{
-                  decryptingIds[msg.id]
-                    ? t('common.loading')
-                    : msg.isViewOnce
-                      ? t('chat.viewOnceCheckbox')
-                      : t('safety.mediaDecryptPreview')
-                }}
-              </span>
+            <div v-for="idx in 6" :key="idx" class="media-grid-cell skeleton-cell">
+              <div class="skeleton-shimmer skeleton-fill" />
             </div>
-          </button>
-        </div>
-
-        <!-- 文件与语音列表 -->
-        <div v-else class="media-row-list">
-          <div v-for="msg in mediaItems" :key="msg.id" class="media-row-item">
-            <div class="media-row-icon">
-              <ChatIcon :name="mediaCategory === 'audio' ? 'mic' : 'file-text'" :size="18" />
-            </div>
-            <div class="media-row-info">
-              <div class="media-row-name">
-                {{ msg.plaintextPayload.media?.name || t('media.voiceLabel') }}
+          </div>
+          <div
+            v-else-if="mediaLoading"
+            class="media-row-list"
+            data-testid="media-skeleton-list"
+            aria-busy="true"
+            :aria-label="t('common.loading')"
+          >
+            <div v-for="idx in 4" :key="idx" class="media-row-item">
+              <div class="skeleton-shimmer media-row-icon-skeleton" />
+              <div class="media-row-info skeleton-lines">
+                <div class="skeleton-shimmer skeleton-line-lg" />
+                <div class="skeleton-shimmer skeleton-line-sm" />
               </div>
-              <div class="media-row-meta">
-                <span>
+            </div>
+          </div>
+          <div v-else-if="mediaItems.length === 0" class="loading-box">{{ t('safety.mediaEmpty') }}</div>
+
+          <!-- 图片网格 -->
+          <div v-else-if="mediaCategory === 'image'" class="media-image-grid">
+            <button
+              v-for="msg in mediaItems"
+              :key="msg.id"
+              type="button"
+              class="media-grid-cell"
+              :disabled="decryptingIds[msg.id]"
+              @click="handleOpenSharedImage(msg)"
+            >
+              <img
+                v-if="!msg.isViewOnce && decryptedImageUrls[msg.id]"
+                :src="decryptedImageUrls[msg.id]"
+                :alt="msg.plaintextPayload.media?.name || ''"
+                class="grid-thumb"
+              >
+              <div v-else class="grid-placeholder">
+                <ChatIcon :name="msg.isViewOnce ? 'eye' : 'image'" :size="20" />
+                <span class="grid-label">
                   {{
-                    mediaCategory === 'audio'
-                      ? formatAudioDuration(msg.plaintextPayload.media?.duration_sec ?? 0)
-                      : formatFileSize(msg.plaintextPayload.media?.size ?? 0)
+                    decryptingIds[msg.id]
+                      ? t('common.loading')
+                      : msg.isViewOnce
+                        ? t('chat.viewOnceCheckbox')
+                        : t('safety.mediaDecryptPreview')
                   }}
                 </span>
-                <span>·</span>
-                <span>{{ formatDateLabel(msg.createdAt) }}</span>
               </div>
-            </div>
-            <div class="media-row-actions">
-              <button
-                type="button"
-                class="row-action-btn"
-                @click="handleLocate(msg.id)"
-              >
-                {{ t('safety.mediaLocate') }}
-              </button>
-              <button
-                v-if="mediaCategory === 'file'"
-                type="button"
-                class="row-action-btn primary"
-                :disabled="decryptingIds[msg.id]"
-                @click="handleDownloadSharedFile(msg)"
-              >
-                {{ t('media.decryptDownload') }}
-              </button>
+            </button>
+          </div>
+
+          <!-- 文件与语音列表 -->
+          <div v-else class="media-row-list">
+            <div v-for="msg in mediaItems" :key="msg.id" class="media-row-item">
+              <div class="media-row-icon">
+                <ChatIcon :name="mediaCategory === 'audio' ? 'mic' : 'file-text'" :size="18" />
+              </div>
+              <div class="media-row-info">
+                <div class="media-row-name">
+                  {{ msg.plaintextPayload.media?.name || t('media.voiceLabel') }}
+                </div>
+                <div class="media-row-meta">
+                  <span>
+                    {{
+                      mediaCategory === 'audio'
+                        ? formatAudioDuration(msg.plaintextPayload.media?.duration_sec ?? 0)
+                        : formatFileSize(msg.plaintextPayload.media?.size ?? 0)
+                    }}
+                  </span>
+                  <span>·</span>
+                  <span>{{ formatDateLabel(msg.createdAt) }}</span>
+                </div>
+              </div>
+              <div class="media-row-actions">
+                <button
+                  type="button"
+                  class="row-action-btn"
+                  @click="handleLocate(msg.id)"
+                >
+                  {{ t('safety.mediaLocate') }}
+                </button>
+                <button
+                  v-if="mediaCategory === 'file'"
+                  type="button"
+                  class="row-action-btn primary"
+                  :disabled="decryptingIds[msg.id]"
+                  @click="handleDownloadSharedFile(msg)"
+                >
+                  {{ t('media.decryptDownload') }}
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      </template>
+      </Transition>
     </div>
   </el-drawer>
 </template>
@@ -628,6 +668,128 @@ watch(
   color: @text-primary;
 }
 
+.drawer-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.drawer-tab-fade-enter-active {
+  transition:
+    opacity @dur-fast @ease-out-expo,
+    transform @dur-fast @ease-out-expo;
+}
+
+.drawer-tab-fade-leave-active {
+  transition: opacity 110ms ease;
+}
+
+.drawer-tab-fade-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.drawer-tab-fade-leave-to {
+  opacity: 0;
+}
+
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: @bg-subtle;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.16) 50%,
+      transparent 100%
+    );
+    animation: skeleton-sweep 1.35s ease-in-out infinite;
+  }
+}
+
+@keyframes skeleton-sweep {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.safety-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.qr-skeleton-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 14px;
+  border-radius: @radius-lg;
+  background-color: @bg-surface;
+  border: 1px solid @glass-border;
+}
+
+.qr-skeleton-box {
+  width: 200px;
+  height: 200px;
+  border-radius: @radius-md;
+}
+
+.digits-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 14px;
+  background-color: @bg-surface;
+  border: 1px solid @border-color;
+  border-radius: @radius-lg;
+}
+
+.digit-skeleton-pill {
+  height: 22px;
+  border-radius: 6px;
+}
+
+.skeleton-cell {
+  cursor: default;
+  pointer-events: none;
+}
+
+.skeleton-fill {
+  width: 100%;
+  height: 100%;
+}
+
+.media-row-icon-skeleton {
+  width: 34px;
+  height: 34px;
+  border-radius: @radius-sm;
+  flex-shrink: 0;
+}
+
+.skeleton-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.skeleton-line-lg {
+  height: 13px;
+  width: 68%;
+  border-radius: 6px;
+}
+
+.skeleton-line-sm {
+  height: 10px;
+  width: 42%;
+  border-radius: 6px;
+}
+
 .loading-box {
   padding: 24px 0;
   text-align: center;
@@ -695,6 +857,16 @@ watch(
 
 .digit-group {
   letter-spacing: 1px;
+  padding: 3px 4px;
+  border-radius: 6px;
+  transition:
+    background-color @dur-fast ease,
+    color @dur-fast ease;
+
+  &:hover {
+    background-color: @bg-hover;
+    color: @accent-color;
+  }
 }
 
 .verify-tip {
@@ -801,9 +973,14 @@ watch(
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: border-color @dur-fast ease;
 
   &:hover {
     border-color: @accent-color;
+
+    .grid-thumb {
+      transform: scale(1.04);
+    }
   }
 }
 
@@ -812,6 +989,7 @@ watch(
   height: 100%;
   object-fit: cover;
   display: block;
+  transition: transform @dur-base @ease-out-expo;
 }
 
 .grid-placeholder {

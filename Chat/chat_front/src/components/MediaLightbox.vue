@@ -24,7 +24,13 @@
         <div class="toolbar-right">
           <div class="zoom-group">
             <button type="button" class="lb-icon-btn" aria-label="Zoom out" @click="zoomOut">−</button>
-            <button type="button" class="zoom-label-btn" :title="t('media.resetZoom')" @click="scale = 1">
+            <button
+              type="button"
+              class="zoom-label-btn"
+              data-testid="lightbox-zoom-label"
+              :title="t('media.resetZoom')"
+              @click="scale = 1"
+            >
               {{ Math.round(scale * 100) }}%
             </button>
             <button type="button" class="lb-icon-btn" aria-label="Zoom in" @click="zoomIn">+</button>
@@ -55,8 +61,11 @@
           :src="imageUrl"
           :alt="fileName"
           class="lightbox-img"
+          :class="{ 'is-zoomed': scale > 1.05 }"
+          data-testid="lightbox-image"
           :style="{ transform: `scale(${scale})` }"
           draggable="false"
+          @dblclick="toggleDoubleClickZoom"
           @contextmenu.prevent
         >
       </div>
@@ -89,6 +98,10 @@ function zoomIn(): void {
 
 function zoomOut(): void {
   scale.value = Math.max(0.5, Number((scale.value - 0.25).toFixed(2)));
+}
+
+function toggleDoubleClickZoom(): void {
+  scale.value = scale.value > 1.05 ? 1 : 2;
 }
 
 function handleWheelZoom(event: WheelEvent): void {
@@ -140,14 +153,34 @@ onBeforeUnmount(() => {
 <style scoped lang="less">
 @import '@/styles/variables.less';
 
-.lb-fade-enter-active,
+.lb-fade-enter-active {
+  transition: opacity @dur-base @ease-out-expo;
+
+  .lightbox-stage {
+    transition:
+      opacity @dur-base @ease-out-expo,
+      transform @dur-base @ease-out-expo;
+  }
+}
+
 .lb-fade-leave-active {
-  transition: opacity 0.2s ease;
+  transition: opacity @dur-fast ease;
+
+  .lightbox-stage {
+    transition:
+      opacity @dur-fast ease,
+      transform @dur-fast ease;
+  }
 }
 
 .lb-fade-enter-from,
 .lb-fade-leave-to {
   opacity: 0;
+
+  .lightbox-stage {
+    opacity: 0;
+    transform: scale(0.94);
+  }
 }
 
 .lightbox-backdrop {
@@ -324,8 +357,13 @@ onBeforeUnmount(() => {
   max-width: 90vw;
   max-height: 82vh;
   object-fit: contain;
+  cursor: zoom-in;
   transition: transform 0.18s @ease-spring;
   border-radius: 14px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+
+  &.is-zoomed {
+    cursor: zoom-out;
+  }
 }
 </style>

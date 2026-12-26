@@ -25,6 +25,7 @@
 | **V1.5** | 已落盘（4/4 阶段全量完成） | 1v1 真端对端加密语音/视频通话（WebRTC DTLS-SRTP + Signal 加密信令 + STUN/TURN + 画中画通话 UI）与 Android 原生 App 打包（Capacitor 工程、WebView 权限桥接与 APK 构建流水线） | [`v1.5/01-V1.5-WEBRTC-CALLS-AND-ANDROID-CAPACITOR.md`](./v1.5/01-V1.5-WEBRTC-CALLS-AND-ANDROID-CAPACITOR.md) |
 | **V1.5.1** | 已落盘（3/3 阶段全量完成） | V1.5 视觉与安全质感统一精修：重绘通话浮层/来电卡/PiP 胶囊去除霓虹与糖果渐变、顶栏入口分组、登录页引导收敛、重绘 Android 极简深空安全启动图标与启动页 | [`v1.5/02-V1.5.1-VISUAL-SECURITY-POLISH.md`](./v1.5/02-V1.5.1-VISUAL-SECURITY-POLISH.md) |
 | **V1.5.2** | 已落盘（5/5 阶段全量完成，含 audit 收口） | 全量 22 项深度审计缺陷清零（4 P0 + 10 P1 + 8 P2）：修复通话单例覆盖、安全码抽屉空白、Signal 密钥自愈与离线死循环、Android 混合内容拦截、错误显性化、会话清理与后端安全/迁移对齐 | [`v1.5/03-V1.5.2-CRITICAL-BUGFIXES.md`](./v1.5/03-V1.5.2-CRITICAL-BUGFIXES.md) |
+| **V1.5.3** | 已落盘（4/4 阶段全量完成） | 全站界面美化、动效系统与交互细节精雕：全局动效令牌与无障碍降级、路由/主题平滑过渡、锁屏输错抖动、移动端原生推入导航、对方正在输入气泡、录音动态声波、抽屉骨架屏与灯箱双击缩放 | [`v1.5/04-V1.5.3-UI-ANIMATION-AND-EXPERIENCE-POLISH.md`](./v1.5/04-V1.5.3-UI-ANIMATION-AND-EXPERIENCE-POLISH.md) |
 | **V2.0** | 待规划 | 加密群聊（Sender Keys / MLS）、多设备扫码同步、可选 Web3 防垃圾插件 | 预留 |
 
 ## 使用流程（配合 Antigravity）
