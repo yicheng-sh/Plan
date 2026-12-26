@@ -159,25 +159,27 @@
 
   <Transition name="bar-slide">
     <div v-if="inChatSearchOpen" class="inchat-search-bar">
-      <ChatIcon name="search" :size="15" class="inchat-search-icon" />
-      <input
-        ref="searchInputRef"
-        :value="inChatSearchQuery"
-        type="text"
-        class="inchat-search-input"
-        data-testid="inchat-search-input"
-        :placeholder="t('chat.searchInChatPlaceholder')"
-        @input="$emit('update:inChatSearchQuery', ($event.target as HTMLInputElement).value)"
-        @keydown.enter="onSearchEnter"
-        @keydown.esc.prevent="$emit('close-search')"
-      >
-      <span v-if="inChatSearchQuery.trim()" class="inchat-search-count">
-        {{
-          inChatMatchCount > 0
-            ? `${inChatMatchIndex + 1} / ${inChatMatchCount}`
-            : t('chat.searchNoMatch')
-        }}
-      </span>
+      <div class="inchat-search-capsule">
+        <ChatIcon name="search" :size="15" class="inchat-search-icon" />
+        <input
+          ref="searchInputRef"
+          :value="inChatSearchQuery"
+          type="text"
+          class="inchat-search-input"
+          data-testid="inchat-search-input"
+          :placeholder="t('chat.searchInChatPlaceholder')"
+          @input="$emit('update:inChatSearchQuery', ($event.target as HTMLInputElement).value)"
+          @keydown.enter="onSearchEnter"
+          @keydown.esc.prevent="$emit('close-search')"
+        >
+        <span v-if="inChatSearchQuery.trim()" class="inchat-search-count">
+          {{
+            inChatMatchCount > 0
+              ? `${inChatMatchIndex + 1} / ${inChatMatchCount}`
+              : t('chat.searchNoMatch')
+          }}
+        </span>
+      </div>
       <button
         type="button"
         class="icon-btn-sm"
@@ -348,11 +350,23 @@ defineExpose({ focusSearchInput });
   background: transparent;
   color: @text-secondary;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition:
+    background-color @dur-fast ease,
+    color @dur-fast ease,
+    transform @dur-fast @ease-spring;
 
   &:hover:not(:disabled) {
     background-color: @bg-hover;
     color: @text-primary;
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 
   &:disabled {
@@ -373,10 +387,23 @@ defineExpose({ focusSearchInput });
   background: transparent;
   color: @text-muted;
   cursor: pointer;
+  transition:
+    background-color @dur-fast ease,
+    color @dur-fast ease,
+    transform @dur-fast @ease-spring;
 
   &:hover:not(:disabled) {
     background-color: @bg-hover;
     color: @text-primary;
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 
   &:disabled {
@@ -515,11 +542,33 @@ defineExpose({ focusSearchInput });
 .inchat-search-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 16px;
+  gap: 6px;
+  padding: 8px 16px;
   background-color: @bg-surface;
   border-bottom: 1px solid @border-color;
   flex-shrink: 0;
+}
+
+.inchat-search-capsule {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background-color: @bg-subtle;
+  border: 1px solid @border-subtle;
+  border-radius: 999px;
+  padding: 5px 12px;
+  transition:
+    border-color @dur-fast ease,
+    background-color @dur-fast ease,
+    box-shadow @dur-fast ease;
+
+  &:focus-within {
+    border-color: @accent-color;
+    background-color: @bg-surface;
+    box-shadow: 0 0 0 3px @accent-soft;
+  }
 }
 
 .bar-slide-enter-active,
@@ -587,6 +636,20 @@ defineExpose({ focusSearchInput });
     min-width: 34px;
     height: 34px;
     padding: 0 6px;
+  }
+}
+
+@media (max-width: 420px) {
+  .header-left {
+    gap: 8px;
+  }
+
+  .header-divider {
+    display: none;
+  }
+
+  .peer-name {
+    font-size: 14px;
   }
 }
 </style>

@@ -1205,15 +1205,23 @@ defineExpose({
 }
 
 .date-divider {
+  position: sticky;
+  top: 6px;
+  z-index: 8;
+  pointer-events: none;
   display: flex;
   justify-content: center;
-  margin: 6px 0 4px;
+  margin: 8px 0 6px;
 }
 
 .date-pill {
   font-size: 11.5px;
+  font-weight: 500;
   color: @text-secondary;
-  background-color: @bg-surface;
+  background: @glass-bg;
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  border: 1px solid @glass-border;
   box-shadow: @bubble-shadow;
   padding: 3px 12px;
   border-radius: 999px;
@@ -1572,6 +1580,20 @@ defineExpose({
   margin-bottom: 6px;
   cursor: pointer;
   text-align: left;
+  transition: background-color @dur-fast ease;
+
+  &:hover {
+    background-color: @accent-soft;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+}
+
+.is-out .reply-quote {
+  background-color: rgba(37, 99, 235, 0.12);
 }
 
 .quote-author {
@@ -1989,6 +2011,12 @@ defineExpose({
 @media (max-width: 767px) {
   .message-list {
     padding: 16px 12px 14px;
+  }
+
+  .contract-card {
+    max-width: 100%;
+    padding: 14px 16px;
+    margin: 2px 0 10px;
   }
 
   .bubble-wrap {

@@ -591,10 +591,23 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
   background: transparent;
   color: @text-muted;
   cursor: pointer;
+  transition:
+    background-color @dur-fast ease,
+    color @dur-fast ease,
+    transform @dur-fast @ease-spring;
 
   &:hover {
     background-color: @bg-hover;
     color: @text-primary;
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 }
 
@@ -715,7 +728,7 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
   justify-content: center;
   gap: 10px;
   padding: 8px 20px calc(16px + env(safe-area-inset-bottom));
-  background: transparent;
+  background: linear-gradient(to top, @bg-page 68%, transparent);
   flex-shrink: 0;
 }
 
@@ -807,6 +820,7 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
 
 .voice-recording-bar {
   flex: 1;
+  max-width: 768px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -814,6 +828,8 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
   padding: 8px 14px;
   border-radius: 24px;
   background-color: @composer-bg;
+  border: 1px solid @glass-border;
+  box-shadow: @bubble-shadow, @top-highlight;
 }
 
 .voice-rec-status {
@@ -924,11 +940,23 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
   color: @text-secondary;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition:
+    background-color @dur-fast ease,
+    color @dur-fast ease,
+    transform @dur-fast @ease-spring;
 
   &:hover:not(:disabled) {
     background-color: @bg-hover;
     color: @text-primary;
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 
   &.capsule-burn-btn.active {
@@ -1041,7 +1069,12 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
   }
 
   &:active:not(:disabled) {
-    transform: scale(0.93);
+    transform: scale(0.92);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 
   &:disabled {
@@ -1082,6 +1115,32 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
   .attachment-actions {
     width: 100%;
     justify-content: flex-end;
+  }
+}
+
+@media (max-width: 480px) {
+  .batch-capsule {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    border-radius: 18px;
+  }
+
+  .batch-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 420px) {
+  .composer-capsule {
+    gap: 2px;
+    padding: 4px 6px;
+  }
+
+  .capsule-icon-btn {
+    min-width: 30px;
+    height: 30px;
+    padding: 0 5px;
   }
 }
 </style>
