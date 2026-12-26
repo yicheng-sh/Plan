@@ -211,7 +211,14 @@
             :class="{ active: activeTab === 'chats' }"
             @click="activeTab = 'chats'"
           >
-            {{ t('sidebar.chatsTab', { count: peerConversations.length }) }}
+            <span>{{ t('sidebar.chatsTab', { count: peerConversations.length }) }}</span>
+            <span
+              v-if="totalUnreadChatsCount > 0"
+              class="tab-badge tab-badge-primary"
+              data-testid="chats-unread-badge"
+            >
+              {{ totalUnreadChatsCount > 99 ? '99+' : totalUnreadChatsCount }}
+            </span>
           </button>
           <button
             type="button"
@@ -281,6 +288,7 @@
                 :name="conv.peerNickname || conv.peerUsername"
                 :seed="conv.peerId"
                 :size="44"
+                :online="isPeerOnline(conv.peerId)"
                 :verified="Boolean(conv.safetyVerifiedDigits)"
               />
 
@@ -305,7 +313,14 @@
                   <span class="item-preview">
                     <span v-if="conv.muted" class="tag-inline">{{ t('sidebar.mutedTag') }}</span>
                     <span v-if="isBlocked(conv.peerId)" class="tag-inline tag-blocked">{{ t('sidebar.blockedTag') }}</span>
-                    <template v-if="activePeerId !== conv.peerId && conv.draftText && conv.draftText.trim()">
+                    <span
+                      v-if="isPeerTyping(conv.peerId)"
+                      class="typing-preview"
+                      data-testid="sidebar-typing-preview"
+                    >
+                      {{ t('chat.typing') }}
+                    </span>
+                    <template v-else-if="activePeerId !== conv.peerId && conv.draftText && conv.draftText.trim()">
                       <span class="tag-draft">{{ t('sidebar.draftTag') }}</span>
                       {{ conv.draftText.trim().slice(0, 48) }}
                     </template>
@@ -323,33 +338,35 @@
                 </div>
               </div>
 
-              <el-dropdown
-                trigger="click"
-                @command="(cmd: string) => handleConvAction(cmd, conv)"
-              >
-                <button
-                  type="button"
-                  class="more-btn"
-                  aria-label="Conversation actions"
-                  @click.stop
+              <div class="conv-more-wrap">
+                <el-dropdown
+                  trigger="click"
+                  @command="(cmd: string) => handleConvAction(cmd, conv)"
                 >
-                  <ChatIcon name="more-vertical" :size="16" />
-                </button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item command="pin">
-                      {{ conv.pinned ? t('sidebar.unpin') : t('sidebar.pin') }}
-                    </el-dropdown-item>
-                    <el-dropdown-item command="mute">
-                      {{ conv.muted ? t('sidebar.unmute') : t('sidebar.mute') }}
-                    </el-dropdown-item>
-                    <el-dropdown-item command="block">
-                      {{ isBlocked(conv.peerId) ? t('sidebar.unblock') : t('sidebar.block') }}
-                    </el-dropdown-item>
-                    <el-dropdown-item divided command="delete">{{ t('sidebar.deleteLocal') }}</el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
+                  <button
+                    type="button"
+                    class="more-btn"
+                    aria-label="Conversation actions"
+                    @click.stop
+                  >
+                    <ChatIcon name="more-vertical" :size="16" />
+                  </button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="pin">
+                        {{ conv.pinned ? t('sidebar.unpin') : t('sidebar.pin') }}
+                      </el-dropdown-item>
+                      <el-dropdown-item command="mute">
+                        {{ conv.muted ? t('sidebar.unmute') : t('sidebar.mute') }}
+                      </el-dropdown-item>
+                      <el-dropdown-item command="block">
+                        {{ isBlocked(conv.peerId) ? t('sidebar.unblock') : t('sidebar.block') }}
+                      </el-dropdown-item>
+                      <el-dropdown-item divided command="delete">{{ t('sidebar.deleteLocal') }}</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </div>
             </div>
           </div>
 
@@ -427,6 +444,7 @@
                 :name="contact.nickname || contact.username"
                 :seed="contact.peer_id"
                 :size="42"
+                :online="isPeerOnline(contact.peer_id)"
               />
 
               <div class="item-body">
@@ -439,23 +457,25 @@
                 </div>
               </div>
 
-              <el-dropdown
-                trigger="click"
-                @command="(cmd: string) => handleContactAction(cmd, contact)"
-              >
-                <button type="button" class="more-btn" aria-label="Contact actions" @click.stop>
-                  <ChatIcon name="more-vertical" :size="16" />
-                </button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item command="chat">{{ t('sidebar.openChat') }}</el-dropdown-item>
-                    <el-dropdown-item command="block">
-                      {{ contact.status === 2 ? t('sidebar.unblock') : t('sidebar.block') }}
-                    </el-dropdown-item>
-                    <el-dropdown-item divided command="remove">{{ t('sidebar.removeContact') }}</el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
+              <div class="conv-more-wrap">
+                <el-dropdown
+                  trigger="click"
+                  @command="(cmd: string) => handleContactAction(cmd, contact)"
+                >
+                  <button type="button" class="more-btn" aria-label="Contact actions" @click.stop>
+                    <ChatIcon name="more-vertical" :size="16" />
+                  </button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="chat">{{ t('sidebar.openChat') }}</el-dropdown-item>
+                      <el-dropdown-item command="block">
+                        {{ contact.status === 2 ? t('sidebar.unblock') : t('sidebar.block') }}
+                      </el-dropdown-item>
+                      <el-dropdown-item divided command="remove">{{ t('sidebar.removeContact') }}</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </div>
             </div>
           </div>
         </Transition>
@@ -515,7 +535,7 @@ import {
   type LocalConversation,
   type PublicUserSummary
 } from '@/types/contact';
-import type { LocalMessage } from '@/types/message';
+import type { LocalMessage, PeerPresence } from '@/types/message';
 import { logger } from '@/utils/logger';
 
 defineEmits<{
@@ -557,7 +577,28 @@ const savedConversation = computed(() =>
 const peerConversations = computed(() =>
   conversations.value.filter((c) => !currentUser.value || c.peerId !== currentUser.value.id)
 );
+const totalUnreadChatsCount = computed(() =>
+  peerConversations.value.reduce(
+    (sum, conv) => (conv.muted ? sum : sum + Math.max(0, conv.unreadCount)),
+    0
+  )
+);
 const activePeerId = computed(() => store.state.activePeerId as number | null);
+
+function isPeerOnline(peerId: number): boolean {
+  const getter = store.getters.peerPresence as
+    | ((id: number) => PeerPresence | undefined)
+    | undefined;
+  if (typeof getter !== 'function') return false;
+  const p = getter(peerId);
+  return Boolean(p && !p.hidden && p.online);
+}
+
+function isPeerTyping(peerId: number): boolean {
+  const getter = store.getters.isPeerTyping as ((id: number) => boolean) | undefined;
+  if (typeof getter !== 'function') return false;
+  return Boolean(getter(peerId));
+}
 
 const canOfferRemoteLookup = computed(() => {
   const q = trimmedSearchQuery.value;
@@ -1023,8 +1064,13 @@ onBeforeUnmount(() => {
   color: #ffffff;
   font-size: 10.5px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   animation: badge-pop 240ms @ease-spring both;
+
+  &.tab-badge-primary {
+    background-color: @accent-color;
+  }
 }
 
 .sidebar-workspace {
@@ -1159,7 +1205,10 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: opacity 0.14s ease, background-color 0.14s ease;
+  transition:
+    opacity @dur-fast ease,
+    background-color @dur-fast ease,
+    transform @dur-fast @ease-spring;
 
   &.accept {
     background-color: @accent-color;
@@ -1181,6 +1230,15 @@ onBeforeUnmount(() => {
     }
   }
 
+  &:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+
   &:disabled {
     opacity: 0.5;
     cursor: not-allowed;
@@ -1199,11 +1257,23 @@ onBeforeUnmount(() => {
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition:
+    background-color @dur-fast ease,
+    color @dur-fast ease,
+    transform @dur-fast @ease-spring;
 
   &:hover {
     background-color: @bg-hover;
     color: @accent-color;
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 }
 
@@ -1406,10 +1476,26 @@ onBeforeUnmount(() => {
   font-weight: 600;
   color: @text-secondary;
   cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform @dur-fast @ease-spring;
 
   &:hover {
     color: @text-primary;
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 
   &.active {
@@ -1442,7 +1528,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 10px 10px;
+  padding: 10px 12px;
   margin-bottom: 2px;
   border-radius: @radius-md;
   cursor: pointer;
@@ -1576,6 +1662,11 @@ onBeforeUnmount(() => {
   margin-right: 4px;
 }
 
+.typing-preview {
+  color: @accent-color;
+  font-weight: 500;
+}
+
 .unread-badge {
   min-width: 20px;
   height: 20px;
@@ -1597,6 +1688,13 @@ onBeforeUnmount(() => {
   }
 }
 
+.conv-more-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .more-btn {
   width: 28px;
   height: 28px;
@@ -1614,6 +1712,38 @@ onBeforeUnmount(() => {
   &:hover {
     background-color: @bg-subtle;
     color: @text-primary;
+    opacity: 1;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+}
+
+@media (min-width: 768px) {
+  .conv-more-wrap {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 4;
+    opacity: 0;
+    pointer-events: none;
+    border-radius: 999px;
+    background: @bg-elevated;
+    box-shadow: @bubble-shadow;
+    border: 1px solid @glass-border;
+    transition: opacity @dur-fast ease;
+  }
+
+  .conv-item:hover .conv-more-wrap,
+  .conv-item:focus-within .conv-more-wrap {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .conv-more-wrap .more-btn {
     opacity: 1;
   }
 }
@@ -1688,6 +1818,10 @@ onBeforeUnmount(() => {
   .sidebar {
     width: 100%;
     border-right: none;
+  }
+
+  .search-kbd {
+    display: none;
   }
 
   .more-btn {
