@@ -32,7 +32,7 @@ html[data-theme='light'] {
   --chat-text-primary: #0f172a;
   --chat-text-secondary: #475569;
   --chat-text-muted: #8b95a5;
-  --chat-border-color: rgba(15, 23, 42, 0.075);
+  --chat-border-color: rgba(15, 23, 42, 0.10);
   --chat-border-subtle: rgba(15, 23, 42, 0.045);
   --chat-accent-color: #2563eb;
   --chat-accent-hover: #1d4ed8;
@@ -69,7 +69,7 @@ html[data-theme='dark'] {
   --chat-success-border: rgba(16, 185, 129, 0.30);
   --chat-success-text: #34d399;
   --chat-glass-bg: rgba(24, 34, 52, 0.88);
-  --chat-glass-border: rgba(255, 255, 255, 0.07);
+  --chat-glass-border: rgba(255, 255, 255, 0.11);
   --chat-elevated-shadow: 0 16px 40px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
   --chat-verified-color: #10b981;
   --chat-verified-bg: rgba(16, 185, 129, 0.16);
@@ -78,8 +78,8 @@ html[data-theme='dark'] {
   --chat-text-primary: #f1f5f9;
   --chat-text-secondary: #94a3b8;
   --chat-text-muted: #64748b;
-  --chat-border-color: rgba(255, 255, 255, 0.07);
-  --chat-border-subtle: rgba(255, 255, 255, 0.045);
+  --chat-border-color: rgba(255, 255, 255, 0.105);
+  --chat-border-subtle: rgba(255, 255, 255, 0.06);
   --chat-accent-color: #3b82f6;
   --chat-accent-hover: #60a5fa;
   --chat-accent-soft: rgba(59, 130, 246, 0.18);
@@ -94,9 +94,9 @@ html[data-theme='dark'] {
   --el-text-color-primary: #f1f5f9;
   --el-text-color-regular: #cbd5e1;
   --el-text-color-secondary: #94a3b8;
-  --el-border-color: rgba(255, 255, 255, 0.07);
-  --el-border-color-light: rgba(255, 255, 255, 0.06);
-  --el-border-color-lighter: rgba(255, 255, 255, 0.045);
+  --el-border-color: rgba(255, 255, 255, 0.105);
+  --el-border-color-light: rgba(255, 255, 255, 0.08);
+  --el-border-color-lighter: rgba(255, 255, 255, 0.06);
   --el-border-radius-base: 12px;
   --el-border-radius-small: 10px;
   color-scheme: dark;
@@ -211,12 +211,14 @@ html.theme-transitioning {
   box-shadow: @elevated-shadow, @top-highlight !important;
   overflow: hidden;
   padding: 0 !important;
+  margin: min(10vh, 72px) auto 24px !important;
   max-width: calc(100vw - 24px);
 }
 
 .el-dialog__header {
-  padding: 20px 24px 12px !important;
+  padding: 18px 52px 14px 22px !important;
   margin-right: 0 !important;
+  border-bottom: 1px solid @border-subtle;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -230,7 +232,7 @@ html.theme-transitioning {
 }
 
 .el-dialog__headerbtn {
-  top: 16px !important;
+  top: 14px !important;
   right: 16px !important;
   width: 32px !important;
   height: 32px !important;
@@ -257,7 +259,7 @@ html.theme-transitioning {
 }
 
 .el-dialog__body {
-  padding: 6px 24px 22px !important;
+  padding: 18px 22px 20px !important;
   color: @text-primary !important;
   max-height: calc(var(--app-dvh, 100dvh) - 140px);
   overflow-y: auto;
@@ -323,6 +325,7 @@ html.theme-transitioning {
   border: 1px solid @glass-border !important;
   border-radius: 16px !important;
   box-shadow: @elevated-shadow !important;
+  max-width: calc(100vw - 24px) !important;
   overflow: hidden;
 
   .el-popper__arrow {
@@ -410,13 +413,13 @@ html.theme-transitioning {
 .el-select__wrapper {
   background-color: @bg-subtle !important;
   border-radius: 12px !important;
-  box-shadow: inset 0 0 0 1px transparent !important;
+  box-shadow: inset 0 0 0 1px @border-color !important;
   padding: 4px 13px !important;
   min-height: 40px;
   transition: background-color 0.16s ease, box-shadow 0.18s ease !important;
 
   &:hover {
-    box-shadow: inset 0 0 0 1px @border-color !important;
+    box-shadow: inset 0 0 0 1px rgba(100, 116, 139, 0.35) !important;
   }
 
   &.is-focus,
@@ -438,7 +441,7 @@ html.theme-transitioning {
 .el-textarea__inner {
   background-color: @bg-subtle !important;
   border-radius: 14px !important;
-  box-shadow: inset 0 0 0 1px transparent !important;
+  box-shadow: inset 0 0 0 1px @border-color !important;
   padding: 10px 13px !important;
   color: @text-primary !important;
   font-size: 14px !important;
@@ -446,7 +449,7 @@ html.theme-transitioning {
   transition: background-color 0.16s ease, box-shadow 0.18s ease !important;
 
   &:hover {
-    box-shadow: inset 0 0 0 1px @border-color !important;
+    box-shadow: inset 0 0 0 1px rgba(100, 116, 139, 0.35) !important;
   }
 
   &:focus {
@@ -627,15 +630,87 @@ html.theme-transitioning {
   border-radius: 14px !important;
   border: 1px solid @border-subtle !important;
   padding: 11px 14px !important;
+
+  .el-alert__title {
+    font-weight: 600 !important;
+    line-height: 1.45 !important;
+  }
+
+  .el-alert__description {
+    color: @text-secondary !important;
+    line-height: 1.5 !important;
+  }
+
+  &.el-alert--info {
+    background-color: @accent-soft !important;
+    border-color: rgba(59, 130, 246, 0.24) !important;
+    color: @accent-color !important;
+
+    .el-alert__title,
+    .el-alert__icon {
+      color: @accent-color !important;
+    }
+  }
+
+  &.el-alert--warning {
+    background-color: @burn-bg !important;
+    border-color: rgba(234, 88, 12, 0.24) !important;
+    color: @burn-color !important;
+
+    .el-alert__title,
+    .el-alert__icon {
+      color: @burn-color !important;
+    }
+  }
+
+  &.el-alert--error {
+    background-color: @danger-soft !important;
+    border-color: rgba(239, 68, 68, 0.24) !important;
+    color: @danger-color !important;
+
+    .el-alert__title,
+    .el-alert__icon {
+      color: @danger-color !important;
+    }
+  }
+
+  &.el-alert--success {
+    background-color: @verified-bg !important;
+    border-color: @success-border !important;
+    color: @success-text !important;
+
+    .el-alert__title,
+    .el-alert__icon {
+      color: @success-text !important;
+    }
+  }
 }
 
 .el-message-box {
   background: @bg-elevated !important;
   backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
   border: 1px solid @glass-border !important;
   border-radius: @radius-xl !important;
   box-shadow: @elevated-shadow !important;
-  padding: 18px 20px !important;
+  width: min(420px, calc(100vw - 32px)) !important;
+  max-width: calc(100vw - 32px) !important;
+  padding: 20px 22px !important;
+}
+
+.el-message-box__header {
+  padding: 0 28px 10px 0 !important;
+}
+
+.el-message-box__content {
+  padding: 6px 0 16px !important;
+}
+
+.el-message-box__btns {
+  padding-top: 4px !important;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 .el-message-box__title {
@@ -683,6 +758,7 @@ html.theme-transitioning {
   border: 1px solid @glass-border !important;
   border-radius: 18px !important;
   box-shadow: @elevated-shadow !important;
+  max-width: calc(100vw - 24px) !important;
   padding: 10px !important;
 }
 
@@ -694,11 +770,11 @@ html.theme-transitioning {
   }
 
   .el-dialog__header {
-    padding: 16px 18px 10px !important;
+    padding: 16px 50px 12px 18px !important;
   }
 
   .el-dialog__body {
-    padding: 6px 18px 18px !important;
+    padding: 14px 18px 18px !important;
     max-height: calc(var(--app-dvh, 100dvh) - 120px);
   }
 
