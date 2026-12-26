@@ -1,267 +1,277 @@
 <template>
-  <!-- 多选模式底部胶囊批量操作栏 -->
-  <footer v-if="selectionMode" class="composer batch-bar" data-testid="batch-action-bar">
-    <div class="batch-capsule">
-      <div class="batch-info">
-        {{ t('chat.selectedCount', { count: selectedCount }) }}
-      </div>
-      <div class="batch-actions">
-        <button
-          type="button"
-          class="batch-pill-btn primary"
-          :disabled="selectedCount === 0 || batchBusy"
-          @click="$emit('batch-forward')"
-        >
-          <ChatIcon name="forward" :size="15" />
-          <span>{{ t('chat.batchForward') }}</span>
-        </button>
-        <button
-          type="button"
-          class="batch-pill-btn danger"
-          :disabled="selectedCount === 0 || batchBusy"
-          @click="$emit('batch-delete')"
-        >
-          <ChatIcon name="trash" :size="15" />
-          <span>{{ t('chat.batchDelete') }}</span>
-        </button>
-        <button
-          type="button"
-          class="batch-pill-btn ghost"
-          :disabled="batchBusy"
-          @click="$emit('exit-select')"
-        >
-          <ChatIcon name="x" :size="15" />
-          <span>{{ t('chat.exitSelect') }}</span>
-        </button>
-      </div>
-    </div>
-  </footer>
-
-  <template v-else>
-    <!-- 编辑提示条 -->
-    <div v-if="editingTarget" class="reply-bar edit-bar">
-      <div class="reply-bar-info">
-        <ChatIcon name="edit-2" :size="13" class="edit-bar-icon" />
-        <span class="reply-bar-label">{{ t('chat.editingLabel') }}</span>
-        <span class="reply-bar-text">{{ editingTarget.plaintextPayload.text }}</span>
-      </div>
-      <button type="button" class="icon-btn-sm" :aria-label="t('common.cancel')" @click="$emit('cancel-edit')">
-        <ChatIcon name="x" :size="16" />
-      </button>
-    </div>
-
-    <!-- 回复预览条 -->
-    <div v-else-if="replyTarget" class="reply-bar">
-      <div class="reply-bar-info">
-        <span class="reply-bar-label">
-          {{
-            t('chat.replyingTo', {
-              name: replyTarget.direction === 'out' ? t('chat.selfLabel') : conversation.peerNickname
-            })
-          }}
-        </span>
-        <span class="reply-bar-text">{{ replyTarget.plaintextPayload.text || replyTarget.plaintextPayload.media?.name }}</span>
-      </div>
-      <button type="button" class="icon-btn-sm" :aria-label="t('common.close')" @click="$emit('cancel-reply')">
-        <ChatIcon name="x" :size="16" />
-      </button>
-    </div>
-
-    <!-- 待发送加密附件预览条（图片展示 56x56 缩略图 + 配文输入框） -->
-    <div v-if="pendingFile" class="attachment-bar" data-testid="pending-attachment-bar">
-      <img
-        v-if="isPendingImage && pendingThumbUrl"
-        :src="pendingThumbUrl"
-        :alt="pendingFile.name"
-        class="attachment-thumb"
-        data-testid="pending-image-thumb"
-      >
-      <div class="attachment-info">
-        <span class="attachment-name">
-          <ChatIcon :name="isPendingImage ? 'image' : 'paperclip'" :size="14" />
-          <span>{{ pendingFile.name }} ({{ formatFileSize(pendingFile.size) }})</span>
-        </span>
-        <div v-if="isPendingImage" class="attachment-options">
-          <el-checkbox
-            :model-value="pendingViewOnce"
-            size="small"
-            @update:model-value="$emit('update:pendingViewOnce', Boolean($event))"
-          >
-            {{ t('chat.viewOnceCheckbox') }}
-          </el-checkbox>
-          <el-checkbox
-            :model-value="pendingCompress"
-            size="small"
-            @update:model-value="$emit('update:pendingCompress', Boolean($event))"
-          >
-            {{ t('chat.compressCheckbox') }}
-          </el-checkbox>
+  <Transition name="composer-mode" mode="out-in">
+    <!-- 多选模式底部胶囊批量操作栏 -->
+    <footer v-if="selectionMode" key="batch-mode" class="composer batch-bar" data-testid="batch-action-bar">
+      <div class="batch-capsule">
+        <div class="batch-info">
+          {{ t('chat.selectedCount', { count: selectedCount }) }}
         </div>
-        <input
-          v-if="isPendingImage"
-          :value="pendingCaption"
-          type="text"
-          maxlength="1000"
-          class="attachment-caption-input"
-          data-testid="pending-caption-input"
-          :placeholder="t('media.captionPlaceholder')"
-          :disabled="uploadingMedia"
-          @input="$emit('update:pendingCaption', ($event.target as HTMLInputElement).value)"
-          @keydown.enter.prevent="$emit('send-media')"
-        >
-        <el-progress v-if="uploadingMedia" :percentage="uploadProgress" :stroke-width="5" />
-      </div>
-      <div class="attachment-actions">
-        <el-button size="small" :disabled="uploadingMedia" @click="$emit('clear-pending-file')">
-          {{ t('common.cancel') }}
-        </el-button>
-        <el-button size="small" type="primary" :loading="uploadingMedia" @click="$emit('send-media')">
-          {{ t('chat.encryptAndSend') }}
-        </el-button>
-      </div>
-    </div>
-
-    <!-- 加密语音录制条 / 胶囊式一体输入区 -->
-    <footer class="composer">
-      <input
-        ref="fileInputRef"
-        type="file"
-        class="hidden-file-input"
-        @change="handleFileInputChange"
-      >
-
-      <template v-if="isRecording">
-        <div class="voice-recording-bar">
-          <div class="voice-rec-status">
-            <span class="rec-dot" />
-            <span class="rec-label">{{ t('chat.voiceRecording') }}</span>
-            <span class="rec-timer">{{ formatVoiceTimer(voiceDurationSec) }}</span>
-          </div>
-          <div class="voice-rec-actions">
-            <el-button size="small" :disabled="uploadingVoice" @click="$emit('cancel-voice')">
-              {{ t('chat.voiceCancel') }}
-            </el-button>
-            <el-button size="small" type="primary" :loading="uploadingVoice" @click="$emit('finish-voice')">
-              {{ t('chat.voiceSend') }}
-            </el-button>
-          </div>
-        </div>
-      </template>
-
-      <template v-else>
-        <div class="composer-capsule">
+        <div class="batch-actions">
           <button
             type="button"
-            class="capsule-icon-btn"
-            :aria-label="t('chat.attachFile')"
-            :title="t('chat.attachFile')"
-            @click="triggerFilePicker"
+            class="batch-pill-btn primary"
+            :disabled="selectedCount === 0 || batchBusy"
+            @click="$emit('batch-forward')"
           >
-            <ChatIcon name="paperclip" :size="20" />
+            <ChatIcon name="forward" :size="15" />
+            <span>{{ t('chat.batchForward') }}</span>
           </button>
+          <button
+            type="button"
+            class="batch-pill-btn danger"
+            :disabled="selectedCount === 0 || batchBusy"
+            @click="$emit('batch-delete')"
+          >
+            <ChatIcon name="trash" :size="15" />
+            <span>{{ t('chat.batchDelete') }}</span>
+          </button>
+          <button
+            type="button"
+            class="batch-pill-btn ghost"
+            :disabled="batchBusy"
+            @click="$emit('exit-select')"
+          >
+            <ChatIcon name="x" :size="15" />
+            <span>{{ t('chat.exitSelect') }}</span>
+          </button>
+        </div>
+      </div>
+    </footer>
 
-          <div class="composer-input-wrap">
-            <textarea
-              ref="textareaRef"
-              :value="draftText"
-              class="composer-textarea"
-              rows="1"
-              :maxlength="MAX_TEXT_LEN"
-              :placeholder="t('chat.composerPlaceholder')"
-              @input="onTextareaInput"
-              @keydown="onTextareaKeydown"
-              @paste="onTextareaPaste"
-              @focus="$emit('focus')"
-            />
-            <span v-if="draftText.length > 3500" class="char-counter">
-              {{ draftText.length }} / {{ MAX_TEXT_LEN }}
-            </span>
+    <div v-else key="compose-mode" class="composer-stack">
+      <!-- 编辑提示条 / 回复预览条平滑展开 -->
+      <Transition name="composer-panel" mode="out-in">
+        <div v-if="editingTarget" key="edit-bar" class="reply-bar edit-bar">
+          <div class="reply-bar-info">
+            <ChatIcon name="edit-2" :size="13" class="edit-bar-icon" />
+            <span class="reply-bar-label">{{ t('chat.editingLabel') }}</span>
+            <span class="reply-bar-text">{{ editingTarget.plaintextPayload.text }}</span>
           </div>
+          <button type="button" class="icon-btn-sm" :aria-label="t('common.cancel')" @click="$emit('cancel-edit')">
+            <ChatIcon name="x" :size="16" />
+          </button>
+        </div>
 
-          <el-popover placement="top-end" :width="280" trigger="click">
-            <template #reference>
-              <button
-                type="button"
-                class="capsule-icon-btn"
-                :aria-label="t('chat.emoji')"
-                :title="t('chat.emoji')"
+        <div v-else-if="replyTarget" key="reply-bar" class="reply-bar">
+          <div class="reply-bar-info">
+            <span class="reply-bar-label">
+              {{
+                t('chat.replyingTo', {
+                  name: replyTarget.direction === 'out' ? t('chat.selfLabel') : conversation.peerNickname
+                })
+              }}
+            </span>
+            <span class="reply-bar-text">{{ replyTarget.plaintextPayload.text || replyTarget.plaintextPayload.media?.name }}</span>
+          </div>
+          <button type="button" class="icon-btn-sm" :aria-label="t('common.close')" @click="$emit('cancel-reply')">
+            <ChatIcon name="x" :size="16" />
+          </button>
+        </div>
+      </Transition>
+
+      <!-- 待发送加密附件预览条（图片展示 56x56 缩略图 + 配文输入框） -->
+      <Transition name="composer-panel">
+        <div v-if="pendingFile" class="attachment-bar" data-testid="pending-attachment-bar">
+          <img
+            v-if="isPendingImage && pendingThumbUrl"
+            :src="pendingThumbUrl"
+            :alt="pendingFile.name"
+            class="attachment-thumb"
+            data-testid="pending-image-thumb"
+          >
+          <div class="attachment-info">
+            <span class="attachment-name">
+              <ChatIcon :name="isPendingImage ? 'image' : 'paperclip'" :size="14" />
+              <span>{{ pendingFile.name }} ({{ formatFileSize(pendingFile.size) }})</span>
+            </span>
+            <div v-if="isPendingImage" class="attachment-options">
+              <el-checkbox
+                :model-value="pendingViewOnce"
+                size="small"
+                @update:model-value="$emit('update:pendingViewOnce', Boolean($event))"
               >
-                <ChatIcon name="smile" :size="20" />
-              </button>
-            </template>
-            <div class="emoji-grid">
-              <button
-                v-for="emoji in EMOJI_LIST"
-                :key="emoji"
-                type="button"
-                class="emoji-cell"
-                @click="appendEmoji(emoji)"
+                {{ t('chat.viewOnceCheckbox') }}
+              </el-checkbox>
+              <el-checkbox
+                :model-value="pendingCompress"
+                size="small"
+                @update:model-value="$emit('update:pendingCompress', Boolean($event))"
               >
-                {{ emoji }}
-              </button>
+                {{ t('chat.compressCheckbox') }}
+              </el-checkbox>
             </div>
-          </el-popover>
+            <input
+              v-if="isPendingImage"
+              :value="pendingCaption"
+              type="text"
+              maxlength="1000"
+              class="attachment-caption-input"
+              data-testid="pending-caption-input"
+              :placeholder="t('media.captionPlaceholder')"
+              :disabled="uploadingMedia"
+              @input="$emit('update:pendingCaption', ($event.target as HTMLInputElement).value)"
+              @keydown.enter.prevent="$emit('send-media')"
+            >
+            <el-progress v-if="uploadingMedia" :percentage="uploadProgress" :stroke-width="5" />
+          </div>
+          <div class="attachment-actions">
+            <el-button size="small" :disabled="uploadingMedia" @click="$emit('clear-pending-file')">
+              {{ t('common.cancel') }}
+            </el-button>
+            <el-button size="small" type="primary" :loading="uploadingMedia" @click="$emit('send-media')">
+              {{ t('chat.encryptAndSend') }}
+            </el-button>
+          </div>
+        </div>
+      </Transition>
 
-          <el-dropdown trigger="click" placement="top-end" @command="(s: number) => $emit('burn-select', s)">
+      <!-- 加密语音录制条 / 胶囊式一体输入区 -->
+      <footer class="composer">
+        <input
+          ref="fileInputRef"
+          type="file"
+          class="hidden-file-input"
+          @change="handleFileInputChange"
+        >
+
+        <template v-if="isRecording">
+          <div class="voice-recording-bar">
+            <div class="voice-rec-status">
+              <span class="rec-dot" />
+              <span class="rec-label">{{ t('chat.voiceRecording') }}</span>
+              <div class="voice-waveform" aria-hidden="true">
+                <span v-for="barIdx in 7" :key="barIdx" class="wave-bar" :style="{ '--bar-idx': barIdx }" />
+              </div>
+              <span class="rec-timer">{{ formatVoiceTimer(voiceDurationSec) }}</span>
+            </div>
+            <div class="voice-rec-actions">
+              <el-button size="small" :disabled="uploadingVoice" @click="$emit('cancel-voice')">
+                {{ t('chat.voiceCancel') }}
+              </el-button>
+              <el-button size="small" type="primary" :loading="uploadingVoice" @click="$emit('finish-voice')">
+                {{ t('chat.voiceSend') }}
+              </el-button>
+            </div>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="composer-capsule">
             <button
               type="button"
-              class="capsule-icon-btn capsule-burn-btn"
-              :class="{ active: conversation.burnTtlSeconds > 0 }"
-              data-testid="quick-burn-btn"
-              :aria-label="t('chat.burnBtn')"
-              :title="t('chat.burnBtn')"
+              class="capsule-icon-btn"
+              :aria-label="t('chat.attachFile')"
+              :title="t('chat.attachFile')"
+              @click="triggerFilePicker"
             >
-              <ChatIcon name="flame" :size="20" />
-              <span v-if="conversation.burnTtlSeconds > 0" class="capsule-burn-badge">
-                {{ formatBurnCompact(conversation.burnTtlSeconds) }}
-              </span>
+              <ChatIcon name="paperclip" :size="20" />
             </button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item
-                  v-for="opt in BURN_DURATION_OPTIONS"
-                  :key="opt.seconds"
-                  :command="opt.seconds"
-                  :class="{ 'is-active-burn': conversation.burnTtlSeconds === opt.seconds }"
+
+            <div class="composer-input-wrap">
+              <textarea
+                ref="textareaRef"
+                :value="draftText"
+                class="composer-textarea"
+                rows="1"
+                :maxlength="MAX_TEXT_LEN"
+                :placeholder="t('chat.composerPlaceholder')"
+                @input="onTextareaInput"
+                @keydown="onTextareaKeydown"
+                @paste="onTextareaPaste"
+                @focus="$emit('focus')"
+              />
+              <span v-if="draftText.length > 3500" class="char-counter">
+                {{ draftText.length }} / {{ MAX_TEXT_LEN }}
+              </span>
+            </div>
+
+            <el-popover placement="top-end" :width="280" trigger="click">
+              <template #reference>
+                <button
+                  type="button"
+                  class="capsule-icon-btn"
+                  :aria-label="t('chat.emoji')"
+                  :title="t('chat.emoji')"
                 >
-                  <span class="burn-menu-row">
-                    <span>{{ burnOptionLabel(opt.seconds) }}</span>
-                    <span v-if="opt.seconds === DEFAULT_QUICK_BURN_SECONDS" class="burn-default-tag">
-                      {{ t('burn.defaultTag') }}
+                  <ChatIcon name="smile" :size="20" />
+                </button>
+              </template>
+              <div class="emoji-grid">
+                <button
+                  v-for="emoji in EMOJI_LIST"
+                  :key="emoji"
+                  type="button"
+                  class="emoji-cell"
+                  @click="appendEmoji(emoji)"
+                >
+                  {{ emoji }}
+                </button>
+              </div>
+            </el-popover>
+
+            <el-dropdown trigger="click" placement="top-end" @command="(s: number) => $emit('burn-select', s)">
+              <button
+                type="button"
+                class="capsule-icon-btn capsule-burn-btn"
+                :class="{ active: conversation.burnTtlSeconds > 0 }"
+                data-testid="quick-burn-btn"
+                :aria-label="t('chat.burnBtn')"
+                :title="t('chat.burnBtn')"
+              >
+                <ChatIcon name="flame" :size="20" />
+                <span v-if="conversation.burnTtlSeconds > 0" class="capsule-burn-badge">
+                  {{ formatBurnCompact(conversation.burnTtlSeconds) }}
+                </span>
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item
+                    v-for="opt in BURN_DURATION_OPTIONS"
+                    :key="opt.seconds"
+                    :command="opt.seconds"
+                    :class="{ 'is-active-burn': conversation.burnTtlSeconds === opt.seconds }"
+                  >
+                    <span class="burn-menu-row">
+                      <span>{{ burnOptionLabel(opt.seconds) }}</span>
+                      <span v-if="opt.seconds === DEFAULT_QUICK_BURN_SECONDS" class="burn-default-tag">
+                        {{ t('burn.defaultTag') }}
+                      </span>
                     </span>
-                  </span>
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+
+            <button
+              v-if="!editingTarget"
+              type="button"
+              class="capsule-icon-btn"
+              data-testid="voice-record-btn"
+              :disabled="uploadingVoice"
+              :aria-label="t('chat.voiceStart')"
+              :title="t('chat.voiceStart')"
+              @click="$emit('start-voice')"
+            >
+              <ChatIcon name="mic" :size="20" />
+            </button>
+          </div>
 
           <button
-            v-if="!editingTarget"
             type="button"
-            class="capsule-icon-btn"
-            data-testid="voice-record-btn"
-            :disabled="uploadingVoice"
-            :aria-label="t('chat.voiceStart')"
-            :title="t('chat.voiceStart')"
-            @click="$emit('start-voice')"
+            class="send-circle-btn"
+            :disabled="!canSend"
+            :aria-label="editingTarget ? t('chat.editSaveBtn') : t('chat.sendBtn')"
+            :title="editingTarget ? t('chat.editSaveBtn') : t('chat.sendBtn')"
+            @click="$emit('send')"
           >
-            <ChatIcon name="mic" :size="20" />
+            <Transition name="send-icon-pop" mode="out-in">
+              <ChatIcon :key="editingTarget ? 'check' : 'send'" :name="editingTarget ? 'check' : 'send'" :size="18" />
+            </Transition>
           </button>
-        </div>
-
-        <button
-          type="button"
-          class="send-circle-btn"
-          :disabled="!canSend"
-          :aria-label="editingTarget ? t('chat.editSaveBtn') : t('chat.sendBtn')"
-          :title="editingTarget ? t('chat.editSaveBtn') : t('chat.sendBtn')"
-          @click="$emit('send')"
-        >
-          <ChatIcon :name="editingTarget ? 'check' : 'send'" :size="18" />
-        </button>
-      </template>
-    </footer>
-  </template>
+        </template>
+      </footer>
+    </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">
@@ -473,6 +483,51 @@ defineExpose({ focusTextarea, autoResize });
 
 <style scoped lang="less">
 @import '@/styles/variables.less';
+
+.composer-stack {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.composer-panel-enter-active,
+.composer-panel-leave-active {
+  transition:
+    max-height @dur-base @ease-out-expo,
+    opacity @dur-base ease,
+    transform @dur-base @ease-out-expo,
+    padding @dur-base @ease-out-expo;
+  overflow: hidden;
+  max-height: 180px;
+}
+
+.composer-panel-enter-from,
+.composer-panel-leave-to {
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(6px);
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.composer-mode-enter-active {
+  transition:
+    opacity @dur-fast @ease-out-expo,
+    transform @dur-fast @ease-out-expo;
+}
+
+.composer-mode-leave-active {
+  transition: opacity 100ms ease;
+}
+
+.composer-mode-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.composer-mode-leave-to {
+  opacity: 0;
+}
 
 .icon-btn-sm {
   display: inline-flex;
@@ -744,6 +799,37 @@ defineExpose({ focusTextarea, autoResize });
   color: @danger-color;
 }
 
+.voice-waveform {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 18px;
+  padding: 0 2px;
+}
+
+.wave-bar {
+  width: 2.5px;
+  height: 14px;
+  border-radius: 999px;
+  background-color: @danger-color;
+  opacity: 0.78;
+  transform-origin: center;
+  animation: wave-bounce 0.9s ease-in-out infinite;
+  animation-delay: calc(var(--bar-idx) * 0.1s);
+}
+
+@keyframes wave-bounce {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
 .voice-rec-actions {
   display: flex;
   align-items: center;
@@ -893,22 +979,39 @@ defineExpose({ focusTextarea, autoResize });
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: transform 0.14s @ease-spring, box-shadow 0.16s ease, opacity 0.15s ease;
+  transition:
+    transform 160ms @ease-spring,
+    box-shadow @dur-fast ease,
+    opacity @dur-fast ease;
 
   &:hover:not(:disabled) {
     box-shadow: 0 6px 16px rgba(43, 130, 230, 0.38);
-    transform: scale(1.04);
+    transform: scale(1.05);
   }
 
   &:active:not(:disabled) {
-    transform: scale(0.94);
+    transform: scale(0.93);
   }
 
   &:disabled {
     opacity: 0.4;
+    transform: scale(0.94);
     box-shadow: none;
     cursor: not-allowed;
   }
+}
+
+.send-icon-pop-enter-active,
+.send-icon-pop-leave-active {
+  transition:
+    transform 130ms @ease-spring,
+    opacity 110ms ease;
+}
+
+.send-icon-pop-enter-from,
+.send-icon-pop-leave-to {
+  opacity: 0;
+  transform: scale(0.65);
 }
 
 @media (max-width: 767px) {

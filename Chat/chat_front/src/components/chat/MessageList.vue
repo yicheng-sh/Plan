@@ -72,6 +72,7 @@
                 'is-grouped-prev': groupMetaList[index]?.isGroupedWithPrev,
                 'is-grouped-next': groupMetaList[index]?.isGroupedWithNext,
                 'is-highlighted': highlightedMsgId === msg.id,
+                'is-fresh-arrive': freshMessageIds.has(msg.id),
                 'is-selectable': selectionMode && isSelectableMessage(msg),
                 'is-selected': selectionMode && selectedIds.has(msg.id),
                 'is-burning-out': burningOutIds.has(msg.id)
@@ -248,6 +249,21 @@
         </template>
       </template>
 
+      <!-- 对方正在输入三点跳动气泡 -->
+      <Transition name="typing-pop">
+        <div
+          v-if="isPeerTyping && !isSavedMessages"
+          class="msg-row is-in typing-indicator-row"
+          data-testid="typing-indicator-bubble"
+        >
+          <div class="msg-bubble typing-bubble" :aria-label="t('chat.typing')">
+            <span class="typing-dot" />
+            <span class="typing-dot" />
+            <span class="typing-dot" />
+          </div>
+        </div>
+      </Transition>
+
       <!-- WhatsApp / Telegram 风格双层悬浮毛玻璃右键菜单（零首帧闪烁 + 智能翻转） -->
       <div
         v-if="ctxMenu.visible && ctxMenu.msg"
@@ -389,6 +405,7 @@ const props = defineProps<{
   selectionMode: boolean;
   selectedIds: ReadonlySet<string>;
   isSavedMessages?: boolean;
+  isPeerTyping?: boolean;
   firstUnreadMsgId?: string | null;
 }>();
 
@@ -430,7 +447,51 @@ interface CryptoWaveFrame {
 
 const animatedFrameMap = reactive(new Map<string, CryptoWaveFrame>());
 const justLockedIds = reactive(new Set<string>());
+const freshMessageIds = reactive(new Set<string>());
 const activeRafIds = new Map<string, number>();
+let prevPeerIdForArrive: number | null = props.conversation.peerId;
+let prevLastMsgIdForArrive: string | null =
+  props.messages.length > 0 ? props.messages[props.messages.length - 1].id : null;
+let prevMsgLenForArrive = props.messages.length;
+
+watch(
+  () => [props.conversation.peerId, props.messages.length] as const,
+  ([peerId, len]) => {
+    const tailId = len > 0 ? props.messages[len - 1].id : null;
+    if (peerId !== prevPeerIdForArrive) {
+      freshMessageIds.clear();
+      prevPeerIdForArrive = peerId;
+      prevLastMsgIdForArrive = tailId;
+      prevMsgLenForArrive = len;
+      return;
+    }
+
+    if (
+      !props.loadingOlder &&
+      len > prevMsgLenForArrive &&
+      tailId &&
+      tailId !== prevLastMsgIdForArrive &&
+      !animatingMessages.has(tailId)
+    ) {
+      freshMessageIds.add(tailId);
+      setTimeout(() => {
+        freshMessageIds.delete(tailId);
+      }, 260);
+    }
+
+    prevLastMsgIdForArrive = tailId;
+    prevMsgLenForArrive = len;
+  }
+);
+
+watch(
+  () => props.isPeerTyping,
+  (typing) => {
+    if (typing && !props.isSavedMessages && isNearBottom()) {
+      scrollToBottom(true);
+    }
+  }
+);
 const activeBubbleKinds = reactive(new Map<string, MessageMotionKind>());
 
 let longPressTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1149,7 +1210,11 @@ defineExpose({
   }
 
   &.is-highlighted {
-    background-color: rgba(250, 204, 21, 0.26);
+    animation: msg-highlight-pulse 1.6s ease-out both;
+  }
+
+  &.is-fresh-arrive {
+    animation: msg-arrive 200ms @ease-out-expo both;
   }
 
   &.is-selectable {
@@ -1587,12 +1652,119 @@ defineExpose({
   color: @text-primary;
   font-size: 12px;
   cursor: pointer;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  animation: reaction-pop 200ms @ease-spring both;
+  transition:
+    border-color @dur-fast ease,
+    background-color @dur-fast ease,
+    transform 120ms @ease-spring;
+
+  &:active {
+    transform: scale(0.94);
+  }
 
   &.mine {
     border-color: @accent-color;
     background-color: @bg-active;
   }
+}
+
+@keyframes msg-highlight-pulse {
+  0% {
+    background-color: transparent;
+  }
+  18% {
+    background-color: rgba(250, 204, 21, 0.28);
+  }
+  42% {
+    background-color: rgba(250, 204, 21, 0.08);
+  }
+  65% {
+    background-color: rgba(250, 204, 21, 0.22);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes msg-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes reaction-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.typing-indicator-row {
+  margin-top: 8px;
+}
+
+.typing-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 11px 15px !important;
+  min-height: 36px;
+}
+
+.typing-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background-color: @text-muted;
+  animation: typing-dot-bounce 1.2s ease-in-out infinite;
+
+  &:nth-child(2) {
+    animation-delay: 0.16s;
+  }
+
+  &:nth-child(3) {
+    animation-delay: 0.32s;
+  }
+}
+
+@keyframes typing-dot-bounce {
+  0%,
+  60%,
+  100% {
+    opacity: 0.38;
+    transform: translateY(0) scale(0.88);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.06);
+  }
+}
+
+.typing-pop-enter-active {
+  transition:
+    opacity @dur-base @ease-out-expo,
+    transform @dur-base @ease-out-expo;
+}
+
+.typing-pop-leave-active {
+  transition:
+    opacity @dur-fast ease,
+    transform @dur-fast ease;
+}
+
+.typing-pop-enter-from,
+.typing-pop-leave-to {
+  opacity: 0;
+  transform: translateY(6px) scale(0.96);
 }
 
 .reaction-count {

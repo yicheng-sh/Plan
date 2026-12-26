@@ -157,53 +157,55 @@
     </div>
   </header>
 
-  <div v-if="inChatSearchOpen" class="inchat-search-bar">
-    <ChatIcon name="search" :size="15" class="inchat-search-icon" />
-    <input
-      ref="searchInputRef"
-      :value="inChatSearchQuery"
-      type="text"
-      class="inchat-search-input"
-      data-testid="inchat-search-input"
-      :placeholder="t('chat.searchInChatPlaceholder')"
-      @input="$emit('update:inChatSearchQuery', ($event.target as HTMLInputElement).value)"
-      @keydown.enter.prevent="$emit('step-search', 1)"
-      @keydown.esc.prevent="$emit('close-search')"
-    >
-    <span v-if="inChatSearchQuery.trim()" class="inchat-search-count">
-      {{
-        inChatMatchCount > 0
-          ? `${inChatMatchIndex + 1} / ${inChatMatchCount}`
-          : t('chat.searchNoMatch')
-      }}
-    </span>
-    <button
-      type="button"
-      class="icon-btn-sm"
-      :disabled="inChatMatchCount === 0"
-      aria-label="Previous match"
-      @click="$emit('step-search', -1)"
-    >
-      <ChatIcon name="chevron-up" :size="16" />
-    </button>
-    <button
-      type="button"
-      class="icon-btn-sm"
-      :disabled="inChatMatchCount === 0"
-      aria-label="Next match"
-      @click="$emit('step-search', 1)"
-    >
-      <ChatIcon name="chevron-down" :size="16" />
-    </button>
-    <button
-      type="button"
-      class="icon-btn-sm"
-      :aria-label="t('common.close')"
-      @click="$emit('close-search')"
-    >
-      <ChatIcon name="x" :size="16" />
-    </button>
-  </div>
+  <Transition name="bar-slide">
+    <div v-if="inChatSearchOpen" class="inchat-search-bar">
+      <ChatIcon name="search" :size="15" class="inchat-search-icon" />
+      <input
+        ref="searchInputRef"
+        :value="inChatSearchQuery"
+        type="text"
+        class="inchat-search-input"
+        data-testid="inchat-search-input"
+        :placeholder="t('chat.searchInChatPlaceholder')"
+        @input="$emit('update:inChatSearchQuery', ($event.target as HTMLInputElement).value)"
+        @keydown.enter.prevent="$emit('step-search', 1)"
+        @keydown.esc.prevent="$emit('close-search')"
+      >
+      <span v-if="inChatSearchQuery.trim()" class="inchat-search-count">
+        {{
+          inChatMatchCount > 0
+            ? `${inChatMatchIndex + 1} / ${inChatMatchCount}`
+            : t('chat.searchNoMatch')
+        }}
+      </span>
+      <button
+        type="button"
+        class="icon-btn-sm"
+        :disabled="inChatMatchCount === 0"
+        aria-label="Previous match"
+        @click="$emit('step-search', -1)"
+      >
+        <ChatIcon name="chevron-up" :size="16" />
+      </button>
+      <button
+        type="button"
+        class="icon-btn-sm"
+        :disabled="inChatMatchCount === 0"
+        aria-label="Next match"
+        @click="$emit('step-search', 1)"
+      >
+        <ChatIcon name="chevron-down" :size="16" />
+      </button>
+      <button
+        type="button"
+        class="icon-btn-sm"
+        :aria-label="t('common.close')"
+        @click="$emit('close-search')"
+      >
+        <ChatIcon name="x" :size="16" />
+      </button>
+    </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">
@@ -510,6 +512,26 @@ defineExpose({ focusSearchInput });
   background-color: @bg-surface;
   border-bottom: 1px solid @border-color;
   flex-shrink: 0;
+}
+
+.bar-slide-enter-active,
+.bar-slide-leave-active {
+  transition:
+    max-height @dur-base @ease-out-expo,
+    opacity @dur-base ease,
+    transform @dur-base @ease-out-expo,
+    padding @dur-base @ease-out-expo;
+  overflow: hidden;
+  max-height: 60px;
+}
+
+.bar-slide-enter-from,
+.bar-slide-leave-to {
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(-6px);
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 .inchat-search-icon {

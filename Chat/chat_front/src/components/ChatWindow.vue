@@ -5,9 +5,14 @@
     @dragleave.prevent="onDragLeave"
     @drop.prevent="onDropFile"
   >
-    <div v-if="actions.isDragActive.value && conversation" class="drop-overlay">
-      {{ t('chat.dropHint') }}
-    </div>
+    <Transition name="overlay-fade">
+      <div v-if="actions.isDragActive.value && conversation" class="drop-overlay">
+        <div class="drop-overlay-card">
+          <ChatIcon name="paperclip" :size="22" />
+          <span>{{ t('chat.dropHint') }}</span>
+        </div>
+      </div>
+    </Transition>
 
     <div v-if="!conversation" class="pane-empty">
       <div class="empty-card">
@@ -16,6 +21,26 @@
         </div>
         <h2>{{ t('common.appName') }}</h2>
         <p>{{ t('chat.emptyHint') }}</p>
+        <div class="empty-actions">
+          <button
+            type="button"
+            class="empty-action-btn primary"
+            data-testid="empty-add-contact-btn"
+            @click="$emit('open-add-contact')"
+          >
+            <ChatIcon name="user-plus" :size="15" />
+            <span>{{ t('addContact.title') }}</span>
+          </button>
+          <button
+            type="button"
+            class="empty-action-btn secondary"
+            data-testid="empty-saved-messages-btn"
+            @click="handleOpenSavedMessages"
+          >
+            <ChatIcon name="bookmark" :size="15" />
+            <span>{{ t('savedMessages.title') }}</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -50,40 +75,44 @@
         </div>
       </Transition>
 
-      <div v-if="blocked && !isSavedMessages" class="blocked-banner">
-        <ChatIcon name="ban" :size="15" />
-        <span>{{ t('chat.blockedBanner') }}</span>
-      </div>
+      <Transition name="bar-slide">
+        <div v-if="blocked && !isSavedMessages" class="blocked-banner">
+          <ChatIcon name="ban" :size="15" />
+          <span>{{ t('chat.blockedBanner') }}</span>
+        </div>
+      </Transition>
 
       <!-- 会话置顶消息纤细毛玻璃条 -->
-      <div
-        v-if="conversation.pinnedMessageId"
-        class="pinned-message-bar"
-        data-testid="pinned-message-bar"
-        role="button"
-        tabindex="0"
-        @click="actions.handleJumpToMessage(conversation.pinnedMessageId)"
-        @keydown.enter.prevent="actions.handleJumpToMessage(conversation.pinnedMessageId)"
-      >
-        <span class="pinned-accent-bar" aria-hidden="true" />
-        <ChatIcon name="pin" :size="14" class="pinned-bar-icon" />
-        <div class="pinned-bar-copy">
-          <div class="pinned-bar-label">{{ t('chat.pinnedBarLabel') }}</div>
-          <div class="pinned-bar-preview">
-            {{ conversation.pinnedPreview || t('chat.origMsgFallback') }}
-          </div>
-        </div>
-        <button
-          type="button"
-          class="pinned-unpin-btn"
-          data-testid="unpin-banner-btn"
-          :aria-label="t('chat.unpinMessage')"
-          :title="t('chat.unpinMessage')"
-          @click.stop="actions.handleUnpinMessage"
+      <Transition name="bar-slide">
+        <div
+          v-if="conversation.pinnedMessageId"
+          class="pinned-message-bar"
+          data-testid="pinned-message-bar"
+          role="button"
+          tabindex="0"
+          @click="actions.handleJumpToMessage(conversation.pinnedMessageId)"
+          @keydown.enter.prevent="actions.handleJumpToMessage(conversation.pinnedMessageId)"
         >
-          <ChatIcon name="x" :size="15" />
-        </button>
-      </div>
+          <span class="pinned-accent-bar" aria-hidden="true" />
+          <ChatIcon name="pin" :size="14" class="pinned-bar-icon" />
+          <div class="pinned-bar-copy">
+            <div class="pinned-bar-label">{{ t('chat.pinnedBarLabel') }}</div>
+            <div class="pinned-bar-preview">
+              {{ conversation.pinnedPreview || t('chat.origMsgFallback') }}
+            </div>
+          </div>
+          <button
+            type="button"
+            class="pinned-unpin-btn"
+            data-testid="unpin-banner-btn"
+            :aria-label="t('chat.unpinMessage')"
+            :title="t('chat.unpinMessage')"
+            @click.stop="actions.handleUnpinMessage"
+          >
+            <ChatIcon name="x" :size="15" />
+          </button>
+        </div>
+      </Transition>
 
       <MessageList
         ref="listRef"
@@ -97,6 +126,7 @@
         :selection-mode="actions.selectionMode.value"
         :selected-ids="actions.selectedIds.value"
         :is-saved-messages="isSavedMessages"
+        :is-peer-typing="!isSavedMessages && isPeerTyping"
         :first-unread-msg-id="firstUnreadMsgId"
         @load-older="actions.handleLoadOlder"
         @jump-to-message="actions.handleJumpToMessage"
@@ -211,7 +241,10 @@ const MediaLightbox = defineAsyncComponent(() => import('@/components/MediaLight
 const CryptoProofDialog = defineAsyncComponent(() => import('@/components/chat/CryptoProofDialog.vue'));
 
 const props = defineProps<{ conversation: LocalConversation | null }>();
-defineEmits<{ (e: 'back'): void }>();
+defineEmits<{
+  (e: 'back'): void;
+  (e: 'open-add-contact'): void;
+}>();
 
 const { t } = useI18n();
 const store = useStore();
@@ -283,6 +316,10 @@ function onDropFile(e: DragEvent): void {
   actions.isDragActive.value = false;
   const file = e.dataTransfer?.files?.[0];
   if (props.conversation && file) actions.stageAttachmentFile(file);
+}
+
+async function handleOpenSavedMessages(): Promise<void> {
+  await store.dispatch('openSavedMessages');
 }
 
 async function handleBurnSelect(seconds: number): Promise<void> {
@@ -396,11 +433,15 @@ useMobileViewport({
     margin: 0 auto 16px;
     border-radius: 20px;
     background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    border: 1px solid rgba(255, 255, 255, 0.22);
     color: #ffffff;
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 10px 26px @verified-glow;
+    box-shadow:
+      0 10px 26px @verified-glow,
+      inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    animation: empty-emblem-breathe 3.6s ease-in-out infinite;
   }
 
   h2 {
@@ -416,6 +457,106 @@ useMobileViewport({
     font-size: 13px;
     line-height: 1.65;
   }
+}
+
+.empty-actions {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.empty-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform @dur-fast @ease-spring,
+    background-color @dur-fast ease,
+    border-color @dur-fast ease,
+    box-shadow @dur-fast ease;
+
+  &:active {
+    transform: scale(0.97);
+  }
+
+  &.primary {
+    border: none;
+    background: linear-gradient(135deg, #2b82e6 0%, #1d6fd1 100%);
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgba(43, 130, 230, 0.24);
+
+    &:hover {
+      box-shadow: 0 6px 16px rgba(43, 130, 230, 0.34);
+    }
+  }
+
+  &.secondary {
+    border: 1px solid @border-color;
+    background-color: @bg-subtle;
+    color: @text-primary;
+
+    &:hover {
+      background-color: @bg-hover;
+      border-color: @glass-border;
+    }
+  }
+}
+
+@keyframes empty-emblem-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 10px 26px @verified-glow,
+      inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  }
+  50% {
+    box-shadow:
+      0 12px 32px @verified-glow,
+      0 0 0 6px @verified-bg,
+      inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  }
+}
+
+.bar-slide-enter-active,
+.bar-slide-leave-active {
+  transition:
+    max-height @dur-base @ease-out-expo,
+    opacity @dur-base ease,
+    transform @dur-base @ease-out-expo,
+    padding @dur-base @ease-out-expo;
+  overflow: hidden;
+  max-height: 76px;
+}
+
+.bar-slide-enter-from,
+.bar-slide-leave-to {
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(-6px);
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.overlay-fade-enter-active {
+  transition: opacity @dur-base @ease-out-expo;
+}
+
+.overlay-fade-leave-active {
+  transition: opacity @dur-fast ease;
+}
+
+.overlay-fade-enter-from,
+.overlay-fade-leave-to {
+  opacity: 0;
 }
 
 .ws-slide-enter-active,
@@ -528,16 +669,41 @@ useMobileViewport({
 
 .drop-overlay {
   position: absolute;
-  inset: 0;
+  inset: 10px;
   z-index: 50;
-  background-color: rgba(43, 130, 230, 0.12);
+  border-radius: @radius-xl;
+  background-color: rgba(43, 130, 230, 0.1);
+  backdrop-filter: blur(10px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
   border: 2px dashed @accent-color;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
+  pointer-events: none;
+  animation: drop-border-pulse 1.5s ease-in-out infinite;
+}
+
+.drop-overlay-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border-radius: 999px;
+  background: @glass-bg;
+  border: 1px solid @glass-border;
+  box-shadow: @elevated-shadow;
+  font-size: 14.5px;
   font-weight: 600;
   color: @accent-color;
-  pointer-events: none;
+}
+
+@keyframes drop-border-pulse {
+  0%,
+  100% {
+    border-color: @accent-color;
+  }
+  50% {
+    border-color: @accent-hover;
+  }
 }
 </style>

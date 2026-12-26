@@ -19,6 +19,7 @@
       class="shell-main"
       :conversation="activeConversation"
       @back="handleMobileBack"
+      @open-add-contact="addDialogVisible = true"
     />
 
     <AddContactDialog v-if="addDialogMounted || addDialogVisible" v-model="addDialogVisible" />
