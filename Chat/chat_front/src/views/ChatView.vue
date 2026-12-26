@@ -209,6 +209,8 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped lang="less">
+@import '@/styles/variables.less';
+
 .chat-shell {
   width: 100%;
   height: var(--app-dvh, 100dvh);
@@ -221,18 +223,42 @@ onBeforeUnmount(() => {
 @media (max-width: 767px) {
   .chat-shell {
     position: relative;
+    display: block;
+
+    .shell-sidebar {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      transition:
+        transform 260ms @ease-out-expo,
+        opacity 260ms ease;
+      will-change: transform;
+    }
 
     .shell-main {
-      display: none;
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      transform: translateX(100%);
+      pointer-events: none;
+      box-shadow: none;
+      transition:
+        transform 260ms @ease-out-expo,
+        box-shadow 260ms ease;
+      will-change: transform;
     }
 
     &.mobile-chat-open {
       .shell-sidebar {
-        display: none;
+        transform: translateX(-24%);
+        opacity: 0.88;
+        pointer-events: none;
       }
 
       .shell-main {
-        display: flex;
+        transform: translateX(0);
+        pointer-events: auto;
+        box-shadow: -12px 0 32px rgba(0, 0, 0, 0.22);
       }
     }
   }
