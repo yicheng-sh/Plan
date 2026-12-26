@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, ref, type FunctionalComponent } from 'vue';
+import { createApp, defineComponent, h, nextTick, ref, type FunctionalComponent } from 'vue';
 import { createStore } from 'vuex';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { i18n } from '@/i18n/index';
@@ -152,7 +152,10 @@ describe('V1.5.3 UI animation & experience polish regression suite', () => {
         logout: vi.fn()
       }
     });
-    const EmptyRouteView: FunctionalComponent = () => h('div');
+    const EmptyRouteView = defineComponent({
+      name: 'EmptyRouteView',
+      render: () => h('div')
+    });
     const mockRouter = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -200,12 +203,14 @@ describe('V1.5.3 UI animation & experience polish regression suite', () => {
   it('Test 3: MediaLightbox toggles zoom between 100% and 200% on image double-click', async () => {
     const mountEl = document.createElement('div');
     document.body.appendChild(mountEl);
-    const app = createApp(MediaLightbox, {
-      visible: true,
-      imageUrl: 'blob:https://localhost/test-preview',
-      fileName: 'cipher.png',
-      viewOnce: false
-    });
+    const LightboxHost: FunctionalComponent = () =>
+      h(MediaLightbox, {
+        visible: true,
+        imageUrl: 'blob:https://localhost/test-preview',
+        fileName: 'cipher.png',
+        viewOnce: false
+      });
+    const app = createApp(LightboxHost);
     app.use(i18n);
     app.mount(mountEl);
     await nextTick();
