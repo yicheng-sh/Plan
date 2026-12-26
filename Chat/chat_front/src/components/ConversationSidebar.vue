@@ -482,33 +482,36 @@
       </div>
     </Transition>
 
-    <!-- 侧边栏毛玻璃右键菜单 -->
+    <!-- 侧边栏毛玻璃右键菜单（支持键盘上下键导航） -->
     <div
       v-if="contextMenu.visible && contextMenu.conv"
       ref="contextMenuRef"
       class="context-menu"
       :class="{ 'is-ready': contextMenu.ready }"
+      role="menu"
+      tabindex="-1"
       :style="{
         left: `${contextMenu.x}px`,
         top: `${contextMenu.y}px`,
         transformOrigin: `${contextMenu.originX} ${contextMenu.originY}`
       }"
       @click.stop
+      @keydown="onSidebarMenuKeydown"
     >
-      <button type="button" class="ctx-item" @click="runContextAction('pin')">
+      <button type="button" role="menuitem" class="ctx-item" @click="runContextAction('pin')">
         <ChatIcon name="pin" :size="15" />
         <span>{{ contextMenu.conv.pinned ? t('sidebar.unpin') : t('sidebar.pin') }}</span>
       </button>
-      <button type="button" class="ctx-item" @click="runContextAction('mute')">
+      <button type="button" role="menuitem" class="ctx-item" @click="runContextAction('mute')">
         <ChatIcon :name="contextMenu.conv.muted ? 'bell' : 'bell-off'" :size="15" />
         <span>{{ contextMenu.conv.muted ? t('sidebar.unmute') : t('sidebar.mute') }}</span>
       </button>
-      <button type="button" class="ctx-item" @click="runContextAction('block')">
+      <button type="button" role="menuitem" class="ctx-item" @click="runContextAction('block')">
         <ChatIcon name="ban" :size="15" />
         <span>{{ isBlocked(contextMenu.conv.peerId) ? t('sidebar.unblock') : t('sidebar.block') }}</span>
       </button>
       <div class="ctx-divider" />
-      <button type="button" class="ctx-item danger" @click="runContextAction('delete')">
+      <button type="button" role="menuitem" class="ctx-item danger" @click="runContextAction('delete')">
         <ChatIcon name="trash" :size="15" />
         <span>{{ t('sidebar.deleteLocal') }}</span>
       </button>
@@ -536,6 +539,7 @@ import {
   type PublicUserSummary
 } from '@/types/contact';
 import type { LocalMessage, PeerPresence } from '@/types/message';
+import { focusMenuContainer, handleContextMenuKeydown } from '@/utils/menuKeyboardNav';
 import { logger } from '@/utils/logger';
 
 defineEmits<{
@@ -866,6 +870,11 @@ async function openContextMenu(event: MouseEvent, conv: LocalConversation): Prom
   }
 
   contextMenu.ready = true;
+  focusMenuContainer(menuEl);
+}
+
+function onSidebarMenuKeydown(event: KeyboardEvent): void {
+  handleContextMenuKeydown(event, contextMenuRef.value, closeContextMenu);
 }
 
 function closeContextMenu(): void {
@@ -1002,10 +1011,16 @@ onBeforeUnmount(() => {
   cursor: pointer;
   min-width: 0;
   text-align: left;
+  outline: none;
   transition: background-color 0.14s ease;
 
   &:hover {
     background-color: @bg-hover;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 }
 
@@ -1499,9 +1514,9 @@ onBeforeUnmount(() => {
   }
 
   &.active {
-    background-color: @bg-surface;
+    background-color: @seg-active-bg;
     color: @text-primary;
-    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+    box-shadow: @seg-active-shadow;
   }
 }
 
@@ -1757,7 +1772,7 @@ onBeforeUnmount(() => {
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   border: 1px solid @glass-border;
   border-radius: 16px;
-  padding: 6px;
+  padding: 5px;
   box-shadow: @elevated-shadow;
   display: flex;
   flex-direction: column;
@@ -1765,6 +1780,7 @@ onBeforeUnmount(() => {
   visibility: hidden;
   opacity: 0;
   transform: scale(0.94);
+  outline: none;
 
   &.is-ready {
     visibility: visible;
@@ -1790,15 +1806,17 @@ onBeforeUnmount(() => {
   background: transparent;
   text-align: left;
   padding: 8px 11px;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   color: @text-primary;
   border-radius: 10px;
   cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s @ease-spring;
 
-  &:hover {
+  &:hover,
+  &:focus-visible {
     background-color: @bg-hover;
+    outline: none;
   }
 
   &:active {

@@ -1,8 +1,11 @@
+import { reactive } from 'vue';
+
 /**
  * Tracks active decrypted ObjectURLs by message ID so burned or revoked messages
- * immediately release browser memory via URL.revokeObjectURL.
+ * immediately release browser memory via URL.revokeObjectURL, while exposing
+ * reactive availability for frameless media bubble layout.
  */
-const urlMap = new Map<string, string>();
+const urlMap = reactive(new Map<string, string>());
 
 export function registerMediaObjectUrl(messageId: string, objectUrl: string): void {
   const prev = urlMap.get(messageId);
@@ -14,6 +17,10 @@ export function registerMediaObjectUrl(messageId: string, objectUrl: string): vo
 
 export function getMediaObjectUrl(messageId: string): string | undefined {
   return urlMap.get(messageId);
+}
+
+export function hasMediaObjectUrl(messageId: string): boolean {
+  return urlMap.has(messageId);
 }
 
 export function revokeMediaObjectUrl(messageId: string): void {

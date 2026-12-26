@@ -1,0 +1,317 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApp, h, nextTick } from 'vue';
+import { i18n } from '@/i18n/index';
+import zhCN from '@/i18n/zh-CN';
+import enUS from '@/i18n/en-US';
+import MessageList from '@/components/chat/MessageList.vue';
+import MediaMessageBubble from '@/components/MediaMessageBubble.vue';
+import EmojiPickerPanel from '@/components/chat/EmojiPickerPanel.vue';
+import {
+  clearRecentEmojis,
+  EMOJI_CATALOG,
+  EMOJI_CATEGORIES,
+  loadRecentEmojis,
+  recordRecentEmoji,
+  searchEmojis
+} from '@/utils/emojiCatalog';
+import {
+  hasMediaObjectUrl,
+  registerMediaObjectUrl,
+  revokeAllMediaObjectUrls
+} from '@/utils/mediaUrlRegistry';
+import { handleContextMenuKeydown } from '@/utils/menuKeyboardNav';
+import type { LocalConversation } from '@/types/contact';
+import type { LocalMessage } from '@/types/message';
+
+function collectLeafKeys(obj: Record<string, unknown>, prefix = ''): string[] {
+  const keys: string[] = [];
+  for (const [k, v] of Object.entries(obj)) {
+    const path = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      keys.push(...collectLeafKeys(v as Record<string, unknown>, path));
+    } else {
+      keys.push(path);
+    }
+  }
+  return keys.sort();
+}
+
+function makeConversation(peerId = 2): LocalConversation {
+  return {
+    peerId,
+    peerUsername: 'lin_wei',
+    peerNickname: 'Lin Wei',
+    peerAvatar: '',
+    lastMsgPreview: '',
+    lastMsgAt: Date.now(),
+    unreadCount: 0,
+    pinned: false,
+    muted: false,
+    burnTtlSeconds: 0
+  };
+}
+
+function makeMessage(overrides: Partial<LocalMessage> & { id: string; createdAt: number }): LocalMessage {
+  return {
+    serverMsgId: `srv_${overrides.id}`,
+    peerId: 2,
+    senderId: overrides.direction === 'in' ? 2 : 1,
+    direction: 'out',
+    contentType: 'text',
+    plaintextPayload: {
+      v: 1,
+      type: 'text',
+      text: '好',
+      reply_to: null,
+      burn_ttl: 0,
+      view_once: false
+    },
+    status: 'read',
+    replyToId: null,
+    burnTtlSeconds: 0,
+    burnAt: null,
+    isViewOnce: false,
+    viewOnceConsumed: false,
+    ...overrides
+  };
+}
+
+describe('Flagship Native-IM Craftsmanship & Motion Regression Suite', () => {
+  const mountedApps: Array<{ unmount: () => void; el: HTMLElement }> = [];
+
+  afterEach(() => {
+    for (const item of mountedApps.splice(0)) {
+      item.unmount();
+      item.el.remove();
+    }
+    revokeAllMediaObjectUrls();
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('Test 1: renders centered 820px reading column, inline text timestamp spacer, and burst quiet-meta de-noising', async () => {
+    const mountEl = document.createElement('div');
+    document.body.appendChild(mountEl);
+
+    const base = 1_700_000_000_000;
+    const messages: LocalMessage[] = [
+      makeMessage({ id: 'b1', direction: 'in', createdAt: base + 1000 }),
+      makeMessage({ id: 'b2', direction: 'in', createdAt: base + 4000, burnTtlSeconds: 10 }),
+      makeMessage({ id: 'b3', direction: 'in', createdAt: base + 8000 }),
+      makeMessage({ id: 'out_short', direction: 'out', createdAt: base + 20000 })
+    ];
+
+    const app = createApp(() =>
+      h(MessageList, {
+        conversation: makeConversation(2),
+        messages,
+        currentUserId: 1,
+        burnNowTick: base + 25000,
+        hasMoreHistory: false,
+        loadingOlder: false,
+        highlightedMsgId: null,
+        selectionMode: false,
+        selectedIds: new Set<string>()
+      })
+    );
+    app.use(i18n);
+    app.mount(mountEl);
+    mountedApps.push({ unmount: () => app.unmount(), el: mountEl });
+    await nextTick();
+
+    // Centered reading column exists
+    const stream = mountEl.querySelector('[data-testid="message-reading-column"]');
+    expect(stream).toBeTruthy();
+
+    const rows = Array.from(mountEl.querySelectorAll('.msg-row'));
+    expect(rows).toHaveLength(4);
+
+    // Row 0: non-last in burst without urgent meta -> is-quiet-meta
+    expect(rows[0].classList.contains('is-quiet-meta')).toBe(true);
+    // Row 1: non-last in burst BUT has burnTtlSeconds > 0 -> NOT quiet-meta (must always show burn timer)
+    expect(rows[1].classList.contains('is-quiet-meta')).toBe(false);
+    // Row 2: last in burst -> NOT quiet-meta
+    expect(rows[2].classList.contains('is-quiet-meta')).toBe(false);
+    // Row 3: standalone short outgoing message -> inline meta flow enabled with spacer
+    const outBubble = rows[3].querySelector('.msg-bubble');
+    expect(outBubble?.classList.contains('is-inline-meta')).toBe(true);
+    expect(rows[3].querySelector('.msg-meta-spacer')).toBeTruthy();
+  });
+
+  it('Test 2: frameless image bubble hides raw filename clutter and reacts to decrypted ObjectURL registration', async () => {
+    const mountEl = document.createElement('div');
+    document.body.appendChild(mountEl);
+
+    const imgMsg = makeMessage({
+      id: 'img_frameless_1',
+      createdAt: Date.now(),
+      contentType: 'image',
+      plaintextPayload: {
+        v: 1,
+        type: 'image',
+        text: '',
+        reply_to: null,
+        burn_ttl: 0,
+        view_once: false,
+        media: {
+          object_key: 'obj_1',
+          file_key_b64: 'key',
+          iv_b64: 'iv',
+          sha256: 'sha',
+          mime: 'image/png',
+          name: 'IMG_9921_RAW_TECH_NAME.png',
+          size: 245760
+        }
+      }
+    });
+
+    const app = createApp(() =>
+      h(MessageList, {
+        conversation: makeConversation(2),
+        messages: [imgMsg],
+        currentUserId: 1,
+        burnNowTick: Date.now(),
+        hasMoreHistory: false,
+        loadingOlder: false,
+        highlightedMsgId: null,
+        selectionMode: false,
+        selectedIds: new Set<string>()
+      })
+    );
+    app.use(i18n);
+    app.mount(mountEl);
+    mountedApps.push({ unmount: () => app.unmount(), el: mountEl });
+    await nextTick();
+
+    const bubble = mountEl.querySelector('.msg-bubble');
+    expect(bubble?.classList.contains('is-image-bubble')).toBe(true);
+    expect(bubble?.classList.contains('is-image-loaded')).toBe(false);
+    expect(mountEl.querySelector('[data-testid="encrypted-image-placeholder"]')).toBeTruthy();
+
+    // Register decrypted ObjectURL -> bubble reactively switches to is-image-loaded
+    registerMediaObjectUrl('img_frameless_1', 'blob:http://localhost/fake-photo');
+    expect(hasMediaObjectUrl('img_frameless_1')).toBe(true);
+    await nextTick();
+    expect(bubble?.classList.contains('is-image-loaded')).toBe(true);
+
+    // Mount MediaMessageBubble directly with registered ObjectURL: zero technical filename printed
+    const mediaEl = document.createElement('div');
+    document.body.appendChild(mediaEl);
+    const mediaApp = createApp(() => h(MediaMessageBubble, { message: imgMsg }));
+    mediaApp.use(i18n);
+    mediaApp.mount(mediaEl);
+    mountedApps.push({ unmount: () => mediaApp.unmount(), el: mediaEl });
+    await nextTick();
+
+    expect(mediaEl.querySelector('[data-testid="frameless-image-preview"]')).toBeTruthy();
+    expect(mediaEl.textContent).not.toContain('IMG_9921_RAW_TECH_NAME.png');
+  });
+
+  it('Test 3: EmojiPickerPanel supports 6 categories, bilingual zh/en search, and persistent recent history', async () => {
+    expect(EMOJI_CATEGORIES).toHaveLength(6);
+    expect(EMOJI_CATALOG.length).toBeGreaterThanOrEqual(180);
+
+    // Bilingual search works in both Chinese and English
+    const zhHits = searchEmojis('盾牌');
+    expect(zhHits.some((e) => e.emoji === '🛡️')).toBe(true);
+    const enHits = searchEmojis('rocket');
+    expect(enHits.some((e) => e.emoji === '🚀')).toBe(true);
+
+    // Persistent recent emojis deduplicate and cap cleanly
+    recordRecentEmoji('🔥');
+    recordRecentEmoji('❤️');
+    recordRecentEmoji('🔥');
+    expect(loadRecentEmojis()).toEqual(['🔥', '❤️']);
+
+    const mountEl = document.createElement('div');
+    document.body.appendChild(mountEl);
+    const picked: string[] = [];
+    const app = createApp(() =>
+      h(EmojiPickerPanel, {
+        onSelect: (em: string) => picked.push(em)
+      })
+    );
+    app.use(i18n);
+    app.mount(mountEl);
+    mountedApps.push({ unmount: () => app.unmount(), el: mountEl });
+    await nextTick();
+
+    // Recent section renders initially
+    expect(mountEl.querySelector('[data-testid="emoji-section-recent"]')).toBeTruthy();
+
+    // Search input filters live
+    const searchInput = mountEl.querySelector('[data-testid="emoji-search-input"]') as HTMLInputElement;
+    searchInput.value = '点赞';
+    searchInput.dispatchEvent(new Event('input'));
+    await nextTick();
+
+    const resultCells = Array.from(
+      mountEl.querySelectorAll('[data-testid="emoji-search-results"] .emoji-cell')
+    );
+    expect(resultCells.length).toBeGreaterThan(0);
+    expect(resultCells[0].textContent).toBe('👍');
+    (resultCells[0] as HTMLButtonElement).click();
+    await nextTick();
+
+    expect(picked).toEqual(['👍']);
+    expect(loadRecentEmojis()[0]).toBe('👍');
+
+    clearRecentEmojis();
+    expect(loadRecentEmojis()).toEqual([]);
+  });
+
+  it('Test 4: custom context menus support ArrowDown / ArrowUp / Home / End / Escape keyboard navigation', () => {
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.tabIndex = -1;
+    const btn1 = document.createElement('button');
+    btn1.setAttribute('role', 'menuitem');
+    const btn2 = document.createElement('button');
+    btn2.setAttribute('role', 'menuitem');
+    const btn3 = document.createElement('button');
+    btn3.setAttribute('role', 'menuitem');
+    menu.append(btn1, btn2, btn3);
+    document.body.appendChild(menu);
+
+    let closed = false;
+    const onClose = () => {
+      closed = true;
+    };
+
+    try {
+      menu.focus();
+      handleContextMenuKeydown(new KeyboardEvent('keydown', { key: 'ArrowDown' }), menu, onClose);
+      expect(document.activeElement).toBe(btn1);
+
+      handleContextMenuKeydown(new KeyboardEvent('keydown', { key: 'ArrowDown' }), menu, onClose);
+      expect(document.activeElement).toBe(btn2);
+
+      handleContextMenuKeydown(new KeyboardEvent('keydown', { key: 'End' }), menu, onClose);
+      expect(document.activeElement).toBe(btn3);
+
+      handleContextMenuKeydown(new KeyboardEvent('keydown', { key: 'ArrowDown' }), menu, onClose);
+      expect(document.activeElement).toBe(btn1);
+
+      handleContextMenuKeydown(new KeyboardEvent('keydown', { key: 'ArrowUp' }), menu, onClose);
+      expect(document.activeElement).toBe(btn3);
+
+      handleContextMenuKeydown(new KeyboardEvent('keydown', { key: 'Home' }), menu, onClose);
+      expect(document.activeElement).toBe(btn1);
+
+      handleContextMenuKeydown(new KeyboardEvent('keydown', { key: 'Escape' }), menu, onClose);
+      expect(closed).toBe(true);
+    } finally {
+      menu.remove();
+    }
+  });
+
+  it('Test 5: zh-CN and en-US maintain 100% key parity including emojiPicker and short mobile placeholder', () => {
+    expect(zhCN.chat.composerPlaceholderShort.length).toBeGreaterThan(0);
+    expect(enUS.chat.composerPlaceholderShort.length).toBeGreaterThan(0);
+    expect(Object.keys(zhCN.emojiPicker)).toEqual(Object.keys(enUS.emojiPicker));
+
+    const zhKeys = collectLeafKeys(zhCN as unknown as Record<string, unknown>);
+    const enKeys = collectLeafKeys(enUS as unknown as Record<string, unknown>);
+    expect(enKeys).toEqual(zhKeys);
+  });
+});

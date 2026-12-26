@@ -177,6 +177,7 @@ export default {
     origMsgRevoked: 'Message recalled',
     origMsgNotFound: 'Original message not in current view',
     composerPlaceholder: 'Message (Enter to send, Shift+Enter for newline, drag/paste images or files)',
+    composerPlaceholderShort: 'Encrypted message…',
     sendBtn: 'Send',
     dropHint: 'Drop to encrypt client-side (AES-256-GCM) and send (≤ 50 MB)',
     viewOnceCheckbox: 'View once (burn after viewing)',
@@ -597,5 +598,17 @@ export default {
     serverSetupHint: 'Enter your self-hosted HTTPS domain (e.g. https://chat.example.com), or http://10.0.2.2:8090 for an Android emulator connecting to your host machine.',
     insecureHttpWarning: 'Using plaintext HTTP — suitable for LAN/local testing only. Configure an HTTPS/TLS reverse proxy for public deployments.',
     pressBackAgainToMinimize: 'Press back again to minimize'
+  },
+  emojiPicker: {
+    searchPlaceholder: 'Search emoji (smile, heart, fire)...',
+    emptySearch: 'No matching emoji found',
+    catRecent: 'Recent',
+    catSmileys: 'Smileys & Emotion',
+    catGestures: 'Gestures & People',
+    catHearts: 'Hearts & Symbols',
+    catNature: 'Animals & Nature',
+    catFood: 'Food & Drink',
+    catObjects: 'Activities & Objects',
+    clearRecent: 'Clear'
   }
 };

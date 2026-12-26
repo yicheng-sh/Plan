@@ -23,7 +23,10 @@
       <section class="server-box" :class="{ 'is-native-setup': showNativeSetupHint }">
         <div class="server-box-header">
           <span class="server-label">{{ t('auth.serverUrl') }}</span>
-          <span class="status-pill" :class="`status-${healthState}`">{{ healthLabel }}</span>
+          <span class="status-pill" :class="`status-${healthState}`">
+            <span class="status-dot" aria-hidden="true" />
+            <span>{{ healthLabel }}</span>
+          </span>
         </div>
         <Transition name="hint-fade">
           <div v-if="showNativeSetupHint" class="native-setup-banner">
@@ -510,8 +513,12 @@ onMounted(() => {
 }
 
 .status-pill {
-  font-size: 12px;
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 9px;
   border-radius: 999px;
   background-color: @bg-hover;
   color: @text-secondary;
@@ -519,19 +526,53 @@ onMounted(() => {
     background-color @dur-base ease,
     color @dur-base ease;
 
+  .status-dot {
+    width: 6.5px;
+    height: 6.5px;
+    border-radius: 50%;
+    background-color: currentColor;
+    opacity: 0.75;
+  }
+
   &.status-ok {
     background-color: rgba(22, 163, 74, 0.16);
     color: @success-color;
+
+    .status-dot {
+      opacity: 1;
+      box-shadow: 0 0 6px rgba(16, 185, 129, 0.55);
+    }
   }
 
   &.status-error {
     background-color: rgba(220, 38, 38, 0.16);
     color: @danger-color;
+
+    .status-dot {
+      opacity: 1;
+    }
   }
 
   &.status-checking {
     background-color: rgba(37, 99, 235, 0.16);
     color: @accent-color;
+
+    .status-dot {
+      opacity: 1;
+      animation: status-checking-pulse 1s ease-in-out infinite;
+    }
+  }
+}
+
+@keyframes status-checking-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.72);
+    opacity: 0.4;
   }
 }
 
@@ -565,6 +606,21 @@ onMounted(() => {
 
 .auth-tabs {
   margin-top: 4px;
+
+  :deep(.el-tab-pane) {
+    animation: auth-pane-enter 180ms @ease-out-expo both;
+  }
+}
+
+@keyframes auth-pane-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .submit-btn {

@@ -6,278 +6,301 @@
       @scroll="handleScroll"
       @click="closeContextMenu"
     >
-      <!-- 顶部历史分页加载器 / 新会话加密契约卡 -->
-      <div v-if="hasMoreHistory" class="history-loader">
-        <button
-          type="button"
-          class="load-older-btn"
-          :disabled="loadingOlder"
-          @click="$emit('load-older')"
-        >
-          {{ loadingOlder ? t('chat.loadingOlder') : t('chat.loadOlder') }}
-        </button>
-      </div>
-
-      <div v-else-if="isSavedMessages" class="contract-card saved-contract-card" data-testid="saved-contract-card">
-        <div class="contract-icon saved-contract-icon">
-          <ChatIcon name="bookmark" :size="20" :stroke-width="1.9" />
-        </div>
-        <div class="contract-title">{{ t('savedMessages.contractTitle') }}</div>
-        <p class="contract-desc">{{ t('savedMessages.contractDesc') }}</p>
-      </div>
-
-      <div v-else class="contract-card" data-testid="e2ee-contract-card">
-        <div class="contract-icon">
-          <ChatIcon name="shield-e2ee" :size="20" :stroke-width="1.9" />
-        </div>
-        <div class="contract-title">{{ t('chat.contractCardTitle') }}</div>
-        <p class="contract-desc">{{ t('chat.contractCardDesc') }}</p>
-        <button type="button" class="contract-action-btn" @click.stop="$emit('open-safety')">
-          {{ t('chat.contractCardAction') }}
-        </button>
-      </div>
-
-      <div v-if="messages.length === 0" class="empty-messages">
-        {{
-          isSavedMessages
-            ? t('savedMessages.emptyHint')
-            : t('chat.startConversation', { name: conversation.peerNickname || conversation.peerUsername })
-        }}
-      </div>
-
-      <template v-else>
-        <template v-for="(msg, index) in messages" :key="msg.id">
-          <div v-if="shouldShowDateDivider(index)" class="date-divider">
-            <span class="date-pill">{{ formatDateDivider(msg.createdAt) }}</span>
-          </div>
-
-          <div
-            v-if="firstUnreadMsgId && msg.id === firstUnreadMsgId"
-            class="unread-divider"
-            data-testid="unread-divider"
+      <div
+        :key="conversation.peerId"
+        class="message-stream"
+        data-testid="message-reading-column"
+      >
+        <!-- 顶部历史分页加载器 / 新会话加密契约卡 -->
+        <div v-if="hasMoreHistory" class="history-loader">
+          <button
+            type="button"
+            class="load-older-btn"
+            :disabled="loadingOlder"
+            @click="$emit('load-older')"
           >
-            <span class="unread-divider-line" />
-            <span class="unread-divider-pill">{{ t('stageB.unreadDivider') }}</span>
-            <span class="unread-divider-line" />
-          </div>
+            {{ loadingOlder ? t('chat.loadingOlder') : t('chat.loadOlder') }}
+          </button>
+        </div>
 
-          <div
-            :ref="(el) => setMessageEl(msg.id, el as HTMLElement | null)"
-            class="msg-row"
-            :class="[
-              msg.direction === 'out' ? 'is-out' : 'is-in',
-              {
-                'is-first-row': index === 0,
-                'is-group-first': groupMetaList[index]?.isFirstInGroup,
-                'is-group-last': groupMetaList[index]?.isLastInGroup,
-                'is-grouped-prev': groupMetaList[index]?.isGroupedWithPrev,
-                'is-grouped-next': groupMetaList[index]?.isGroupedWithNext,
-                'is-highlighted': highlightedMsgId === msg.id,
-                'is-fresh-arrive': freshMessageIds.has(msg.id),
-                'is-selectable': selectionMode && isSelectableMessage(msg),
-                'is-selected': selectionMode && selectedIds.has(msg.id),
-                'is-burning-out': burningOutIds.has(msg.id)
-              }
-            ]"
-            @click="handleRowClick(msg)"
-          >
-            <!-- 系统提示 / 已撤回居中行 -->
-            <div v-if="msg.contentType === 'system'" class="system-warning-pill">
-              {{ msg.plaintextPayload.text }}
+        <div v-else-if="isSavedMessages" class="contract-card saved-contract-card" data-testid="saved-contract-card">
+          <div class="contract-icon saved-contract-icon">
+            <ChatIcon name="bookmark" :size="20" :stroke-width="1.9" />
+          </div>
+          <div class="contract-title">{{ t('savedMessages.contractTitle') }}</div>
+          <p class="contract-desc">{{ t('savedMessages.contractDesc') }}</p>
+        </div>
+
+        <div v-else class="contract-card" data-testid="e2ee-contract-card">
+          <div class="contract-icon">
+            <ChatIcon name="shield-e2ee" :size="20" :stroke-width="1.9" />
+          </div>
+          <div class="contract-title">{{ t('chat.contractCardTitle') }}</div>
+          <p class="contract-desc">{{ t('chat.contractCardDesc') }}</p>
+          <button type="button" class="contract-action-btn" @click.stop="$emit('open-safety')">
+            {{ t('chat.contractCardAction') }}
+          </button>
+        </div>
+
+        <div v-if="messages.length === 0" class="empty-messages">
+          {{
+            isSavedMessages
+              ? t('savedMessages.emptyHint')
+              : t('chat.startConversation', { name: conversation.peerNickname || conversation.peerUsername })
+          }}
+        </div>
+
+        <template v-else>
+          <template v-for="(msg, index) in messages" :key="msg.id">
+            <div v-if="shouldShowDateDivider(index)" class="date-divider">
+              <span class="date-pill">{{ formatDateDivider(msg.createdAt) }}</span>
             </div>
 
-            <div v-else-if="msg.status === 'revoked'" class="revoked-pill">
-              {{ msg.direction === 'out' ? t('chat.revokedSelf') : t('chat.revokedPeer') }}
+            <div
+              v-if="firstUnreadMsgId && msg.id === firstUnreadMsgId"
+              class="unread-divider"
+              data-testid="unread-divider"
+            >
+              <span class="unread-divider-line" />
+              <span class="unread-divider-pill">{{ t('stageB.unreadDivider') }}</span>
+              <span class="unread-divider-line" />
             </div>
 
-            <!-- 常规消息行：统一最左侧勾选槽 + 右侧气泡容器（零塌缩、零跳动） -->
-            <template v-else>
-              <div class="select-slot" :class="{ open: selectionMode }">
-                <button
-                  v-if="selectionMode"
-                  type="button"
-                  class="select-circle"
-                  :class="{ checked: selectedIds.has(msg.id) }"
-                  :aria-label="t('chat.selectMessages')"
-                  @click.stop="$emit('toggle-select', msg.id)"
-                >
-                  <ChatIcon v-if="selectedIds.has(msg.id)" name="check" :size="13" :stroke-width="2.5" />
-                </button>
+            <div
+              :ref="(el) => setMessageEl(msg.id, el as HTMLElement | null)"
+              class="msg-row"
+              :class="[
+                msg.direction === 'out' ? 'is-out' : 'is-in',
+                {
+                  'is-first-row': index === 0,
+                  'is-group-first': groupMetaList[index]?.isFirstInGroup,
+                  'is-group-last': groupMetaList[index]?.isLastInGroup,
+                  'is-grouped-prev': groupMetaList[index]?.isGroupedWithPrev,
+                  'is-grouped-next': groupMetaList[index]?.isGroupedWithNext,
+                  'is-quiet-meta': Boolean(groupMetaList[index]?.isGroupedWithNext) && !hasPersistentMeta(msg),
+                  'is-highlighted': highlightedMsgId === msg.id,
+                  'is-fresh-arrive': freshMessageIds.has(msg.id),
+                  'is-selectable': selectionMode && isSelectableMessage(msg),
+                  'is-selected': selectionMode && selectedIds.has(msg.id),
+                  'is-burning-out': burningOutIds.has(msg.id)
+                }
+              ]"
+              @click="handleRowClick(msg)"
+            >
+              <!-- 系统提示 / 已撤回居中行 -->
+              <div v-if="msg.contentType === 'system'" class="system-warning-pill">
+                {{ msg.plaintextPayload.text }}
               </div>
 
-              <div class="msg-body-col">
-                <div
-                  class="bubble-wrap"
-                  :class="bubbleMotionClass(msg.id)"
-                  @contextmenu.prevent="openContextMenuAt($event.clientX, $event.clientY, msg)"
-                  @touchstart="handleTouchStart($event, msg)"
-                  @touchmove="handleTouchMove"
-                  @touchend="cancelLongPress"
-                  @touchcancel="cancelLongPress"
-                >
-                  <!-- 零占位顶部悬浮操作胶囊（仅 3 枚高频 Emoji + 回复 + 更多 ⋯） -->
-                  <div v-if="!selectionMode" class="hover-actions" data-testid="floating-hover-bar">
-                    <button
-                      v-for="emoji in FLOATING_QUICK_EMOJIS"
-                      :key="emoji"
-                      type="button"
-                      class="float-emoji-btn"
-                      @click.stop="$emit('toggle-reaction', { message: msg, emoji })"
-                    >
-                      {{ emoji }}
-                    </button>
-                    <span class="float-sep" />
-                    <button
-                      type="button"
-                      class="float-icon-btn"
-                      :title="t('chat.reply')"
-                      :aria-label="t('chat.reply')"
-                      @click.stop="$emit('reply', msg)"
-                    >
-                      <ChatIcon name="reply" :size="15" />
-                    </button>
-                    <button
-                      type="button"
-                      class="float-icon-btn"
-                      :title="t('chat.moreMenuBtn')"
-                      :aria-label="t('chat.moreMenuBtn')"
-                      @click.stop="openMenuFromTrigger($event, msg)"
-                    >
-                      <ChatIcon name="more-horizontal" :size="15" />
-                    </button>
-                  </div>
+              <div v-else-if="msg.status === 'revoked'" class="revoked-pill">
+                {{ msg.direction === 'out' ? t('chat.revokedSelf') : t('chat.revokedPeer') }}
+              </div>
 
-                  <div class="msg-bubble">
-                    <button
-                      v-if="msg.replyToId"
-                      type="button"
-                      class="reply-quote"
-                      @click.stop="$emit('jump-to-message', msg.replyToId)"
-                    >
-                      <span class="quote-author">{{ getQuotedAuthor(msg.replyToId) }}</span>
-                      <span class="quote-text">{{ getQuotedSnippet(msg.replyToId) }}</span>
-                    </button>
+              <!-- 常规消息行：统一最左侧勾选槽 + 右侧气泡容器（零塌缩、零跳动） -->
+              <template v-else>
+                <div class="select-slot" :class="{ open: selectionMode }">
+                  <button
+                    v-if="selectionMode"
+                    type="button"
+                    class="select-circle"
+                    :class="{ checked: selectedIds.has(msg.id) }"
+                    :aria-label="t('chat.selectMessages')"
+                    @click.stop="$emit('toggle-select', msg.id)"
+                  >
+                    <ChatIcon v-if="selectedIds.has(msg.id)" name="check" :size="13" :stroke-width="2.5" />
+                  </button>
+                </div>
 
-                    <MediaMessageBubble
-                      v-if="msg.contentType === 'image' || msg.contentType === 'file' || msg.contentType === 'audio'"
-                      :message="msg"
-                      @open-lightbox="(p) => $emit('open-lightbox', p)"
-                    />
-                    <div v-else class="msg-text">
-                      <template v-if="animatedFrameMap.has(msg.id)">
-                        <span>{{ animatedFrameMap.get(msg.id)?.plainHead }}</span>
-                        <span v-if="animatedFrameMap.get(msg.id)?.cipherSpan" class="cipher-wave-chars">{{
-                          animatedFrameMap.get(msg.id)?.cipherSpan
-                        }}</span>
-                        <span>{{ animatedFrameMap.get(msg.id)?.plainTail }}</span>
-                      </template>
-                      <template v-else>
-                        <FormattedMessageText :text="msg.plaintextPayload.text" />
-                      </template>
+                <div class="msg-body-col">
+                  <div
+                    class="bubble-wrap"
+                    :class="bubbleMotionClass(msg.id)"
+                    @contextmenu.prevent="openContextMenuAt($event.clientX, $event.clientY, msg)"
+                    @touchstart="handleTouchStart($event, msg)"
+                    @touchmove="handleTouchMove"
+                    @touchend="cancelLongPress"
+                    @touchcancel="cancelLongPress"
+                  >
+                    <!-- 零占位顶部悬浮操作胶囊（仅 3 枚高频 Emoji + 回复 + 更多 ⋯） -->
+                    <div v-if="!selectionMode" class="hover-actions" data-testid="floating-hover-bar">
+                      <button
+                        v-for="emoji in FLOATING_QUICK_EMOJIS"
+                        :key="emoji"
+                        type="button"
+                        class="float-emoji-btn"
+                        @click.stop="$emit('toggle-reaction', { message: msg, emoji })"
+                      >
+                        {{ emoji }}
+                      </button>
+                      <span class="float-sep" />
+                      <button
+                        type="button"
+                        class="float-icon-btn"
+                        :title="t('chat.reply')"
+                        :aria-label="t('chat.reply')"
+                        @click.stop="$emit('reply', msg)"
+                      >
+                        <ChatIcon name="reply" :size="15" />
+                      </button>
+                      <button
+                        type="button"
+                        class="float-icon-btn"
+                        :title="t('chat.moreMenuBtn')"
+                        :aria-label="t('chat.moreMenuBtn')"
+                        @click.stop="openMenuFromTrigger($event, msg)"
+                      >
+                        <ChatIcon name="more-horizontal" :size="15" />
+                      </button>
                     </div>
 
-                    <div class="msg-meta">
-                      <span
-                        v-if="msg.burnTtlSeconds > 0"
-                        class="burn-pill"
-                        :class="{
-                          armed: msg.burnAt !== null,
-                          urgent: isBurnUrgent(msg)
-                        }"
-                        :title="msg.burnAt !== null ? t('burn.armedTip') : t('burn.waitingReadTip')"
+                    <div
+                      class="msg-bubble"
+                      :class="{
+                        'is-inline-meta': isInlineTextFlow(msg),
+                        'is-image-bubble': isFramelessImage(msg),
+                        'is-image-loaded': isLoadedFramelessImage(msg),
+                        'has-image-caption': hasImageCaption(msg)
+                      }"
+                    >
+                      <button
+                        v-if="msg.replyToId"
+                        type="button"
+                        class="reply-quote"
+                        @click.stop="$emit('jump-to-message', msg.replyToId)"
                       >
-                        <ChatIcon name="flame" :size="11" :stroke-width="2" />
-                        <span>{{ formatBurnRemaining(msg.burnAt, msg.burnTtlSeconds, burnNowTick) }}</span>
-                      </span>
-                      <span v-if="msg.editedAt" class="edited-tag">{{ t('chat.editedTag') }}</span>
-                      <span class="msg-time">{{ formatMsgTime(msg.createdAt) }}</span>
-                      <span
-                        v-if="justLockedIds.has(msg.id)"
-                        class="lock-flash-icon"
-                        aria-hidden="true"
-                      >
-                        <ChatIcon name="shield-verified" :size="13" />
-                      </span>
-                      <span
-                        v-if="msg.direction === 'out'"
-                        class="msg-status"
-                        :class="`st-${msg.status}`"
-                        :title="statusTooltip(msg.status)"
-                        :aria-label="statusTooltip(msg.status)"
-                        data-testid="msg-status-indicator"
-                      >
-                        <button
-                          v-if="msg.status === 'failed'"
-                          type="button"
-                          class="retry-btn"
-                          @click.stop="$emit('retry', msg)"
+                        <span class="quote-author">{{ getQuotedAuthor(msg.replyToId) }}</span>
+                        <span class="quote-text">{{ getQuotedSnippet(msg.replyToId) }}</span>
+                      </button>
+
+                      <MediaMessageBubble
+                        v-if="msg.contentType === 'image' || msg.contentType === 'file' || msg.contentType === 'audio'"
+                        :message="msg"
+                        @open-lightbox="(p) => $emit('open-lightbox', p)"
+                      />
+                      <div v-else class="msg-text">
+                        <template v-if="animatedFrameMap.has(msg.id)">
+                          <span>{{ animatedFrameMap.get(msg.id)?.plainHead }}</span>
+                          <span v-if="animatedFrameMap.get(msg.id)?.cipherSpan" class="cipher-wave-chars">{{
+                            animatedFrameMap.get(msg.id)?.cipherSpan
+                          }}</span>
+                          <span>{{ animatedFrameMap.get(msg.id)?.plainTail }}</span>
+                        </template>
+                        <template v-else>
+                          <FormattedMessageText :text="msg.plaintextPayload.text" />
+                        </template>
+                        <span
+                          v-if="isInlineTextFlow(msg)"
+                          class="msg-meta-spacer"
+                          :style="{ width: inlineMetaSpacerWidth(msg) }"
+                          aria-hidden="true"
+                        />
+                      </div>
+
+                      <div class="msg-meta">
+                        <span
+                          v-if="msg.burnTtlSeconds > 0"
+                          class="burn-pill"
+                          :class="{
+                            armed: msg.burnAt !== null,
+                            urgent: isBurnUrgent(msg)
+                          }"
+                          :title="msg.burnAt !== null ? t('burn.armedTip') : t('burn.waitingReadTip')"
                         >
-                          {{ t('chat.statusFailedRetry') }}
-                        </button>
-                        <ChatIcon
-                          v-else-if="msg.status === 'sending'"
-                          name="clock"
-                          :size="13"
-                          :stroke-width="1.9"
-                        />
-                        <ChatIcon
-                          v-else-if="msg.status === 'sent'"
-                          name="check"
-                          :size="14"
-                          :stroke-width="2"
-                        />
-                        <ChatIcon
-                          v-else-if="msg.status === 'delivered' || msg.status === 'read'"
-                          name="check-double"
-                          :size="14"
-                          :stroke-width="2"
-                        />
-                      </span>
+                          <ChatIcon name="flame" :size="11" :stroke-width="2" />
+                          <span>{{ formatBurnRemaining(msg.burnAt, msg.burnTtlSeconds, burnNowTick) }}</span>
+                        </span>
+                        <span v-if="msg.editedAt" class="edited-tag">{{ t('chat.editedTag') }}</span>
+                        <span class="msg-time">{{ formatMsgTime(msg.createdAt) }}</span>
+                        <span
+                          v-if="justLockedIds.has(msg.id)"
+                          class="lock-flash-icon"
+                          aria-hidden="true"
+                        >
+                          <ChatIcon name="shield-verified" :size="13" />
+                        </span>
+                        <span
+                          v-if="msg.direction === 'out'"
+                          class="msg-status"
+                          :class="`st-${msg.status}`"
+                          :title="statusTooltip(msg.status)"
+                          :aria-label="statusTooltip(msg.status)"
+                          data-testid="msg-status-indicator"
+                        >
+                          <button
+                            v-if="msg.status === 'failed'"
+                            type="button"
+                            class="retry-btn"
+                            @click.stop="$emit('retry', msg)"
+                          >
+                            {{ t('chat.statusFailedRetry') }}
+                          </button>
+                          <ChatIcon
+                            v-else-if="msg.status === 'sending'"
+                            name="clock"
+                            :size="13"
+                            :stroke-width="1.9"
+                          />
+                          <ChatIcon
+                            v-else-if="msg.status === 'sent'"
+                            name="check"
+                            :size="14"
+                            :stroke-width="2"
+                          />
+                          <ChatIcon
+                            v-else-if="msg.status === 'delivered' || msg.status === 'read'"
+                            name="check-double"
+                            :size="14"
+                            :stroke-width="2"
+                          />
+                        </span>
+                      </div>
                     </div>
-                  </div>
 
-                  <!-- 表情回应胶囊 -->
-                  <div v-if="reactionEntries(msg).length > 0" class="reaction-bar">
-                    <button
-                      v-for="[emoji, users] in reactionEntries(msg)"
-                      :key="emoji"
-                      type="button"
-                      class="reaction-pill"
-                      :class="{ mine: users.includes(currentUserId) }"
-                      @click.stop="$emit('toggle-reaction', { message: msg, emoji })"
-                    >
-                      <span>{{ emoji }}</span>
-                      <span class="reaction-count">{{ users.length }}</span>
-                    </button>
+                    <!-- 表情回应胶囊 -->
+                    <div v-if="reactionEntries(msg).length > 0" class="reaction-bar">
+                      <button
+                        v-for="[emoji, users] in reactionEntries(msg)"
+                        :key="emoji"
+                        type="button"
+                        class="reaction-pill"
+                        :class="{ mine: users.includes(currentUserId) }"
+                        @click.stop="$emit('toggle-reaction', { message: msg, emoji })"
+                      >
+                        <span>{{ emoji }}</span>
+                        <span class="reaction-count">{{ users.length }}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </template>
-          </div>
+              </template>
+            </div>
+          </template>
         </template>
-      </template>
 
-      <!-- 对方正在输入三点跳动气泡 -->
-      <Transition name="typing-pop">
-        <div
-          v-if="isPeerTyping && !isSavedMessages"
-          class="msg-row is-in typing-indicator-row"
-          data-testid="typing-indicator-bubble"
-        >
-          <div class="msg-bubble typing-bubble" :aria-label="t('chat.typing')">
-            <span class="typing-dot" />
-            <span class="typing-dot" />
-            <span class="typing-dot" />
+        <!-- 对方正在输入三点跳动气泡 -->
+        <Transition name="typing-pop">
+          <div
+            v-if="isPeerTyping && !isSavedMessages"
+            class="msg-row is-in typing-indicator-row"
+            data-testid="typing-indicator-bubble"
+          >
+            <div class="msg-bubble typing-bubble" :aria-label="t('chat.typing')">
+              <span class="typing-dot" />
+              <span class="typing-dot" />
+              <span class="typing-dot" />
+            </div>
           </div>
-        </div>
-      </Transition>
+        </Transition>
+      </div>
 
-      <!-- WhatsApp / Telegram 风格双层悬浮毛玻璃右键菜单（零首帧闪烁 + 智能翻转） -->
+      <!-- WhatsApp / Telegram 风格双层悬浮毛玻璃右键菜单（零首帧闪烁 + 智能翻转 + 键盘上下键导航） -->
       <div
         v-if="ctxMenu.visible && ctxMenu.msg"
         ref="ctxMenuRef"
         class="context-menu"
         :class="{ 'is-ready': ctxMenu.ready }"
+        role="menu"
+        tabindex="-1"
         data-testid="message-context-menu"
         :style="{
           left: `${ctxMenu.x}px`,
@@ -285,6 +308,7 @@
           transformOrigin: `${ctxMenu.originY} ${ctxMenu.originX}`
         }"
         @click.stop
+        @keydown="onContextMenuKeydown"
       >
         <div class="ctx-reactions-pill">
           <button
@@ -299,25 +323,26 @@
         </div>
 
         <div class="ctx-actions-card">
-          <button type="button" class="ctx-item" @click="runCtx('reply')">
+          <button type="button" role="menuitem" class="ctx-item" @click="runCtx('reply')">
             <ChatIcon name="reply" :size="15" />
             <span>{{ t('chat.replyFull') }}</span>
           </button>
-          <button v-if="canEditMessage(ctxMenu.msg)" type="button" class="ctx-item" @click="runCtx('edit')">
+          <button v-if="canEditMessage(ctxMenu.msg)" type="button" role="menuitem" class="ctx-item" @click="runCtx('edit')">
             <ChatIcon name="edit-2" :size="15" />
             <span>{{ t('chat.editFull') }}</span>
           </button>
-          <button v-if="ctxMenu.msg.contentType === 'text'" type="button" class="ctx-item" @click="runCtx('copy')">
+          <button v-if="ctxMenu.msg.contentType === 'text'" type="button" role="menuitem" class="ctx-item" @click="runCtx('copy')">
             <ChatIcon name="copy" :size="15" />
             <span>{{ t('chat.copyFull') }}</span>
           </button>
-          <button v-if="canForwardMessage(ctxMenu.msg)" type="button" class="ctx-item" @click="runCtx('forward')">
+          <button v-if="canForwardMessage(ctxMenu.msg)" type="button" role="menuitem" class="ctx-item" @click="runCtx('forward')">
             <ChatIcon name="forward" :size="15" />
             <span>{{ t('chat.forwardFull') }}</span>
           </button>
           <button
             v-if="canPinMessage(ctxMenu.msg)"
             type="button"
+            role="menuitem"
             class="ctx-item"
             data-testid="ctx-pin-message-btn"
             @click="runCtx('pin')"
@@ -327,7 +352,7 @@
               {{ conversation.pinnedMessageId === ctxMenu.msg.id ? t('chat.unpinMessage') : t('chat.pinMessage') }}
             </span>
           </button>
-          <button type="button" class="ctx-item" @click="runCtx('select')">
+          <button type="button" role="menuitem" class="ctx-item" @click="runCtx('select')">
             <ChatIcon name="check" :size="15" />
             <span>{{ t('chat.selectMessages') }}</span>
           </button>
@@ -335,7 +360,7 @@
           <template v-if="!isSavedMessages">
             <div class="ctx-divider" />
 
-            <button type="button" class="ctx-item verified-item" @click="runCtx('inspect')">
+            <button type="button" role="menuitem" class="ctx-item verified-item" @click="runCtx('inspect')">
               <ChatIcon name="shield-verified" :size="15" />
               <span>{{ t('chat.inspectCrypto') }}</span>
             </button>
@@ -346,13 +371,14 @@
           <button
             v-if="ctxMenu.msg.direction === 'out' && !isSavedMessages"
             type="button"
+            role="menuitem"
             class="ctx-item danger"
             @click="runCtx('revoke')"
           >
             <ChatIcon name="x" :size="15" />
             <span>{{ t('chat.revokeFull') }}</span>
           </button>
-          <button type="button" class="ctx-item danger" @click="runCtx('delete')">
+          <button type="button" role="menuitem" class="ctx-item danger" @click="runCtx('delete')">
             <ChatIcon name="trash" :size="15" />
             <span>{{ t('chat.deleteLocalFull') }}</span>
           </button>
@@ -387,6 +413,8 @@ import ChatIcon from '@/components/ChatIcon.vue';
 import MediaMessageBubble from '@/components/MediaMessageBubble.vue';
 import FormattedMessageText from '@/components/chat/FormattedMessageText.vue';
 import { formatBurnRemaining } from '@/composables/useBurnTimer';
+import { hasMediaObjectUrl } from '@/utils/mediaUrlRegistry';
+import { focusMenuContainer, handleContextMenuKeydown } from '@/utils/menuKeyboardNav';
 import { computeMessageGrouping } from '@/utils/messageGrouping';
 import {
   animatingMessages,
@@ -551,6 +579,44 @@ function isBurnUrgent(msg: LocalMessage): boolean {
   if (msg.burnTtlSeconds <= 0 || msg.burnAt === null) return false;
   const remain = msg.burnAt - props.burnNowTick;
   return remain > 0 && remain <= 2000;
+}
+
+function hasPersistentMeta(msg: LocalMessage): boolean {
+  return (
+    msg.burnTtlSeconds > 0 ||
+    msg.status === 'failed' ||
+    msg.status === 'sending' ||
+    Boolean(msg.editedAt)
+  );
+}
+
+function isInlineTextFlow(msg: LocalMessage): boolean {
+  return (
+    msg.contentType === 'text' &&
+    msg.status !== 'failed' &&
+    !msg.plaintextPayload.text.includes('```')
+  );
+}
+
+function inlineMetaSpacerWidth(msg: LocalMessage): string {
+  let width = 44; // 35px time + 9px breathing gap
+  if (msg.direction === 'out') width += 17;
+  if (msg.editedAt) width += 38;
+  if (msg.burnTtlSeconds > 0) width += 48;
+  if (justLockedIds.has(msg.id)) width += 16;
+  return `${width}px`;
+}
+
+function isFramelessImage(msg: LocalMessage): boolean {
+  return msg.contentType === 'image' && !msg.isViewOnce && msg.status !== 'failed';
+}
+
+function isLoadedFramelessImage(msg: LocalMessage): boolean {
+  return isFramelessImage(msg) && hasMediaObjectUrl(msg.id);
+}
+
+function hasImageCaption(msg: LocalMessage): boolean {
+  return isFramelessImage(msg) && Boolean(msg.plaintextPayload.text?.trim());
 }
 
 function statusTooltip(status: LocalMessage['status']): string {
@@ -850,6 +916,11 @@ async function openContextMenuAt(clickX: number, clickY: number, msg: LocalMessa
   }
 
   ctxMenu.ready = true;
+  focusMenuContainer(menuEl);
+}
+
+function onContextMenuKeydown(event: KeyboardEvent): void {
+  handleContextMenuKeydown(event, ctxMenuRef.value, closeContextMenu);
 }
 
 function openMenuFromTrigger(event: MouseEvent, msg: LocalMessage): void {
@@ -1007,12 +1078,34 @@ defineExpose({
 .message-list {
   flex: 1;
   overflow-y: auto;
-  padding: 24px 24px 22px;
+  padding: 0 24px;
+  display: flex;
+  flex-direction: column;
+  background-image: radial-gradient(@canvas-dot 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.message-stream {
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 18px 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  background-image: radial-gradient(@canvas-dot 1px, transparent 1px);
-  background-size: 22px 22px;
+  animation: stream-switch-in 170ms @ease-out-expo both;
+}
+
+@keyframes stream-switch-in {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .saved-contract-icon {
@@ -1048,7 +1141,7 @@ defineExpose({
 
 .scroll-bottom-fab {
   position: absolute;
-  right: 20px;
+  right: max(20px, calc((100% - 820px) / 2 - 52px));
   bottom: 18px;
   z-index: 30;
   width: 40px;
@@ -1206,7 +1299,7 @@ defineExpose({
 
 .date-divider {
   position: sticky;
-  top: 6px;
+  top: 8px;
   z-index: 8;
   pointer-events: none;
   display: flex;
@@ -1216,11 +1309,11 @@ defineExpose({
 
 .date-pill {
   font-size: 11.5px;
-  font-weight: 500;
+  font-weight: 600;
   color: @text-secondary;
-  background: @glass-bg;
-  backdrop-filter: blur(12px) saturate(150%);
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  background: @bg-elevated;
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
   border: 1px solid @glass-border;
   box-shadow: @bubble-shadow;
   padding: 3px 12px;
@@ -1508,6 +1601,7 @@ defineExpose({
 }
 
 .msg-bubble {
+  position: relative;
   padding: 8px 13px 7px;
   border-radius: 18px 18px 18px 4px;
   background-color: @bubble-in-bg;
@@ -1515,8 +1609,68 @@ defineExpose({
   box-shadow: @bubble-shadow, @top-highlight;
   color: @text-primary;
   word-break: break-word;
-  min-width: 72px;
+  min-width: 44px;
   transition: border-radius 0.16s ease, box-shadow 0.16s ease;
+
+  &.is-inline-meta {
+    padding: 7px 12px 7px;
+
+    .msg-meta {
+      position: absolute;
+      right: 10px;
+      bottom: 5px;
+      margin-top: 0;
+    }
+  }
+
+  &.is-image-bubble {
+    padding: 6px 8px 6px;
+  }
+
+  &.is-image-loaded {
+    padding: 3px;
+    min-width: 0;
+
+    .reply-quote {
+      margin: 4px 5px 5px;
+      width: calc(100% - 10px);
+    }
+
+    &:not(.has-image-caption) .msg-meta {
+      position: absolute;
+      right: 9px;
+      bottom: 9px;
+      margin: 0;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(10, 15, 28, 0.58);
+      backdrop-filter: blur(8px) saturate(140%);
+      -webkit-backdrop-filter: blur(8px) saturate(140%);
+      color: rgba(255, 255, 255, 0.95);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+      z-index: 3;
+
+      .msg-status {
+        color: rgba(255, 255, 255, 0.86);
+
+        &.st-read {
+          color: #60a5fa;
+          filter: drop-shadow(0 0 4px rgba(96, 165, 250, 0.48));
+        }
+      }
+
+      .edited-tag {
+        color: rgba(255, 255, 255, 0.78);
+      }
+    }
+
+    &.has-image-caption .msg-meta {
+      position: absolute;
+      right: 11px;
+      bottom: 6px;
+      margin: 0;
+    }
+  }
 }
 
 /* 连发气泡圆角收敛（对方消息：左侧内角 18px -> 6px，仅末条保留 4px 尾角） */
@@ -1556,15 +1710,39 @@ defineExpose({
   border-radius: 18px 6px 4px 18px;
 }
 
-/* 组内非末条气泡元信息柔和弱化，悬停立即清晰展示，还原 Telegram / iMessage 呼吸密度 */
-.msg-row.is-grouped-next .msg-meta {
-  opacity: 0.62;
-  margin-top: 2px;
-  transition: opacity 0.15s ease;
-}
+/* 同组连发消息降噪：仅末条气泡内常显时间与双勾；前序消息零内部留白，悬停时在气泡侧翼优雅浮现时间 */
+.msg-row.is-quiet-meta {
+  .msg-meta-spacer {
+    display: none;
+  }
 
-.msg-row.is-grouped-next .bubble-wrap:hover .msg-meta {
-  opacity: 1;
+  .msg-meta {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms ease;
+  }
+
+  .msg-bubble.is-inline-meta .msg-meta {
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+    white-space: nowrap;
+  }
+
+  &.is-in .msg-bubble.is-inline-meta .msg-meta {
+    left: calc(100% + 8px);
+    right: auto;
+  }
+
+  &.is-out .msg-bubble.is-inline-meta .msg-meta {
+    right: calc(100% + 8px);
+    left: auto;
+  }
+
+  .bubble-wrap:hover .msg-meta,
+  .bubble-wrap:focus-within .msg-meta {
+    opacity: 0.88;
+  }
 }
 
 .reply-quote {
@@ -1613,8 +1791,15 @@ defineExpose({
 
 .msg-text {
   font-size: 14.5px;
-  line-height: 1.54;
+  line-height: 1.5;
   white-space: pre-wrap;
+}
+
+.msg-meta-spacer {
+  display: inline-block;
+  height: 14px;
+  vertical-align: bottom;
+  pointer-events: none;
 }
 
 .cipher-wave-chars {
@@ -1901,6 +2086,7 @@ defineExpose({
   visibility: hidden;
   opacity: 0;
   transform: scale(0.94);
+  outline: none;
 
   &.is-ready {
     visibility: visible;
@@ -1982,8 +2168,10 @@ defineExpose({
   cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s @ease-spring;
 
-  &:hover {
+  &:hover,
+  &:focus-visible {
     background-color: @bg-hover;
+    outline: none;
   }
 
   &:active {
@@ -2010,7 +2198,11 @@ defineExpose({
 
 @media (max-width: 767px) {
   .message-list {
-    padding: 16px 12px 14px;
+    padding: 0 12px;
+  }
+
+  .message-stream {
+    padding: 14px 0;
   }
 
   .contract-card {

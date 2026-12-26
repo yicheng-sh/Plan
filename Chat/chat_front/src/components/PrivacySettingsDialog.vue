@@ -72,45 +72,48 @@
           </el-button>
         </div>
 
-        <div v-if="showChangeForm" class="enable-form" data-testid="change-pin-form">
-          <el-input
-            v-model="verifyPasscode"
-            type="password"
-            show-password
-            maxlength="8"
-            :placeholder="t('privacy.currentPasscodePlaceholder')"
-          />
-          <el-input
-            v-model="newPasscode"
-            type="password"
-            show-password
-            maxlength="8"
-            :placeholder="t('privacy.newPasscodePlaceholder')"
-          />
-          <el-input
-            v-model="confirmPasscode"
-            type="password"
-            show-password
-            maxlength="8"
-            :placeholder="t('privacy.confirmPasscodePlaceholder')"
-          />
-          <el-button type="primary" class="enable-btn" :loading="working" @click="handleChangeLock">
-            {{ t('privacy.confirmChangeBtn') }}
-          </el-button>
-        </div>
+        <Transition name="fold-panel" mode="out-in">
+          <div v-if="showChangeForm" key="change-pin" class="enable-form" data-testid="change-pin-form">
+            <el-input
+              v-model="verifyPasscode"
+              type="password"
+              show-password
+              maxlength="8"
+              :placeholder="t('privacy.currentPasscodePlaceholder')"
+            />
+            <el-input
+              v-model="newPasscode"
+              type="password"
+              show-password
+              maxlength="8"
+              :placeholder="t('privacy.newPasscodePlaceholder')"
+            />
+            <el-input
+              v-model="confirmPasscode"
+              type="password"
+              show-password
+              maxlength="8"
+              :placeholder="t('privacy.confirmPasscodePlaceholder')"
+            />
+            <el-button type="primary" class="enable-btn" :loading="working" @click="handleChangeLock">
+              {{ t('privacy.confirmChangeBtn') }}
+            </el-button>
+          </div>
 
-        <div v-if="showDisableForm" class="sub-form">
-          <el-input
-            v-model="verifyPasscode"
-            type="password"
-            show-password
-            maxlength="8"
-            :placeholder="t('privacy.currentPasscodePlaceholder')"
-          />
-          <el-button type="danger" :loading="working" @click="handleDisableLock">
-            {{ t('privacy.confirmDisableBtn') }}
-          </el-button>
-        </div>
+          <div v-else-if="showDisableForm" key="disable-pin" class="sub-form">
+            <el-input
+              v-model="verifyPasscode"
+              type="password"
+              show-password
+              maxlength="8"
+              :placeholder="t('privacy.currentPasscodePlaceholder')"
+              @keyup.enter="handleDisableLock"
+            />
+            <el-button type="danger" :loading="working" @click="handleDisableLock">
+              {{ t('privacy.confirmDisableBtn') }}
+            </el-button>
+          </div>
+        </Transition>
       </template>
 
       <template v-else>

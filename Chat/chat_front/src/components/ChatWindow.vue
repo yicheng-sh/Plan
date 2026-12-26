@@ -82,7 +82,7 @@
         </div>
       </Transition>
 
-      <!-- 会话置顶消息纤细毛玻璃条 -->
+      <!-- 会话置顶消息纤细毛玻璃条（内容对齐 820px 阅读列） -->
       <Transition name="bar-slide">
         <div
           v-if="conversation.pinnedMessageId"
@@ -93,24 +93,26 @@
           @click="actions.handleJumpToMessage(conversation.pinnedMessageId)"
           @keydown.enter.prevent="actions.handleJumpToMessage(conversation.pinnedMessageId)"
         >
-          <span class="pinned-accent-bar" aria-hidden="true" />
-          <ChatIcon name="pin" :size="14" class="pinned-bar-icon" />
-          <div class="pinned-bar-copy">
-            <div class="pinned-bar-label">{{ t('chat.pinnedBarLabel') }}</div>
-            <div class="pinned-bar-preview">
-              {{ conversation.pinnedPreview || t('chat.origMsgFallback') }}
+          <div class="pinned-bar-inner">
+            <span class="pinned-accent-bar" aria-hidden="true" />
+            <ChatIcon name="pin" :size="14" class="pinned-bar-icon" />
+            <div class="pinned-bar-copy">
+              <div class="pinned-bar-label">{{ t('chat.pinnedBarLabel') }}</div>
+              <div class="pinned-bar-preview">
+                {{ conversation.pinnedPreview || t('chat.origMsgFallback') }}
+              </div>
             </div>
+            <button
+              type="button"
+              class="pinned-unpin-btn"
+              data-testid="unpin-banner-btn"
+              :aria-label="t('chat.unpinMessage')"
+              :title="t('chat.unpinMessage')"
+              @click.stop="actions.handleUnpinMessage"
+            >
+              <ChatIcon name="x" :size="15" />
+            </button>
           </div>
-          <button
-            type="button"
-            class="pinned-unpin-btn"
-            data-testid="unpin-banner-btn"
-            :aria-label="t('chat.unpinMessage')"
-            :title="t('chat.unpinMessage')"
-            @click.stop="actions.handleUnpinMessage"
-          >
-            <ChatIcon name="x" :size="15" />
-          </button>
         </div>
       </Transition>
 
@@ -575,12 +577,13 @@ useMobileViewport({
 }
 
 .ws-banner {
-  background-color: rgba(245, 158, 11, 0.14);
-  color: #b45309;
+  background-color: @burn-bg;
+  color: @burn-color;
   font-size: 12px;
+  font-weight: 500;
   text-align: center;
-  padding: 6px 12px;
-  border-bottom: 1px solid rgba(245, 158, 11, 0.25);
+  padding: 5px 12px;
+  border-bottom: 1px solid rgba(245, 158, 11, 0.22);
 }
 
 .blocked-banner {
@@ -598,9 +601,8 @@ useMobileViewport({
 
 .pinned-message-bar {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 16px;
+  justify-content: center;
+  padding: 7px 24px;
   background: @glass-bg;
   backdrop-filter: blur(16px) saturate(160%);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
@@ -610,6 +612,20 @@ useMobileViewport({
 
   &:hover {
     background-color: @bg-hover;
+  }
+}
+
+.pinned-bar-inner {
+  width: 100%;
+  max-width: 820px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (max-width: 767px) {
+  .pinned-message-bar {
+    padding: 7px 12px;
   }
 }
 

@@ -89,19 +89,21 @@
             <span>{{ t('account.externalAvatarToggle') }}</span>
             <ChatIcon :name="showExternalUrlInput ? 'chevron-up' : 'chevron-down'" :size="14" />
           </button>
-          <el-form-item
-            v-if="showExternalUrlInput"
-            :label="t('account.avatarUrl')"
-            prop="avatar_url"
-            class="last-item external-url-item"
-          >
-            <el-input
-              v-model="profileForm.avatar_url"
-              maxlength="255"
-              placeholder="https://..."
-              clearable
-            />
-          </el-form-item>
+          <Transition name="fold-panel">
+            <el-form-item
+              v-if="showExternalUrlInput"
+              :label="t('account.avatarUrl')"
+              prop="avatar_url"
+              class="last-item external-url-item"
+            >
+              <el-input
+                v-model="profileForm.avatar_url"
+                maxlength="255"
+                placeholder="https://..."
+                clearable
+              />
+            </el-form-item>
+          </Transition>
         </div>
       </div>
 

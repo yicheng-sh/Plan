@@ -177,6 +177,7 @@ export default {
     origMsgRevoked: '消息已撤回',
     origMsgNotFound: '原消息不在当前列表中',
     composerPlaceholder: '输入消息（Enter 发送，Shift+Enter 换行，支持粘贴/拖拽图片与文件）',
+    composerPlaceholderShort: '输入加密消息…',
     sendBtn: '发送',
     dropHint: '松开以客户端 AES-256-GCM 加密发送图片或文件（≤ 50 MB）',
     viewOnceCheckbox: '单次查看（阅后即焚）',
@@ -597,5 +598,17 @@ export default {
     serverSetupHint: '自托管请填写 HTTPS 域名（如 https://chat.example.com）；Android 模拟器连接宿主机本地服务请填写 http://10.0.2.2:8090。',
     insecureHttpWarning: '当前为明文 HTTP 连接，仅建议用于局域网或本机联调；公网部署请配置 HTTPS 反向代理（TLS）。',
     pressBackAgainToMinimize: '再按一次返回键退至后台'
+  },
+  emojiPicker: {
+    searchPlaceholder: '搜索表情（如：开心、点赞、爱心）...',
+    emptySearch: '未找到匹配的表情',
+    catRecent: '最近常用',
+    catSmileys: '笑脸与情绪',
+    catGestures: '手势与互动',
+    catHearts: '爱心与符号',
+    catNature: '动物与自然',
+    catFood: '美食与饮品',
+    catObjects: '庆祝与日常',
+    clearRecent: '清空'
   }
 };

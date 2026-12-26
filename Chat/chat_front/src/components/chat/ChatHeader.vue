@@ -9,40 +9,44 @@
       >
         <ChatIcon name="arrow-left" :size="20" />
       </button>
-      <UserAvatar
-        :src="conversation.peerAvatar"
-        :name="conversation.peerNickname || conversation.peerUsername || peerInitial"
-        :seed="conversation.peerId"
-        :size="40"
-        :online="!isSavedMessages && isPeerOnline"
-        :saved="Boolean(isSavedMessages)"
-      />
-      <div class="peer-meta">
-        <div class="peer-name-row">
-          <span class="peer-name">
-            {{ isSavedMessages ? t('savedMessages.title') : (conversation.peerNickname || conversation.peerUsername) }}
-          </span>
-          <button
-            v-if="!isSavedMessages"
-            type="button"
-            class="trust-badge-btn"
-            :class="{ verified: Boolean(conversation.safetyVerifiedDigits) }"
-            data-testid="header-trust-badge"
-            :title="conversation.safetyVerifiedDigits ? t('chat.verifiedTooltip') : t('chat.unverifiedTooltip')"
-            :aria-label="conversation.safetyVerifiedDigits ? t('chat.verifiedTooltip') : t('chat.unverifiedTooltip')"
-            @click="$emit('open-safety')"
-          >
-            <ChatIcon
-              :name="conversation.safetyVerifiedDigits ? 'shield-verified' : 'shield-e2ee'"
-              :size="15"
-              :stroke-width="1.9"
-            />
-          </button>
+      <Transition name="peer-head-fade" mode="out-in">
+        <div :key="conversation.peerId" class="peer-identity">
+          <UserAvatar
+            :src="conversation.peerAvatar"
+            :name="conversation.peerNickname || conversation.peerUsername || peerInitial"
+            :seed="conversation.peerId"
+            :size="40"
+            :online="!isSavedMessages && isPeerOnline"
+            :saved="Boolean(isSavedMessages)"
+          />
+          <div class="peer-meta">
+            <div class="peer-name-row">
+              <span class="peer-name">
+                {{ isSavedMessages ? t('savedMessages.title') : (conversation.peerNickname || conversation.peerUsername) }}
+              </span>
+              <button
+                v-if="!isSavedMessages"
+                type="button"
+                class="trust-badge-btn"
+                :class="{ verified: Boolean(conversation.safetyVerifiedDigits) }"
+                data-testid="header-trust-badge"
+                :title="conversation.safetyVerifiedDigits ? t('chat.verifiedTooltip') : t('chat.unverifiedTooltip')"
+                :aria-label="conversation.safetyVerifiedDigits ? t('chat.verifiedTooltip') : t('chat.unverifiedTooltip')"
+                @click="$emit('open-safety')"
+              >
+                <ChatIcon
+                  :name="conversation.safetyVerifiedDigits ? 'shield-verified' : 'shield-e2ee'"
+                  :size="15"
+                  :stroke-width="1.9"
+                />
+              </button>
+            </div>
+            <div class="peer-status" :class="{ typing: !isSavedMessages && isPeerTyping, online: !isSavedMessages && isPeerOnline }">
+              {{ isSavedMessages ? t('savedMessages.subtitle') : statusSubtitle }}
+            </div>
+          </div>
         </div>
-        <div class="peer-status" :class="{ typing: !isSavedMessages && isPeerTyping, online: !isSavedMessages && isPeerOnline }">
-          {{ isSavedMessages ? t('savedMessages.subtitle') : statusSubtitle }}
-        </div>
-      </div>
+      </Transition>
     </div>
 
     <div class="header-actions">
@@ -159,53 +163,55 @@
 
   <Transition name="bar-slide">
     <div v-if="inChatSearchOpen" class="inchat-search-bar">
-      <div class="inchat-search-capsule">
-        <ChatIcon name="search" :size="15" class="inchat-search-icon" />
-        <input
-          ref="searchInputRef"
-          :value="inChatSearchQuery"
-          type="text"
-          class="inchat-search-input"
-          data-testid="inchat-search-input"
-          :placeholder="t('chat.searchInChatPlaceholder')"
-          @input="$emit('update:inChatSearchQuery', ($event.target as HTMLInputElement).value)"
-          @keydown.enter="onSearchEnter"
-          @keydown.esc.prevent="$emit('close-search')"
+      <div class="inchat-search-inner">
+        <div class="inchat-search-capsule">
+          <ChatIcon name="search" :size="15" class="inchat-search-icon" />
+          <input
+            ref="searchInputRef"
+            :value="inChatSearchQuery"
+            type="text"
+            class="inchat-search-input"
+            data-testid="inchat-search-input"
+            :placeholder="t('chat.searchInChatPlaceholder')"
+            @input="$emit('update:inChatSearchQuery', ($event.target as HTMLInputElement).value)"
+            @keydown.enter="onSearchEnter"
+            @keydown.esc.prevent="$emit('close-search')"
+          >
+          <span v-if="inChatSearchQuery.trim()" class="inchat-search-count">
+            {{
+              inChatMatchCount > 0
+                ? `${inChatMatchIndex + 1} / ${inChatMatchCount}`
+                : t('chat.searchNoMatch')
+            }}
+          </span>
+        </div>
+        <button
+          type="button"
+          class="icon-btn-sm"
+          :disabled="inChatMatchCount === 0"
+          aria-label="Previous match"
+          @click="$emit('step-search', -1)"
         >
-        <span v-if="inChatSearchQuery.trim()" class="inchat-search-count">
-          {{
-            inChatMatchCount > 0
-              ? `${inChatMatchIndex + 1} / ${inChatMatchCount}`
-              : t('chat.searchNoMatch')
-          }}
-        </span>
+          <ChatIcon name="chevron-up" :size="16" />
+        </button>
+        <button
+          type="button"
+          class="icon-btn-sm"
+          :disabled="inChatMatchCount === 0"
+          aria-label="Next match"
+          @click="$emit('step-search', 1)"
+        >
+          <ChatIcon name="chevron-down" :size="16" />
+        </button>
+        <button
+          type="button"
+          class="icon-btn-sm"
+          :aria-label="t('common.close')"
+          @click="$emit('close-search')"
+        >
+          <ChatIcon name="x" :size="16" />
+        </button>
       </div>
-      <button
-        type="button"
-        class="icon-btn-sm"
-        :disabled="inChatMatchCount === 0"
-        aria-label="Previous match"
-        @click="$emit('step-search', -1)"
-      >
-        <ChatIcon name="chevron-up" :size="16" />
-      </button>
-      <button
-        type="button"
-        class="icon-btn-sm"
-        :disabled="inChatMatchCount === 0"
-        aria-label="Next match"
-        @click="$emit('step-search', 1)"
-      >
-        <ChatIcon name="chevron-down" :size="16" />
-      </button>
-      <button
-        type="button"
-        class="icon-btn-sm"
-        :aria-label="t('common.close')"
-        @click="$emit('close-search')"
-      >
-        <ChatIcon name="x" :size="16" />
-      </button>
     </div>
   </Transition>
 </template>
@@ -333,8 +339,34 @@ defineExpose({ focusSearchInput });
 .header-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
+}
+
+.peer-identity {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.peer-head-fade-enter-active {
+  transition:
+    opacity 140ms @ease-out-expo,
+    transform 140ms @ease-out-expo;
+}
+
+.peer-head-fade-leave-active {
+  transition: opacity 90ms ease;
+}
+
+.peer-head-fade-enter-from {
+  opacity: 0;
+  transform: translateY(3px);
+}
+
+.peer-head-fade-leave-to {
+  opacity: 0;
 }
 
 .icon-btn {
@@ -541,12 +573,19 @@ defineExpose({ focusSearchInput });
 
 .inchat-search-bar {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
+  justify-content: center;
+  padding: 8px 24px;
   background-color: @bg-surface;
   border-bottom: 1px solid @border-color;
   flex-shrink: 0;
+}
+
+.inchat-search-inner {
+  width: 100%;
+  max-width: 820px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .inchat-search-capsule {
@@ -624,6 +663,10 @@ defineExpose({ focusSearchInput });
 
   .chat-header {
     padding: env(safe-area-inset-top) 10px 0;
+  }
+
+  .inchat-search-bar {
+    padding: 8px 12px;
   }
 }
 

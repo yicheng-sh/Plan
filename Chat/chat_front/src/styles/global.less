@@ -6,14 +6,16 @@ html[data-theme='light'] {
   --chat-bg-surface: #ffffff;
   --chat-bg-elevated: rgba(255, 255, 255, 0.94);
   --chat-bg-subtle: #eef2f7;
+  --chat-seg-active-bg: #ffffff;
+  --chat-seg-active-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
   --chat-bg-hover: rgba(15, 23, 42, 0.045);
   --chat-bg-active: rgba(37, 99, 235, 0.09);
   --chat-bg-pinned: #f8fafc;
   --chat-bubble-in-bg: #ffffff;
-  --chat-bubble-in-border: rgba(15, 23, 42, 0.06);
-  --chat-bubble-out-bg: linear-gradient(160deg, #ecf5ff 0%, #e1f0ff 100%);
-  --chat-bubble-out-border: rgba(37, 99, 235, 0.12);
-  --chat-bubble-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+  --chat-bubble-in-border: rgba(15, 23, 42, 0.065);
+  --chat-bubble-out-bg: linear-gradient(155deg, #e8f2ff 0%, #dcebff 100%);
+  --chat-bubble-out-border: rgba(37, 99, 235, 0.14);
+  --chat-bubble-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.025);
   --chat-canvas-dot: rgba(15, 23, 42, 0.055);
   --chat-top-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.72);
   --chat-composer-bg: rgba(255, 255, 255, 0.92);
@@ -48,21 +50,23 @@ html[data-theme='light'] {
 }
 
 html[data-theme='dark'] {
-  --chat-bg-page: #0b0f17;
-  --chat-bg-surface: #111827;
-  --chat-bg-elevated: rgba(24, 34, 52, 0.94);
-  --chat-bg-subtle: #182234;
-  --chat-bg-hover: rgba(255, 255, 255, 0.055);
+  --chat-bg-page: #0a0e17;
+  --chat-bg-surface: #101726;
+  --chat-bg-elevated: rgba(20, 29, 46, 0.95);
+  --chat-bg-subtle: #162033;
+  --chat-seg-active-bg: #24334f;
+  --chat-seg-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 2px 6px rgba(0, 0, 0, 0.32);
+  --chat-bg-hover: rgba(255, 255, 255, 0.058);
   --chat-bg-active: rgba(59, 130, 246, 0.17);
-  --chat-bg-pinned: #141d2e;
-  --chat-bubble-in-bg: #151f30;
-  --chat-bubble-in-border: rgba(255, 255, 255, 0.07);
-  --chat-bubble-out-bg: linear-gradient(160deg, #1b3f6b 0%, #17365d 100%);
-  --chat-bubble-out-border: rgba(96, 165, 250, 0.25);
-  --chat-bubble-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
-  --chat-canvas-dot: rgba(255, 255, 255, 0.055);
-  --chat-top-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --chat-composer-bg: rgba(24, 34, 52, 0.92);
+  --chat-bg-pinned: #131c2e;
+  --chat-bubble-in-bg: #151f32;
+  --chat-bubble-in-border: rgba(255, 255, 255, 0.075);
+  --chat-bubble-out-bg: linear-gradient(155deg, #1d4375 0%, #173660 100%);
+  --chat-bubble-out-border: rgba(96, 165, 250, 0.26);
+  --chat-bubble-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --chat-canvas-dot: rgba(255, 255, 255, 0.05);
+  --chat-top-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --chat-composer-bg: rgba(20, 29, 46, 0.93);
   --chat-burn-bg: rgba(251, 146, 60, 0.16);
   --chat-burn-color: #fb923c;
   --chat-success-bg: rgba(16, 185, 129, 0.14);
@@ -104,6 +108,11 @@ html[data-theme='dark'] {
 
 * {
   box-sizing: border-box;
+}
+
+button:focus:not(:focus-visible),
+[role='button']:focus:not(:focus-visible) {
+  outline: none;
 }
 
 html,
@@ -362,17 +371,17 @@ html.theme-transitioning {
 .el-dropdown-menu {
   background: transparent !important;
   border: none !important;
-  padding: 6px !important;
-  min-width: 176px;
+  padding: 5px !important;
+  min-width: 180px;
 }
 
 .el-dropdown-menu__item {
   border-radius: 10px !important;
-  padding: 9px 12px !important;
-  font-size: 13.5px !important;
+  padding: 8px 11px !important;
+  font-size: 13px !important;
   font-weight: 500;
   color: @text-primary !important;
-  line-height: 1.3 !important;
+  line-height: 1.35 !important;
   transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease !important;
 
   &:not(.is-disabled):hover,
@@ -398,24 +407,25 @@ html.theme-transitioning {
 
 /* Inputs & Textareas */
 .el-form-item {
-  margin-bottom: 16px !important;
+  margin-bottom: 14px !important;
 }
 
 .el-form-item__label {
-  font-size: 12.5px !important;
-  font-weight: 600 !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.01em;
   color: @text-secondary !important;
-  padding-bottom: 6px !important;
+  padding-bottom: 5px !important;
   line-height: 1.3 !important;
 }
 
 .el-input__wrapper,
 .el-select__wrapper {
   background-color: @bg-subtle !important;
-  border-radius: 12px !important;
+  border-radius: 11px !important;
   box-shadow: inset 0 0 0 1px @border-color !important;
-  padding: 4px 13px !important;
-  min-height: 40px;
+  padding: 3px 12px !important;
+  min-height: 38px;
   transition: background-color 0.16s ease, box-shadow 0.18s ease !important;
 
   &:hover {
@@ -465,16 +475,18 @@ html.theme-transitioning {
   font-size: 11px !important;
 }
 
-/* Tactile Pill Buttons */
+/* Tactile Linear / Telegram Precision Buttons */
 .el-button {
-  border-radius: 12px !important;
+  border-radius: 11px !important;
   font-weight: 600 !important;
-  font-size: 13.5px !important;
-  height: 38px;
-  padding: 0 16px !important;
+  font-size: 13px !important;
+  letter-spacing: -0.005em;
+  height: 36px;
+  padding: 0 15px !important;
   border: 1px solid @border-color !important;
   background-color: @bg-subtle !important;
   color: @text-primary !important;
+  box-shadow: @top-highlight;
   transition: transform 0.14s @ease-spring, background-color 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease !important;
 
   &:hover:not(:disabled) {
@@ -489,22 +501,22 @@ html.theme-transitioning {
 }
 
 .el-button--small {
-  height: 32px !important;
-  padding: 0 13px !important;
-  font-size: 12.5px !important;
+  height: 30px !important;
+  padding: 0 12px !important;
+  font-size: 12px !important;
   border-radius: 999px !important;
 }
 
 .el-button--primary {
-  background: linear-gradient(135deg, #2b82e6 0%, #1d6fd1 100%) !important;
-  border-color: transparent !important;
+  background: linear-gradient(180deg, #3478f6 0%, #2563eb 100%) !important;
+  border-color: rgba(29, 78, 216, 0.45) !important;
   color: #ffffff !important;
-  box-shadow: 0 4px 12px rgba(43, 130, 230, 0.26);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 8px rgba(37, 99, 235, 0.22);
 
   &:hover:not(:disabled) {
-    background: linear-gradient(135deg, #358df2 0%, #2478dc 100%) !important;
+    background: linear-gradient(180deg, #4083ff 0%, #2b6ef2 100%) !important;
     color: #ffffff !important;
-    box-shadow: 0 6px 16px rgba(43, 130, 230, 0.34);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 4px 12px rgba(37, 99, 235, 0.3);
   }
 
   &.is-plain {
@@ -573,9 +585,9 @@ html.theme-transitioning {
   transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease !important;
 
   &.is-active {
-    background-color: @bg-surface !important;
+    background-color: @seg-active-bg !important;
     color: @text-primary !important;
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    box-shadow: @seg-active-shadow;
   }
 }
 
@@ -601,9 +613,9 @@ html.theme-transitioning {
 }
 
 .el-radio-button__original-radio:checked + .el-radio-button__inner {
-  background-color: @bg-surface !important;
+  background-color: @seg-active-bg !important;
   color: @text-primary !important;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.09) !important;
+  box-shadow: @seg-active-shadow !important;
 }
 
 /* Switches */
@@ -760,6 +772,24 @@ html.theme-transitioning {
   box-shadow: @elevated-shadow !important;
   max-width: calc(100vw - 24px) !important;
   padding: 10px !important;
+}
+
+/* Shared smooth accordion / disclosure transition across dialogs */
+.fold-panel-enter-active,
+.fold-panel-leave-active {
+  transition:
+    max-height @dur-base @ease-out-expo,
+    opacity @dur-base ease,
+    transform @dur-base @ease-out-expo;
+  overflow: hidden;
+  max-height: 320px;
+}
+
+.fold-panel-enter-from,
+.fold-panel-leave-to {
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(-6px);
 }
 
 @media (max-width: 767px) {

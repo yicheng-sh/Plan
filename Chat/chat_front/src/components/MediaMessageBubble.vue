@@ -70,24 +70,31 @@
       <p v-if="errorMsg" class="media-error">{{ errorMsg }}</p>
     </template>
 
-    <!-- 普通加密图片 -->
+    <!-- 普通加密图片（原生 IM 无边距圆角大图呈现，不再堆砌技术文件名） -->
     <template v-else-if="message.contentType === 'image' && media">
-      <div v-if="previewUrl" class="img-preview-wrap" @click="openNormalLightbox">
+      <div v-if="previewUrl" class="img-preview-wrap" data-testid="frameless-image-preview" @click="openNormalLightbox">
         <div class="img-thumb-frame">
           <img :src="previewUrl" :alt="media.name" class="img-thumb">
         </div>
-        <span class="img-caption">{{ media.name }} · {{ formatFileSize(media.size) }}</span>
       </div>
-      <div v-else class="media-placeholder">
-        <button type="button" class="decrypt-btn" :disabled="loading" @click="handleLoadImage">
-          <ChatIcon name="image" :size="16" />
-          <span>{{ loading ? t('media.downloading', { pct: progress }) : t('media.viewImage', { size: formatFileSize(media.size) }) }}</span>
+      <div v-else class="media-placeholder" data-testid="encrypted-image-placeholder">
+        <button type="button" class="decrypt-photo-card" :disabled="loading" @click="handleLoadImage">
+          <span class="decrypt-photo-icon">
+            <ChatIcon name="image" :size="18" />
+          </span>
+          <span class="decrypt-photo-copy">
+            <span class="decrypt-photo-title">
+              {{ loading ? t('media.downloading', { pct: progress }) : t('media.viewImage', { size: formatFileSize(media.size) }) }}
+            </span>
+            <span class="decrypt-photo-sub">AES-256-GCM · E2EE</span>
+          </span>
         </button>
         <el-progress v-if="loading" :percentage="progress" :stroke-width="4" :show-text="false" />
         <p v-if="errorMsg" class="media-error">{{ errorMsg }}</p>
       </div>
       <div v-if="imageCaption" class="img-user-caption" data-testid="image-caption-text">
         <FormattedMessageText :text="imageCaption" />
+        <span class="img-caption-meta-spacer" aria-hidden="true" />
       </div>
     </template>
 
@@ -574,70 +581,133 @@ onBeforeUnmount(() => {
 }
 
 .img-user-caption {
-  margin-top: 6px;
+  padding: 6px 10px 5px;
   font-size: 14px;
   line-height: 1.5;
   color: @text-primary;
-  max-width: 260px;
+  max-width: 300px;
+}
+
+.img-caption-meta-spacer {
+  display: inline-block;
+  width: 68px;
+  height: 14px;
+  vertical-align: bottom;
 }
 
 .img-preview-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: block;
   cursor: zoom-in;
 
   &:hover .img-thumb {
-    transform: scale(1.02);
+    transform: scale(1.018);
   }
 }
 
 .img-thumb-frame {
+  position: relative;
   overflow: hidden;
-  border-radius: @radius-sm;
-  max-width: 260px;
+  border-radius: 15px;
+  max-width: 300px;
+  background-color: @bg-subtle;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+    pointer-events: none;
+  }
 }
 
 .img-thumb {
   width: 100%;
-  max-width: 260px;
-  max-height: 240px;
-  border-radius: @radius-sm;
+  min-width: 140px;
+  max-width: 300px;
+  max-height: 310px;
   object-fit: cover;
   display: block;
   transition:
-    transform 0.24s @ease-out-expo,
-    opacity 0.24s ease;
-}
-
-.img-caption {
-  font-size: 11px;
-  color: @text-secondary;
+    transform 0.26s @ease-out-expo,
+    opacity 0.22s ease;
 }
 
 .media-placeholder {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding: 3px;
 }
 
-.decrypt-btn {
-  display: inline-flex;
+.decrypt-photo-card {
+  display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 11px;
+  min-width: 224px;
   border: 1px solid @border-color;
-  background-color: @bg-subtle;
+  background: @bg-subtle;
   color: @text-primary;
-  font-size: 13px;
-  padding: 8px 12px;
-  border-radius: @radius-sm;
+  padding: 11px 13px;
+  border-radius: 13px;
   cursor: pointer;
   text-align: left;
-  transition: background-color 0.14s ease;
+  transition:
+    background-color @dur-fast ease,
+    border-color @dur-fast ease,
+    transform @dur-fast @ease-spring;
 
   &:hover:not(:disabled) {
     background-color: @bg-hover;
+    border-color: @accent-color;
+
+    .decrypt-photo-icon {
+      background-color: @accent-color;
+      color: #ffffff;
+    }
   }
+
+  &:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  &:disabled {
+    opacity: 0.7;
+    cursor: wait;
+  }
+}
+
+.decrypt-photo-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background-color: @accent-soft;
+  color: @accent-color;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background-color @dur-fast ease, color @dur-fast ease;
+}
+
+.decrypt-photo-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.decrypt-photo-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: @text-primary;
+}
+
+.decrypt-photo-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: @verified-color;
 }
 
 .file-card {

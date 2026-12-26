@@ -635,28 +635,33 @@ watch(
 
 .drawer-tabs {
   display: flex;
-  gap: 6px;
-  padding: 4px;
+  gap: 4px;
+  padding: 3px;
   background-color: @bg-subtle;
-  border-radius: 999px;
+  border: 1px solid @border-subtle;
+  border-radius: 12px;
 }
 
 .drawer-tab-btn {
   flex: 1;
   border: none;
   background: transparent;
-  padding: 7px 10px;
-  border-radius: 999px;
+  padding: 6px 10px;
+  border-radius: 9px;
   font-size: 13px;
+  font-weight: 600;
   color: @text-secondary;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+
+  &:hover {
+    color: @text-primary;
+  }
 
   &.active {
-    background-color: @bg-surface;
+    background-color: @seg-active-bg;
     color: @text-primary;
-    font-weight: 600;
-    box-shadow: @bubble-shadow;
+    box-shadow: @seg-active-shadow;
   }
 }
 
@@ -1048,8 +1053,8 @@ watch(
 
   &.active {
     color: @text-primary;
-    background-color: @bg-surface;
-    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+    background-color: @seg-active-bg;
+    box-shadow: @seg-active-shadow;
   }
 }
 

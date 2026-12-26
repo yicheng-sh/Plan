@@ -11,6 +11,10 @@
       <div class="section-head">
         <ChatIcon name="shield-verified" :size="17" class="verified-icon" />
         <span>{{ t('settings.securityPanelTitle') }}</span>
+        <span class="security-score-pill">{{ securityHealthPercent }}%</span>
+      </div>
+      <div class="security-meter-track" aria-hidden="true">
+        <span class="security-meter-fill" :style="{ width: `${securityHealthPercent}%` }" />
       </div>
 
       <div class="sec-row">
@@ -295,6 +299,17 @@ const verifiedContactsCount = computed(() => {
   ).length;
 });
 
+const securityHealthPercent = computed(() => {
+  let score = 50; // Base E2EE + local Signal keys active
+  if (!backupNeedsAttention.value) score += 30;
+  if (totalContactsCount.value === 0 || verifiedContactsCount.value === totalContactsCount.value) {
+    score += 20;
+  } else if (verifiedContactsCount.value > 0) {
+    score += Math.round((verifiedContactsCount.value / totalContactsCount.value) * 20);
+  }
+  return Math.min(100, score);
+});
+
 function handleClearMediaCache(): void {
   revokeAllMediaObjectUrls();
   ElMessage.success(t('settings.clearMediaCacheSuccess'));
@@ -550,6 +565,35 @@ async function handleClearAll(): Promise<void> {
   font-weight: 600;
   color: @text-primary;
   margin-bottom: 8px;
+}
+
+.security-score-pill {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: @verified-color;
+  background-color: @bg-surface;
+  border: 1px solid @glass-border;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.security-meter-track {
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background-color: rgba(16, 185, 129, 0.14);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.security-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #10b981 0%, #34d399 100%);
+  transition: width 380ms @ease-out-expo;
 }
 
 .verified-icon {
