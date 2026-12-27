@@ -1198,16 +1198,12 @@ defineExpose({
   }
 
   &:active {
-    transform: scale(0.94);
+    transform: translateY(0) scale(0.95);
   }
 
   &:focus-visible {
     outline: 2px solid @accent-color;
     outline-offset: 2px;
-  }
-
-  &:active {
-    transform: translateY(0) scale(0.95);
   }
 }
 
