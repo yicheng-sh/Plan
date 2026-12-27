@@ -19,6 +19,18 @@
         <h2>{{ t('privacy.lockedTitle') }}</h2>
         <p>{{ t('privacy.lockedSubtitle') }}</p>
 
+        <div class="pin-dots-row" data-testid="pin-dots-row" aria-hidden="true">
+          <span
+            v-for="slot in 8"
+            :key="slot"
+            class="pin-dot"
+            :class="{
+              'is-filled': slot <= passcodeInput.length,
+              'is-error': shakeError && slot <= Math.max(1, passcodeInput.length)
+            }"
+          />
+        </div>
+
         <div class="unlock-form">
           <el-input
             ref="unlockInputRef"
@@ -237,10 +249,46 @@ async function handleForgotPinLogout(): Promise<void> {
   }
 
   p {
-    margin: 0 0 20px;
+    margin: 0 0 14px;
     font-size: 13px;
     color: @text-secondary;
     line-height: 1.5;
+  }
+}
+
+.pin-dots-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin: 0 0 16px;
+  height: 14px;
+}
+
+.pin-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: @bg-subtle;
+  border: 1.5px solid @border-color;
+  transition:
+    transform 180ms @ease-spring,
+    background-color @dur-fast ease,
+    border-color @dur-fast ease,
+    box-shadow @dur-fast ease;
+
+  &.is-filled {
+    background-color: @verified-color;
+    border-color: @verified-color;
+    box-shadow: 0 0 10px @verified-glow;
+    transform: scale(1.2);
+  }
+
+  &.is-error {
+    background-color: @danger-color;
+    border-color: @danger-color;
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.35);
+    transform: scale(1.1);
   }
 }
 
@@ -254,7 +302,9 @@ async function handleForgotPinLogout(): Promise<void> {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 10px 26px @verified-glow;
+  box-shadow:
+    0 10px 26px @verified-glow,
+    0 0 0 6px @verified-bg;
 }
 
 .unlock-form {

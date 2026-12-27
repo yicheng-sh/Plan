@@ -20,47 +20,51 @@
       </el-button>
     </div>
 
-    <div v-if="errorMsg" class="result-notice">
-      {{ errorMsg }}
-    </div>
-
-    <div v-if="foundUser" class="found-card-wrap">
-      <div class="found-card">
-        <UserAvatar
-          :src="foundUser.avatar_url"
-          :name="foundUser.nickname || foundUser.username"
-          :seed="foundUser.id"
-          :size="46"
-        />
-        <div class="found-meta">
-          <div class="found-name">{{ foundUser.nickname }}</div>
-          <div class="found-username">@{{ foundUser.username }}</div>
-          <div v-if="foundUser.bio" class="found-bio">{{ foundUser.bio }}</div>
-        </div>
-        <el-button
-          v-if="!isSelf"
-          type="primary"
-          size="small"
-          data-testid="found-action-btn"
-          :loading="adding"
-          @click="handleAddContact"
-        >
-          {{ alreadyContact ? t('addContact.sendMessage') : t('addContact.sendRequest') }}
-        </el-button>
-        <span v-else class="self-tag">{{ t('addContact.selfTag') }}</span>
+    <Transition name="result-pop">
+      <div v-if="errorMsg" class="result-notice">
+        {{ errorMsg }}
       </div>
+    </Transition>
 
-      <el-input
-        v-if="!isSelf && !alreadyContact"
-        v-model="requestMessage"
-        maxlength="120"
-        show-word-limit
-        class="request-note-input"
-        data-testid="friend-request-note-input"
-        :placeholder="t('addContact.requestMessagePlaceholder')"
-        @keyup.enter="onNoteKeyup"
-      />
-    </div>
+    <Transition name="result-pop">
+      <div v-if="foundUser" class="found-card-wrap">
+        <div class="found-card">
+          <UserAvatar
+            :src="foundUser.avatar_url"
+            :name="foundUser.nickname || foundUser.username"
+            :seed="foundUser.id"
+            :size="46"
+          />
+          <div class="found-meta">
+            <div class="found-name">{{ foundUser.nickname }}</div>
+            <div class="found-username">@{{ foundUser.username }}</div>
+            <div v-if="foundUser.bio" class="found-bio">{{ foundUser.bio }}</div>
+          </div>
+          <el-button
+            v-if="!isSelf"
+            type="primary"
+            size="small"
+            data-testid="found-action-btn"
+            :loading="adding"
+            @click="handleAddContact"
+          >
+            {{ alreadyContact ? t('addContact.sendMessage') : t('addContact.sendRequest') }}
+          </el-button>
+          <span v-else class="self-tag">{{ t('addContact.selfTag') }}</span>
+        </div>
+
+        <el-input
+          v-if="!isSelf && !alreadyContact"
+          v-model="requestMessage"
+          maxlength="120"
+          show-word-limit
+          class="request-note-input"
+          data-testid="friend-request-note-input"
+          :placeholder="t('addContact.requestMessagePlaceholder')"
+          @keyup.enter="onNoteKeyup"
+        />
+      </div>
+    </Transition>
   </el-dialog>
 </template>
 
@@ -283,5 +287,23 @@ async function handleAddContact(): Promise<void> {
   .found-card > .self-tag {
     margin-left: auto;
   }
+}
+
+.result-pop-enter-active {
+  transition:
+    opacity @dur-base @ease-out-expo,
+    transform @dur-base @ease-out-expo;
+}
+
+.result-pop-leave-active {
+  transition:
+    opacity @dur-fast ease,
+    transform @dur-fast ease;
+}
+
+.result-pop-enter-from,
+.result-pop-leave-to {
+  opacity: 0;
+  transform: translateY(6px) scale(0.985);
 }
 </style>

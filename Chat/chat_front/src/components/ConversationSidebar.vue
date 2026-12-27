@@ -118,6 +118,9 @@
       <div v-if="isSearchActive" key="search-results" class="list-scroll">
         <div class="search-zk-note">{{ t('sidebar.searchZeroKnowledgeHint') }}</div>
         <div v-if="searchResults.length === 0" class="empty-state">
+          <span class="empty-emblem" aria-hidden="true">
+            <ChatIcon name="search" :size="20" />
+          </span>
           <p>{{ t('sidebar.searchEmpty') }}</p>
         </div>
         <div
@@ -264,110 +267,123 @@
                 </div>
               </div>
             </div>
+            <div v-if="currentUser" class="sidebar-section-divider" aria-hidden="true" />
 
             <div v-if="peerConversations.length === 0" class="empty-state">
+              <span class="empty-emblem" aria-hidden="true">
+                <ChatIcon name="shield-e2ee" :size="21" />
+              </span>
               <p>{{ t('sidebar.emptyChats') }}</p>
-              <el-button size="small" type="primary" plain @click="$emit('open-add-contact')">
-                {{ t('sidebar.emptyChatsBtn') }}
-              </el-button>
+              <button type="button" class="empty-pill-cta" @click="$emit('open-add-contact')">
+                <ChatIcon name="user-plus" :size="14" />
+                <span>{{ t('sidebar.emptyChatsBtn') }}</span>
+              </button>
             </div>
 
-            <div
-              v-for="conv in peerConversations"
-              :key="conv.peerId"
-              class="conv-item"
-              :class="{
-                active: activePeerId === conv.peerId,
-                pinned: conv.pinned
-              }"
-              @click="handleSelectConversation(conv.peerId)"
-              @contextmenu.prevent="openContextMenu($event, conv)"
-            >
-              <UserAvatar
-                :src="conv.peerAvatar"
-                :name="conv.peerNickname || conv.peerUsername"
-                :seed="conv.peerId"
-                :size="44"
-                :online="isPeerOnline(conv.peerId)"
-                :verified="Boolean(conv.safetyVerifiedDigits)"
-              />
+            <TransitionGroup name="conv-reorder" tag="div" class="conv-list-group">
+              <div
+                v-for="conv in peerConversations"
+                :key="conv.peerId"
+                class="conv-item"
+                :class="{
+                  active: activePeerId === conv.peerId,
+                  pinned: conv.pinned
+                }"
+                @click="handleSelectConversation(conv.peerId)"
+                @contextmenu.prevent="openContextMenu($event, conv)"
+              >
+                <UserAvatar
+                  :src="conv.peerAvatar"
+                  :name="conv.peerNickname || conv.peerUsername"
+                  :seed="conv.peerId"
+                  :size="44"
+                  :online="isPeerOnline(conv.peerId)"
+                  :verified="Boolean(conv.safetyVerifiedDigits)"
+                />
 
-              <div class="item-body">
-                <div class="item-top-row">
-                  <span class="item-name">
-                    {{ conv.peerNickname || conv.peerUsername }}
-                  </span>
-                  <span class="item-top-meta">
-                    <ChatIcon
-                      v-if="conv.pinned"
-                      name="pin"
-                      :size="12"
-                      class="pin-mini-icon"
-                      :title="t('sidebar.pinnedTag')"
-                    />
-                    <span class="item-time">{{ formatTimestamp(conv.lastMsgAt) }}</span>
-                  </span>
-                </div>
-
-                <div class="item-bottom-row">
-                  <span class="item-preview">
-                    <span v-if="conv.muted" class="tag-inline">{{ t('sidebar.mutedTag') }}</span>
-                    <span v-if="isBlocked(conv.peerId)" class="tag-inline tag-blocked">{{ t('sidebar.blockedTag') }}</span>
-                    <span
-                      v-if="isPeerTyping(conv.peerId)"
-                      class="typing-preview"
-                      data-testid="sidebar-typing-preview"
-                    >
-                      {{ t('chat.typing') }}
+                <div class="item-body">
+                  <div class="item-top-row">
+                    <span class="item-name">
+                      {{ conv.peerNickname || conv.peerUsername }}
                     </span>
-                    <template v-else-if="activePeerId !== conv.peerId && conv.draftText && conv.draftText.trim()">
-                      <span class="tag-draft">{{ t('sidebar.draftTag') }}</span>
-                      {{ conv.draftText.trim().slice(0, 48) }}
-                    </template>
-                    <template v-else>
-                      {{ conv.lastMsgPreview || t('sidebar.noMessages') }}
-                    </template>
-                  </span>
-                  <span
-                    v-if="conv.unreadCount > 0"
-                    class="unread-badge"
-                    :class="{ muted: conv.muted }"
+                    <span class="item-top-meta">
+                      <ChatIcon
+                        v-if="conv.muted"
+                        name="bell-off"
+                        :size="12"
+                        class="mute-mini-icon"
+                        :title="t('sidebar.mutedTag')"
+                      />
+                      <ChatIcon
+                        v-if="conv.pinned"
+                        name="pin"
+                        :size="12"
+                        class="pin-mini-icon"
+                        :title="t('sidebar.pinnedTag')"
+                      />
+                      <span class="item-time">{{ formatTimestamp(conv.lastMsgAt) }}</span>
+                    </span>
+                  </div>
+
+                  <div class="item-bottom-row">
+                    <span class="item-preview">
+                      <span v-if="isBlocked(conv.peerId)" class="tag-inline tag-blocked">{{ t('sidebar.blockedTag') }}</span>
+                      <span
+                        v-if="isPeerTyping(conv.peerId)"
+                        class="typing-preview"
+                        data-testid="sidebar-typing-preview"
+                      >
+                        {{ t('chat.typing') }}
+                      </span>
+                      <template v-else-if="activePeerId !== conv.peerId && conv.draftText && conv.draftText.trim()">
+                        <span class="tag-draft">{{ t('sidebar.draftTag') }}</span>
+                        {{ conv.draftText.trim().slice(0, 48) }}
+                      </template>
+                      <template v-else>
+                        {{ conv.lastMsgPreview || t('sidebar.noMessages') }}
+                      </template>
+                    </span>
+                    <span
+                      v-if="conv.unreadCount > 0"
+                      class="unread-badge"
+                      :class="{ muted: conv.muted }"
+                    >
+                      {{ conv.unreadCount > 99 ? '99+' : conv.unreadCount }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="conv-more-wrap">
+                  <el-dropdown
+                    trigger="click"
+                    @command="(cmd: string) => handleConvAction(cmd, conv)"
                   >
-                    {{ conv.unreadCount > 99 ? '99+' : conv.unreadCount }}
-                  </span>
+                    <button
+                      type="button"
+                      class="more-btn"
+                      aria-label="Conversation actions"
+                      @click.stop
+                    >
+                      <ChatIcon name="more-vertical" :size="16" />
+                    </button>
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item command="pin">
+                          {{ conv.pinned ? t('sidebar.unpin') : t('sidebar.pin') }}
+                        </el-dropdown-item>
+                        <el-dropdown-item command="mute">
+                          {{ conv.muted ? t('sidebar.unmute') : t('sidebar.mute') }}
+                        </el-dropdown-item>
+                        <el-dropdown-item command="block">
+                          {{ isBlocked(conv.peerId) ? t('sidebar.unblock') : t('sidebar.block') }}
+                        </el-dropdown-item>
+                        <el-dropdown-item divided command="delete">{{ t('sidebar.deleteLocal') }}</el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
                 </div>
               </div>
-
-              <div class="conv-more-wrap">
-                <el-dropdown
-                  trigger="click"
-                  @command="(cmd: string) => handleConvAction(cmd, conv)"
-                >
-                  <button
-                    type="button"
-                    class="more-btn"
-                    aria-label="Conversation actions"
-                    @click.stop
-                  >
-                    <ChatIcon name="more-vertical" :size="16" />
-                  </button>
-                  <template #dropdown>
-                    <el-dropdown-menu>
-                      <el-dropdown-item command="pin">
-                        {{ conv.pinned ? t('sidebar.unpin') : t('sidebar.pin') }}
-                      </el-dropdown-item>
-                      <el-dropdown-item command="mute">
-                        {{ conv.muted ? t('sidebar.unmute') : t('sidebar.mute') }}
-                      </el-dropdown-item>
-                      <el-dropdown-item command="block">
-                        {{ isBlocked(conv.peerId) ? t('sidebar.unblock') : t('sidebar.block') }}
-                      </el-dropdown-item>
-                      <el-dropdown-item divided command="delete">{{ t('sidebar.deleteLocal') }}</el-dropdown-item>
-                    </el-dropdown-menu>
-                  </template>
-                </el-dropdown>
-              </div>
-            </div>
+            </TransitionGroup>
           </div>
 
           <!-- 联系人列表 -->
@@ -426,10 +442,14 @@
             </section>
 
             <div v-if="contacts.length === 0 && pendingIncomingRequests.length === 0" class="empty-state">
+              <span class="empty-emblem" aria-hidden="true">
+                <ChatIcon name="user-plus" :size="20" />
+              </span>
               <p>{{ t('sidebar.emptyContacts') }}</p>
-              <el-button size="small" type="primary" plain @click="$emit('open-add-contact')">
-                {{ t('sidebar.emptyContactsBtn') }}
-              </el-button>
+              <button type="button" class="empty-pill-cta" @click="$emit('open-add-contact')">
+                <ChatIcon name="plus" :size="14" />
+                <span>{{ t('sidebar.emptyContactsBtn') }}</span>
+              </button>
             </div>
 
             <div
@@ -1527,14 +1547,93 @@ onBeforeUnmount(() => {
 }
 
 .empty-state {
-  padding: 44px 16px;
+  padding: 36px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
   color: @text-muted;
   font-size: 13px;
 
   p {
-    margin: 0 0 12px;
+    margin: 0 0 14px;
+    line-height: 1.5;
   }
+}
+
+.empty-emblem {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 11px;
+  border-radius: 14px;
+  background-color: @bg-subtle;
+  border: 1px solid @border-subtle;
+  color: @text-muted;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.empty-pill-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(59, 130, 246, 0.24);
+  background-color: @accent-soft;
+  color: @accent-color;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color @dur-fast ease,
+    color @dur-fast ease,
+    border-color @dur-fast ease,
+    transform @dur-fast @ease-spring;
+
+  &:hover {
+    background-color: @accent-color;
+    color: #ffffff;
+    border-color: transparent;
+  }
+
+  &:active {
+    transform: scale(0.96);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+}
+
+.conv-list-group {
+  position: relative;
+}
+
+.conv-reorder-move {
+  transition: transform 240ms @ease-out-expo;
+}
+
+.conv-reorder-enter-active {
+  transition:
+    opacity @dur-base @ease-out-expo,
+    transform @dur-base @ease-out-expo;
+}
+
+.conv-reorder-leave-active {
+  transition: opacity @dur-fast ease;
+}
+
+.conv-reorder-enter-from {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+.conv-reorder-leave-to {
+  opacity: 0;
 }
 
 .saved-entry,
@@ -1596,8 +1695,13 @@ onBeforeUnmount(() => {
 }
 
 .saved-entry {
-  margin-bottom: 6px;
-  border-bottom: 1px solid @border-subtle;
+  margin-bottom: 2px;
+}
+
+.sidebar-section-divider {
+  height: 1px;
+  margin: 4px 12px 6px;
+  background-color: @border-subtle;
 }
 
 .item-body {
@@ -1627,11 +1731,13 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
+  transition: opacity @dur-fast ease;
 }
 
-.pin-mini-icon {
+.pin-mini-icon,
+.mute-mini-icon {
   color: @text-muted;
-  opacity: 0.78;
+  opacity: 0.76;
 }
 
 .item-time {
@@ -1756,6 +1862,13 @@ onBeforeUnmount(() => {
   .conv-item:focus-within .conv-more-wrap {
     opacity: 1;
     pointer-events: auto;
+  }
+
+  .conv-item:hover .item-top-meta,
+  .conv-item:focus-within .item-top-meta,
+  .conv-item:hover .unread-badge,
+  .conv-item:focus-within .unread-badge {
+    opacity: 0;
   }
 
   .conv-more-wrap .more-btn {

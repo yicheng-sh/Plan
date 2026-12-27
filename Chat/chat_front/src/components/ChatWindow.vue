@@ -41,6 +41,9 @@
             <span>{{ t('savedMessages.title') }}</span>
           </button>
         </div>
+        <div class="empty-protocol-tag" aria-hidden="true">
+          Signal X3DH · Double Ratchet · AES-256-GCM
+        </div>
       </div>
     </div>
 
@@ -82,71 +85,74 @@
         </div>
       </Transition>
 
-      <!-- 会话置顶消息纤细毛玻璃条（内容对齐 820px 阅读列） -->
-      <Transition name="bar-slide">
-        <div
-          v-if="conversation.pinnedMessageId"
-          class="pinned-message-bar"
-          data-testid="pinned-message-bar"
-          role="button"
-          tabindex="0"
-          @click="actions.handleJumpToMessage(conversation.pinnedMessageId)"
-          @keydown.enter.prevent="actions.handleJumpToMessage(conversation.pinnedMessageId)"
-        >
-          <div class="pinned-bar-inner">
-            <span class="pinned-accent-bar" aria-hidden="true" />
-            <ChatIcon name="pin" :size="14" class="pinned-bar-icon" />
-            <div class="pinned-bar-copy">
-              <div class="pinned-bar-label">{{ t('chat.pinnedBarLabel') }}</div>
-              <div class="pinned-bar-preview">
-                {{ conversation.pinnedPreview || t('chat.origMsgFallback') }}
+      <div class="chat-canvas-stage">
+        <!-- 会话置顶消息悬浮毛玻璃胶囊（真正悬浮于消息流之上，滚动时消息在毛玻璃后自然虚化） -->
+        <Transition name="bar-slide">
+          <div
+            v-if="conversation.pinnedMessageId"
+            class="pinned-message-bar"
+            data-testid="pinned-message-bar"
+            role="button"
+            tabindex="0"
+            @click="actions.handleJumpToMessage(conversation.pinnedMessageId)"
+            @keydown.enter.prevent="actions.handleJumpToMessage(conversation.pinnedMessageId)"
+          >
+            <div class="pinned-bar-inner">
+              <span class="pinned-accent-bar" aria-hidden="true" />
+              <ChatIcon name="pin" :size="14" class="pinned-bar-icon" />
+              <div class="pinned-bar-copy">
+                <div class="pinned-bar-label">{{ t('chat.pinnedBarLabel') }}</div>
+                <div class="pinned-bar-preview">
+                  {{ conversation.pinnedPreview || t('chat.origMsgFallback') }}
+                </div>
               </div>
+              <button
+                type="button"
+                class="pinned-unpin-btn"
+                data-testid="unpin-banner-btn"
+                :aria-label="t('chat.unpinMessage')"
+                :title="t('chat.unpinMessage')"
+                @click.stop="actions.handleUnpinMessage"
+              >
+                <ChatIcon name="x" :size="15" />
+              </button>
             </div>
-            <button
-              type="button"
-              class="pinned-unpin-btn"
-              data-testid="unpin-banner-btn"
-              :aria-label="t('chat.unpinMessage')"
-              :title="t('chat.unpinMessage')"
-              @click.stop="actions.handleUnpinMessage"
-            >
-              <ChatIcon name="x" :size="15" />
-            </button>
           </div>
-        </div>
-      </Transition>
+        </Transition>
 
-      <MessageList
-        ref="listRef"
-        :conversation="conversation"
-        :messages="messages"
-        :current-user-id="currentUserId"
-        :burn-now-tick="burnNowTick"
-        :has-more-history="hasMoreHistory"
-        :loading-older="actions.loadingOlder.value"
-        :highlighted-msg-id="actions.highlightedMsgId.value"
-        :selection-mode="actions.selectionMode.value"
-        :selected-ids="actions.selectedIds.value"
-        :is-saved-messages="isSavedMessages"
-        :is-peer-typing="!isSavedMessages && isPeerTyping"
-        :first-unread-msg-id="firstUnreadMsgId"
-        @load-older="actions.handleLoadOlder"
-        @jump-to-message="actions.handleJumpToMessage"
-        @open-lightbox="actions.handleOpenLightbox"
-        @open-safety="actions.openSafetyDrawer"
-        @inspect-crypto="actions.openCryptoProof"
-        @retry="(m) => store.dispatch('retryFailedMessage', m)"
-        @reply="actions.startReply"
-        @edit="actions.startEdit"
-        @copy="actions.copyMessage"
-        @forward="actions.openSingleForward"
-        @revoke="actions.handleRevoke"
-        @delete-local="actions.handleLocalDelete"
-        @toggle-reaction="(p) => store.dispatch('toggleMessageReaction', p)"
-        @toggle-pin="actions.handleTogglePinMessage"
-        @enter-select="actions.enterSelectionMode"
-        @toggle-select="actions.toggleSelection"
-      />
+        <MessageList
+          ref="listRef"
+          :conversation="conversation"
+          :messages="messages"
+          :current-user-id="currentUserId"
+          :burn-now-tick="burnNowTick"
+          :has-more-history="hasMoreHistory"
+          :loading-older="actions.loadingOlder.value"
+          :highlighted-msg-id="actions.highlightedMsgId.value"
+          :selection-mode="actions.selectionMode.value"
+          :selected-ids="actions.selectedIds.value"
+          :is-saved-messages="isSavedMessages"
+          :is-peer-typing="!isSavedMessages && isPeerTyping"
+          :first-unread-msg-id="firstUnreadMsgId"
+          :has-pinned-bar="Boolean(conversation.pinnedMessageId)"
+          @load-older="actions.handleLoadOlder"
+          @jump-to-message="actions.handleJumpToMessage"
+          @open-lightbox="actions.handleOpenLightbox"
+          @open-safety="actions.openSafetyDrawer"
+          @inspect-crypto="actions.openCryptoProof"
+          @retry="(m) => store.dispatch('retryFailedMessage', m)"
+          @reply="actions.startReply"
+          @edit="actions.startEdit"
+          @copy="actions.copyMessage"
+          @forward="actions.openSingleForward"
+          @revoke="actions.handleRevoke"
+          @delete-local="actions.handleLocalDelete"
+          @toggle-reaction="(p) => store.dispatch('toggleMessageReaction', p)"
+          @toggle-pin="actions.handleTogglePinMessage"
+          @enter-select="actions.enterSelectionMode"
+          @toggle-select="actions.toggleSelection"
+        />
+      </div>
 
       <MessageComposer
         ref="composerRef"
@@ -418,16 +424,17 @@ useMobileViewport({
 }
 
 .empty-card {
-  max-width: 360px;
-  padding: 28px 26px;
-  border-radius: 24px;
+  max-width: 372px;
+  padding: 30px 28px 24px;
+  border-radius: 26px;
   background: @glass-bg;
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
   border: 1px solid @glass-border;
   box-shadow: @elevated-shadow, @top-highlight;
   text-align: center;
   color: @text-secondary;
+  animation: empty-card-enter @dur-slow @ease-out-expo both;
 
   .empty-icon {
     width: 60px;
@@ -435,7 +442,7 @@ useMobileViewport({
     margin: 0 auto 16px;
     border-radius: 20px;
     background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-    border: 1px solid rgba(255, 255, 255, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.24);
     color: #ffffff;
     display: flex;
     align-items: center;
@@ -458,6 +465,27 @@ useMobileViewport({
     margin: 0;
     font-size: 13px;
     line-height: 1.65;
+  }
+}
+
+.empty-protocol-tag {
+  margin-top: 18px;
+  padding-top: 13px;
+  border-top: 1px solid @border-subtle;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: @text-muted;
+}
+
+@keyframes empty-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -599,25 +627,48 @@ useMobileViewport({
   border-bottom: 1px solid rgba(239, 68, 68, 0.18);
 }
 
-.pinned-message-bar {
+.chat-canvas-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   display: flex;
-  justify-content: center;
-  padding: 7px 24px;
+  flex-direction: column;
+}
+
+.pinned-message-bar {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  right: 0;
+  z-index: 16;
+  margin: 0 auto;
+  width: calc(100% - 48px);
+  max-width: 820px;
+  padding: 7px 10px 7px 12px;
+  border-radius: 14px;
   background: @glass-bg;
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  border-bottom: 1px solid @glass-border;
+  backdrop-filter: blur(20px) saturate(175%);
+  -webkit-backdrop-filter: blur(20px) saturate(175%);
+  border: 1px solid @glass-border;
+  box-shadow: @bubble-shadow, @top-highlight;
   cursor: pointer;
-  transition: background-color 0.14s ease;
+  transition:
+    background-color @dur-fast ease,
+    border-color @dur-fast ease,
+    transform @dur-fast @ease-spring;
 
   &:hover {
-    background-color: @bg-hover;
+    background-color: @bg-elevated;
+    transform: translateY(-0.5px);
+  }
+
+  &:active {
+    transform: scale(0.996);
   }
 }
 
 .pinned-bar-inner {
   width: 100%;
-  max-width: 820px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -625,7 +676,9 @@ useMobileViewport({
 
 @media (max-width: 767px) {
   .pinned-message-bar {
-    padding: 7px 12px;
+    top: 6px;
+    width: calc(100% - 24px);
+    padding: 6px 8px 6px 10px;
   }
 }
 

@@ -1,9 +1,11 @@
 <template>
   <div class="media-bubble" :class="{ 'is-shimmering': isShimmering }">
-    <!-- 单次查看图片 -->
+    <!-- 单次查看图片（静奢私密胶囊，告别粗糙虚线框） -->
     <template v-if="message.isViewOnce">
       <div v-if="message.viewOnceConsumed || !media" class="view-once-consumed">
-        <ChatIcon name="flame" :size="14" />
+        <span class="vo-consumed-dot">
+          <ChatIcon name="flame" :size="12" />
+        </span>
         <span>{{ t('media.viewOnceConsumed') }}</span>
       </div>
       <div v-else class="view-once-ready">
@@ -13,8 +15,14 @@
           :disabled="loading"
           @click="handleOpenViewOnce"
         >
-          <ChatIcon name="eye" :size="16" />
-          <span>{{ loading ? t('media.decrypting', { pct: progress }) : t('media.viewOnceReady') }}</span>
+          <span class="view-once-emblem" aria-hidden="true">
+            <ChatIcon name="eye" :size="15" />
+          </span>
+          <span class="view-once-copy">
+            <span class="view-once-title">
+              {{ loading ? t('media.decrypting', { pct: progress }) : t('media.viewOnceReady') }}
+            </span>
+          </span>
         </button>
         <p v-if="errorMsg" class="media-error">{{ errorMsg }}</p>
       </div>
@@ -98,21 +106,40 @@
       </div>
     </template>
 
-    <!-- 加密通用文件 -->
+    <!-- 加密通用文件（Telegram 风格一体式文档卡片，无生硬文字按钮） -->
     <template v-else-if="media">
-      <div class="file-card">
+      <div
+        class="file-card"
+        role="button"
+        tabindex="0"
+        data-testid="encrypted-file-card"
+        :aria-label="`${media.name} - ${t('media.decryptDownload')}`"
+        @click="handleDownloadFile"
+        @keydown.enter.prevent="handleDownloadFile"
+      >
         <div class="file-icon" aria-hidden="true">
-          <ChatIcon name="file-text" :size="20" />
+          <ChatIcon name="file-text" :size="18" class="file-glyph" />
+          <span class="file-ext-tag">{{ fileExtBadge }}</span>
         </div>
         <div class="file-meta">
           <div class="file-name">{{ media.name }}</div>
           <div class="file-size">{{ t('media.encryptedFile', { size: formatFileSize(media.size) }) }}</div>
-          <el-progress v-if="loading" :percentage="progress" :stroke-width="4" />
+          <el-progress v-if="loading" :percentage="progress" :stroke-width="4" :show-text="false" />
           <p v-if="errorMsg" class="media-error">{{ errorMsg }}</p>
         </div>
-        <el-button size="small" type="primary" plain :loading="loading" @click="handleDownloadFile">
-          {{ t('media.decryptDownload') }}
-        </el-button>
+        <button
+          type="button"
+          class="file-dl-circle"
+          :class="{ 'is-loading': loading }"
+          data-testid="file-download-btn"
+          :disabled="loading"
+          :title="t('media.decryptDownload')"
+          :aria-label="t('media.decryptDownload')"
+          @click.stop="handleDownloadFile"
+        >
+          <span v-if="loading" class="file-dl-spinner" aria-hidden="true" />
+          <ChatIcon v-else name="download" :size="16" />
+        </button>
       </div>
     </template>
   </div>
@@ -169,6 +196,14 @@ const playbackRate = ref<(typeof PLAYBACK_RATES)[number]>(1);
 let audioEl: HTMLAudioElement | null = null;
 
 const imageCaption = computed(() => (props.message.plaintextPayload.text || '').trim());
+
+const fileExtBadge = computed(() => {
+  const name = media.value?.name || '';
+  const dotIdx = name.lastIndexOf('.');
+  if (dotIdx <= 0 || dotIdx === name.length - 1) return 'ENC';
+  const ext = name.slice(dotIdx + 1).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  return ext ? ext.slice(0, 4) : 'ENC';
+});
 
 const waveformBars = computed<number[]>(() => {
   const seed = props.message.id || 'voice';
@@ -437,38 +472,88 @@ onBeforeUnmount(() => {
 .view-once-consumed {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: 7px;
+  font-size: 12.5px;
   color: @text-muted;
-  font-style: italic;
-  padding: 4px 2px;
+  padding: 4px 10px 4px 5px;
+  border-radius: 999px;
+  background-color: @bg-subtle;
+  border: 1px solid @border-subtle;
+}
+
+.vo-consumed-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background-color: @bg-hover;
+  color: @text-muted;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .view-once-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  border: 1px dashed @burn-color;
-  background-color: @burn-bg;
+  gap: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14) 0%, rgba(234, 88, 12, 0.06) 100%);
   color: @burn-color;
   font-size: 13px;
-  font-weight: 500;
-  padding: 8px 12px;
-  border-radius: @radius-sm;
+  font-weight: 600;
+  padding: 7px 13px 7px 8px;
+  border-radius: 14px;
   cursor: pointer;
-  transition: opacity 0.14s ease;
+  transition:
+    transform @dur-fast @ease-spring,
+    background-color @dur-fast ease,
+    border-color @dur-fast ease;
 
   &:hover:not(:disabled) {
-    opacity: 0.86;
+    border-color: @burn-color;
+    transform: translateY(-1px);
   }
+
+  &:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  &:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+}
+
+.view-once-emblem {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(234, 88, 12, 0.28);
+}
+
+.view-once-copy {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.view-once-title {
+  line-height: 1.3;
 }
 
 .voice-card {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 210px;
-  padding: 2px 0;
+  gap: 11px;
+  min-width: 224px;
+  padding: 1px 0;
 }
 
 .voice-play-btn {
@@ -520,19 +605,19 @@ onBeforeUnmount(() => {
 
 .voice-body {
   flex: 1;
-  min-width: 146px;
+  min-width: 152px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .voice-waveform {
-  height: 26px;
+  height: 22px;
   display: flex;
   align-items: center;
   gap: 3px;
   cursor: pointer;
-  padding: 2px 0;
+  padding: 1px 0;
 }
 
 .wave-bar {
@@ -550,8 +635,9 @@ onBeforeUnmount(() => {
 .voice-meta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 7px;
+  padding-right: 68px;
   font-size: 11px;
   color: @text-secondary;
   font-variant-numeric: tabular-nums;
@@ -637,33 +723,31 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 3px;
+  padding: 1px 0;
 }
 
 .decrypt-photo-card {
   display: flex;
   align-items: center;
   gap: 11px;
-  min-width: 224px;
-  border: 1px solid @border-color;
-  background: @bg-subtle;
+  min-width: 214px;
+  border: none;
+  background: transparent;
   color: @text-primary;
-  padding: 11px 13px;
-  border-radius: 13px;
+  padding: 3px 2px 2px;
+  border-radius: 12px;
   cursor: pointer;
   text-align: left;
   transition:
-    background-color @dur-fast ease,
-    border-color @dur-fast ease,
+    opacity @dur-fast ease,
     transform @dur-fast @ease-spring;
 
   &:hover:not(:disabled) {
-    background-color: @bg-hover;
-    border-color: @accent-color;
-
     .decrypt-photo-icon {
-      background-color: @accent-color;
+      background: @accent-color;
       color: #ffffff;
+      border-color: transparent;
+      transform: translateY(-1px);
     }
   }
 
@@ -678,16 +762,21 @@ onBeforeUnmount(() => {
 }
 
 .decrypt-photo-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background-color: @accent-soft;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, @accent-soft 0%, rgba(59, 130, 246, 0.08) 100%);
+  border: 1px solid rgba(59, 130, 246, 0.18);
   color: @accent-color;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: background-color @dur-fast ease, color @dur-fast ease;
+  transition:
+    background @dur-fast ease,
+    color @dur-fast ease,
+    border-color @dur-fast ease,
+    transform @dur-fast @ease-spring;
 }
 
 .decrypt-photo-copy {
@@ -713,20 +802,97 @@ onBeforeUnmount(() => {
 .file-card {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 240px;
+  gap: 11px;
+  min-width: 244px;
+  max-width: 320px;
+  padding: 3px 2px 2px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: opacity @dur-fast ease;
+
+  &:hover {
+    .file-dl-circle:not(:disabled) {
+      background-color: @accent-color;
+      color: #ffffff;
+      border-color: transparent;
+      transform: translateY(-1px);
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 3px;
+  }
 }
 
 .file-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: @radius-sm;
-  background-color: @bg-subtle;
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, @accent-soft 0%, rgba(59, 130, 246, 0.08) 100%);
+  border: 1px solid rgba(59, 130, 246, 0.18);
+  color: @accent-color;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.file-glyph {
+  margin-top: -1px;
+}
+
+.file-ext-tag {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  opacity: 0.9;
+}
+
+.file-dl-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid @border-color;
+  background-color: @bg-surface;
   color: @accent-color;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color @dur-fast ease,
+    color @dur-fast ease,
+    border-color @dur-fast ease,
+    transform @dur-fast @ease-spring;
+
+  &:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+
+  &:disabled {
+    cursor: wait;
+  }
+}
+
+.file-dl-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid @accent-soft;
+  border-top-color: @accent-color;
+  animation: file-spin 0.7s linear infinite;
+}
+
+@keyframes file-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .file-meta {

@@ -155,7 +155,7 @@ function handleImgError(): void {
   max-height: 12px;
   border-radius: 50%;
   background-color: @verified-color;
-  box-shadow: 0 0 0 2px @bg-surface;
+  box-shadow: 0 0 0 2px @bg-surface, 0 0 6px rgba(16, 185, 129, 0.36);
 }
 
 .avatar-verified-badge {
@@ -168,7 +168,7 @@ function handleImgError(): void {
   border-radius: 50%;
   background-color: @bg-surface;
   color: @verified-color;
-  padding: 1px;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.18);
+  padding: 1.5px;
+  box-shadow: 0 0 0 1.5px @bg-surface, 0 1px 4px rgba(15, 23, 42, 0.22);
 }
 </style>

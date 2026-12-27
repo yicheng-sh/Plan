@@ -1,5 +1,8 @@
 <template>
   <div class="auth-page">
+    <span class="ambient-orb orb-emerald" aria-hidden="true" />
+    <span class="ambient-orb orb-blue" aria-hidden="true" />
+
     <div class="auth-card">
       <div class="top-utility-bar">
         <button type="button" class="util-btn" @click="toggleLocale">
@@ -20,43 +23,71 @@
         </div>
       </header>
 
-      <section class="server-box" :class="{ 'is-native-setup': showNativeSetupHint }">
-        <div class="server-box-header">
-          <span class="server-label">{{ t('auth.serverUrl') }}</span>
-          <span class="status-pill" :class="`status-${healthState}`">
-            <span class="status-dot" aria-hidden="true" />
-            <span>{{ healthLabel }}</span>
+      <section
+        class="server-box"
+        :class="{
+          'is-native-setup': showNativeSetupHint,
+          'is-expanded': isServerPanelOpen
+        }"
+      >
+        <button
+          type="button"
+          class="server-box-header"
+          data-testid="server-capsule-toggle"
+          :aria-expanded="isServerPanelOpen"
+          @click="toggleServerPanel"
+        >
+          <span class="server-summary">
+            <span class="server-label">{{ t('auth.serverUrl') }}</span>
+            <span class="server-host-chip">{{ compactServerHost }}</span>
           </span>
-        </div>
-        <Transition name="hint-fade">
-          <div v-if="showNativeSetupHint" class="native-setup-banner">
-            <strong>{{ t('native.serverSetupTitle') }}</strong>
-            <p>{{ t('native.serverSetupHint') }}</p>
+          <span class="server-header-right">
+            <span class="status-pill" :class="`status-${healthState}`">
+              <span class="status-dot" aria-hidden="true" />
+              <span>{{ healthLabel }}</span>
+            </span>
+            <ChatIcon
+              name="chevron-down"
+              :size="14"
+              class="server-chevron"
+              :class="{ open: isServerPanelOpen }"
+            />
+          </span>
+        </button>
+
+        <Transition name="fold-panel">
+          <div v-if="isServerPanelOpen" class="server-fold-body">
+            <Transition name="hint-fade">
+              <div v-if="showNativeSetupHint" class="native-setup-banner">
+                <strong>{{ t('native.serverSetupTitle') }}</strong>
+                <p>{{ t('native.serverSetupHint') }}</p>
+              </div>
+            </Transition>
+            <div class="server-input-row">
+              <el-input
+                v-model="serverUrlInput"
+                :placeholder="t('auth.serverUrlPlaceholder')"
+                size="default"
+                @keyup.enter="handleProbeServer"
+              />
+              <el-button :loading="healthState === 'checking'" @click="handleProbeServer">
+                {{ t('auth.probeBtn') }}
+              </el-button>
+            </div>
+            <Transition name="hint-fade">
+              <p
+                v-if="showInsecureHttpHint"
+                class="server-security-hint"
+                data-testid="insecure-http-hint"
+              >
+                {{ t('native.insecureHttpWarning') }}
+              </p>
+            </Transition>
+            <p v-if="healthMessage" class="server-hint" :class="{ 'is-error': healthState === 'error' }">
+              {{ healthMessage }}
+            </p>
           </div>
         </Transition>
-        <div class="server-input-row">
-          <el-input
-            v-model="serverUrlInput"
-            :placeholder="t('auth.serverUrlPlaceholder')"
-            size="default"
-            @keyup.enter="handleProbeServer"
-          />
-          <el-button :loading="healthState === 'checking'" @click="handleProbeServer">
-            {{ t('auth.probeBtn') }}
-          </el-button>
-        </div>
-        <Transition name="hint-fade">
-          <p
-            v-if="showInsecureHttpHint"
-            class="server-security-hint"
-            data-testid="insecure-http-hint"
-          >
-            {{ t('native.insecureHttpWarning') }}
-          </p>
-        </Transition>
-        <p v-if="healthMessage" class="server-hint" :class="{ 'is-error': healthState === 'error' }">
-          {{ healthMessage }}
-        </p>
       </section>
 
       <el-tabs v-model="activeTab" class="auth-tabs" stretch>
@@ -66,6 +97,7 @@
             :model="loginForm"
             :rules="loginRules"
             label-position="top"
+            hide-required-asterisk
             @submit.prevent="handleLogin"
           >
             <el-form-item :label="t('auth.username')" prop="username">
@@ -102,6 +134,7 @@
             :model="registerForm"
             :rules="registerRules"
             label-position="top"
+            hide-required-asterisk
             @submit.prevent="handleRegister"
           >
             <el-form-item :label="t('auth.username')" prop="username">
@@ -196,6 +229,25 @@ const healthState = ref<HealthState>('idle');
 const healthMessage = ref<string>('');
 const authError = ref<string>('');
 const submitting = ref<boolean>(false);
+const serverExpanded = ref<boolean>(false);
+
+const isServerPanelOpen = computed(
+  () => serverExpanded.value || showNativeSetupHint.value || healthState.value === 'error'
+);
+
+const compactServerHost = computed(() => {
+  const raw = (serverUrlInput.value || '').trim();
+  if (!raw) return '—';
+  return raw.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+});
+
+function toggleServerPanel(): void {
+  if (showNativeSetupHint.value || healthState.value === 'error') {
+    serverExpanded.value = !serverExpanded.value;
+    return;
+  }
+  serverExpanded.value = !serverExpanded.value;
+}
 
 const loginFormRef = ref<FormInstance>();
 const registerFormRef = ref<FormInstance>();
@@ -296,7 +348,10 @@ async function handleProbeServer(): Promise<void> {
   try {
     const info = await probeServerHealth(serverUrlInput.value);
     healthState.value = 'ok';
-    healthMessage.value = t('auth.probeOk', { service: info.service, version: info.version });
+    healthMessage.value = t('auth.probeOk', {
+      service: info.service || 'cipherchat',
+      version: info.version || '1.0'
+    });
     logger.info('auth_view', 'probe_health', '服务器连通性探测成功', { server_url: serverUrlInput.value });
   } catch (err) {
     healthState.value = 'error';
@@ -365,6 +420,8 @@ onMounted(() => {
 @import '@/styles/variables.less';
 
 .auth-page {
+  position: relative;
+  overflow: hidden;
   min-height: var(--app-dvh, 100dvh);
   display: flex;
   align-items: center;
@@ -372,21 +429,58 @@ onMounted(() => {
   padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
     max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   background:
-    radial-gradient(circle at 20% 18%, rgba(16, 185, 129, 0.11), transparent 44%),
-    radial-gradient(circle at 82% 84%, rgba(43, 130, 230, 0.12), transparent 48%),
+    radial-gradient(circle at 18% 16%, rgba(16, 185, 129, 0.1), transparent 45%),
+    radial-gradient(circle at 82% 84%, rgba(37, 99, 235, 0.11), transparent 48%),
     @bg-page;
 }
 
+.ambient-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(68px);
+  pointer-events: none;
+  opacity: 0.55;
+  animation: ambient-drift 14s ease-in-out infinite alternate;
+
+  &.orb-emerald {
+    width: 320px;
+    height: 320px;
+    top: -70px;
+    left: -60px;
+    background: rgba(16, 185, 129, 0.18);
+  }
+
+  &.orb-blue {
+    width: 360px;
+    height: 360px;
+    right: -80px;
+    bottom: -90px;
+    background: rgba(59, 130, 246, 0.18);
+    animation-delay: -6s;
+  }
+}
+
+@keyframes ambient-drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(26px, 18px, 0) scale(1.08);
+  }
+}
+
 .auth-card {
+  position: relative;
+  z-index: 1;
   width: 100%;
-  max-width: 432px;
+  max-width: 420px;
   background: @bg-elevated;
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
   border: 1px solid @glass-border;
-  border-radius: 26px;
+  border-radius: 24px;
   box-shadow: @elevated-shadow, @top-highlight;
-  padding: 22px 26px 28px;
+  padding: 20px 24px 26px;
   animation: auth-card-enter 260ms @ease-out-expo both;
 }
 
@@ -465,14 +559,74 @@ onMounted(() => {
 .server-box {
   background-color: @bg-surface;
   border: 1px solid @border-color;
-  border-radius: @radius-lg;
-  padding: 13px 14px;
-  margin-bottom: 18px;
+  border-radius: 14px;
+  padding: 8px 12px;
+  margin-bottom: 16px;
+  transition:
+    border-color @dur-fast ease,
+    box-shadow @dur-fast ease;
+
+  &:hover {
+    border-color: @glass-border;
+  }
 
   &.is-native-setup {
-    border-color: @border-color;
-    box-shadow: @elevated-shadow;
+    border-color: @accent-color;
+    box-shadow: 0 0 0 3px @accent-soft;
   }
+}
+
+.server-box-header {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  color: inherit;
+  text-align: left;
+}
+
+.server-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.server-host-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: @text-muted;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 165px;
+}
+
+.server-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.server-chevron {
+  color: @text-muted;
+  transition: transform @dur-base @ease-out-expo;
+
+  &.open {
+    transform: rotate(180deg);
+  }
+}
+
+.server-fold-body {
+  padding-top: 10px;
+  margin-top: 8px;
+  border-top: 1px solid @border-subtle;
 }
 
 .native-setup-banner {
@@ -497,13 +651,6 @@ onMounted(() => {
     margin: 0;
     color: @text-secondary;
   }
-}
-
-.server-box-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
 }
 
 .server-label {

@@ -99,21 +99,23 @@
       </div>
     </section>
 
-    <section class="setting-section">
-      <div class="section-label">{{ t('settings.themeLabel') }}</div>
-      <el-radio-group :model-value="themeMode" @update:model-value="handleThemeChange">
-        <el-radio-button value="light">{{ t('settings.themeLight') }}</el-radio-button>
-        <el-radio-button value="dark">{{ t('settings.themeDark') }}</el-radio-button>
-        <el-radio-button value="system">{{ t('settings.themeSystem') }}</el-radio-button>
-      </el-radio-group>
-    </section>
+    <section class="setting-section appearance-box" data-testid="appearance-settings-card">
+      <div class="appearance-row">
+        <span class="appearance-label">{{ t('settings.themeLabel') }}</span>
+        <el-radio-group :model-value="themeMode" @update:model-value="handleThemeChange">
+          <el-radio-button value="light">{{ t('settings.themeLight') }}</el-radio-button>
+          <el-radio-button value="dark">{{ t('settings.themeDark') }}</el-radio-button>
+          <el-radio-button value="system">{{ t('settings.themeSystem') }}</el-radio-button>
+        </el-radio-group>
+      </div>
 
-    <section class="setting-section">
-      <div class="section-label">{{ t('settings.languageLabel') }}</div>
-      <el-radio-group :model-value="currentLocale" @update:model-value="handleLocaleChange">
-        <el-radio-button value="zh-CN">简体中文</el-radio-button>
-        <el-radio-button value="en-US">English</el-radio-button>
-      </el-radio-group>
+      <div class="appearance-row">
+        <span class="appearance-label">{{ t('settings.languageLabel') }}</span>
+        <el-radio-group :model-value="currentLocale" @update:model-value="handleLocaleChange">
+          <el-radio-button value="zh-CN">简体中文</el-radio-button>
+          <el-radio-button value="en-US">English</el-radio-button>
+        </el-radio-group>
+      </div>
     </section>
 
     <section class="setting-section notify-box">
@@ -153,7 +155,7 @@
 
     <section class="setting-section storage-box">
       <div class="section-label">{{ t('settings.storageTitle') }}</div>
-      <p class="storage-stat">
+      <div class="storage-stat-bar">
         {{
           t('settings.storageUsage', {
             usage: storageSummary.estimatedLabel,
@@ -161,7 +163,7 @@
             conversations: storageSummary.conversationCount
           })
         }}
-      </p>
+      </div>
       <p class="storage-note">{{ t('settings.storageNote') }}</p>
 
       <input
@@ -177,6 +179,7 @@
           size="small"
           type="primary"
           plain
+          class="history-action-btn"
           data-testid="export-history-btn"
           :loading="historyExporting"
           @click="handleExportHistory"
@@ -186,6 +189,7 @@
         </el-button>
         <el-button
           size="small"
+          class="history-action-btn"
           data-testid="import-history-btn"
           :loading="historyImporting"
           @click="historyFileInputRef?.click()"
@@ -195,9 +199,17 @@
         </el-button>
       </div>
 
-      <el-button type="danger" plain :loading="clearing" @click="handleClearAll">
-        {{ t('settings.clearAllBtn') }}
-      </el-button>
+      <div class="storage-danger-zone">
+        <el-button
+          type="danger"
+          plain
+          class="clear-all-btn"
+          :loading="clearing"
+          @click="handleClearAll"
+        >
+          {{ t('settings.clearAllBtn') }}
+        </el-button>
+      </div>
     </section>
   </el-dialog>
 </template>
@@ -717,6 +729,34 @@ async function handleClearAll(): Promise<void> {
   }
 }
 
+.appearance-box {
+  padding: 10px 16px;
+  border: 1px solid @border-color;
+  border-radius: @radius-lg;
+  background-color: @bg-surface;
+}
+
+.appearance-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+
+  & + & {
+    border-top: 1px solid @border-subtle;
+    margin-top: 4px;
+    padding-top: 10px;
+  }
+}
+
+.appearance-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: @text-primary;
+  flex-shrink: 0;
+}
+
 .notify-box {
   padding: 14px 16px;
   border: 1px solid @border-color;
@@ -763,9 +803,15 @@ async function handleClearAll(): Promise<void> {
   margin-bottom: 0;
 }
 
-.storage-stat {
-  margin: 0 0 6px;
-  font-size: 13px;
+.storage-stat-bar {
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  background-color: @bg-subtle;
+  border: 1px solid @border-subtle;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: @text-primary;
 }
 
@@ -787,8 +833,30 @@ async function handleClearAll(): Promise<void> {
   margin-bottom: 12px;
 }
 
+.history-action-btn {
+  flex: 1 1 160px;
+  margin-left: 0 !important;
+}
+
+.storage-danger-zone {
+  padding-top: 12px;
+  border-top: 1px solid @border-subtle;
+}
+
+.clear-all-btn {
+  width: 100%;
+}
+
 .btn-gap {
   margin-left: 5px;
+}
+
+@media (max-width: 520px) {
+  .appearance-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
 }
 
 @media (max-width: 767px) {

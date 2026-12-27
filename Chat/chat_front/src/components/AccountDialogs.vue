@@ -62,7 +62,14 @@
       </div>
     </div>
 
-    <el-form ref="profileFormRef" :model="profileForm" :rules="profileRules" label-position="top" class="tg-form">
+    <el-form
+      ref="profileFormRef"
+      :model="profileForm"
+      :rules="profileRules"
+      label-position="top"
+      hide-required-asterisk
+      class="tg-form"
+    >
       <div class="tg-card">
         <el-form-item :label="t('account.nickname')" prop="nickname">
           <el-input v-model="profileForm.nickname" maxlength="64" show-word-limit />
@@ -154,7 +161,13 @@
     </div>
 
     <div class="tg-card">
-      <el-form ref="passwordFormRef" :model="passwordForm" :rules="passwordRules" label-position="top">
+      <el-form
+        ref="passwordFormRef"
+        :model="passwordForm"
+        :rules="passwordRules"
+        label-position="top"
+        hide-required-asterisk
+      >
         <el-form-item :label="t('account.oldPwd')" prop="old_password">
           <el-input v-model="passwordForm.old_password" type="password" show-password />
         </el-form-item>

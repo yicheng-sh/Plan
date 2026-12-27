@@ -1,5 +1,5 @@
 <template>
-  <div class="message-list-shell">
+  <div class="message-list-shell" :class="{ 'has-pinned-bar': hasPinnedBar }">
     <div
       ref="listRef"
       class="message-list"
@@ -77,7 +77,10 @@
                   'is-group-last': groupMetaList[index]?.isLastInGroup,
                   'is-grouped-prev': groupMetaList[index]?.isGroupedWithPrev,
                   'is-grouped-next': groupMetaList[index]?.isGroupedWithNext,
-                  'is-quiet-meta': Boolean(groupMetaList[index]?.isGroupedWithNext) && !hasPersistentMeta(msg),
+                  'is-quiet-meta':
+                    Boolean(groupMetaList[index]?.isGroupedWithNext) &&
+                    isInlineTextFlow(msg) &&
+                    !hasPersistentMeta(msg),
                   'is-highlighted': highlightedMsgId === msg.id,
                   'is-fresh-arrive': freshMessageIds.has(msg.id),
                   'is-selectable': selectionMode && isSelectableMessage(msg),
@@ -157,6 +160,7 @@
                       class="msg-bubble"
                       :class="{
                         'is-inline-meta': isInlineTextFlow(msg),
+                        'is-voice-bubble': isCompactVoiceBubble(msg),
                         'is-image-bubble': isFramelessImage(msg),
                         'is-image-loaded': isLoadedFramelessImage(msg),
                         'has-image-caption': hasImageCaption(msg)
@@ -443,6 +447,7 @@ const props = defineProps<{
   isSavedMessages?: boolean;
   isPeerTyping?: boolean;
   firstUnreadMsgId?: string | null;
+  hasPinnedBar?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -609,6 +614,10 @@ function inlineMetaSpacerWidth(msg: LocalMessage): string {
 
 function isFramelessImage(msg: LocalMessage): boolean {
   return msg.contentType === 'image' && !msg.isViewOnce && msg.status !== 'failed';
+}
+
+function isCompactVoiceBubble(msg: LocalMessage): boolean {
+  return msg.contentType === 'audio' && msg.status !== 'failed';
 }
 
 function isLoadedFramelessImage(msg: LocalMessage): boolean {
@@ -1095,6 +1104,16 @@ defineExpose({
   flex-direction: column;
   gap: 2px;
   animation: stream-switch-in 170ms @ease-out-expo both;
+}
+
+.message-list-shell.has-pinned-bar {
+  .message-stream {
+    padding-top: 64px;
+  }
+
+  .date-divider {
+    top: 60px;
+  }
 }
 
 @keyframes stream-switch-in {
@@ -1619,6 +1638,17 @@ defineExpose({
       position: absolute;
       right: 10px;
       bottom: 5px;
+      margin-top: 0;
+    }
+  }
+
+  &.is-voice-bubble {
+    padding: 9px 13px 8px;
+
+    .msg-meta {
+      position: absolute;
+      right: 12px;
+      bottom: 8px;
       margin-top: 0;
     }
   }

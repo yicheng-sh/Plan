@@ -683,8 +683,31 @@ defineExpose({ focusSearchInput });
 }
 
 @media (max-width: 420px) {
+  .chat-header {
+    padding: env(safe-area-inset-top) 6px 0;
+    gap: 4px;
+  }
+
   .header-left {
+    gap: 2px;
+  }
+
+  .peer-identity {
     gap: 8px;
+  }
+
+  .header-actions {
+    gap: 1px;
+  }
+
+  .icon-btn {
+    min-width: 31px;
+    height: 32px;
+    padding: 0 4px;
+  }
+
+  .burn-trigger-btn.active {
+    padding: 0 7px;
   }
 
   .header-divider {

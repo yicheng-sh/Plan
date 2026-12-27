@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick } from 'vue';
+import { createApp, h, nextTick, type FunctionalComponent } from 'vue';
 import { i18n } from '@/i18n/index';
 import zhCN from '@/i18n/zh-CN';
 import enUS from '@/i18n/en-US';
 import MessageList from '@/components/chat/MessageList.vue';
 import MediaMessageBubble from '@/components/MediaMessageBubble.vue';
 import EmojiPickerPanel from '@/components/chat/EmojiPickerPanel.vue';
+import SettingsDialog from '@/components/SettingsDialog.vue';
+import PrivacyOverlay from '@/components/PrivacyOverlay.vue';
+import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
+import { createStore } from 'vuex';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import {
   clearRecentEmojis,
   EMOJI_CATALOG,
@@ -313,5 +318,191 @@ describe('Flagship Native-IM Craftsmanship & Motion Regression Suite', () => {
     const zhKeys = collectLeafKeys(zhCN as unknown as Record<string, unknown>);
     const enKeys = collectLeafKeys(enUS as unknown as Record<string, unknown>);
     expect(enKeys).toEqual(zhKeys);
+  });
+
+  it('Test 6: MediaMessageBubble renders compact voice bubble, PDF extension document card, and confidential view-once capsule', async () => {
+    const now = Date.now();
+    const audioMsg = makeMessage({
+      id: 'voice_1',
+      createdAt: now,
+      contentType: 'audio',
+      plaintextPayload: {
+        v: 1,
+        type: 'audio',
+        text: '',
+        reply_to: null,
+        burn_ttl: 0,
+        view_once: false,
+        media: {
+          object_key: 'voice_obj',
+          file_key_b64: 'k',
+          iv_b64: 'i',
+          sha256: 's',
+          mime: 'audio/webm',
+          name: 'voice.webm',
+          size: 12800,
+          duration_sec: 14
+        }
+      }
+    });
+    const fileMsg = makeMessage({
+      id: 'doc_1',
+      createdAt: now + 1000,
+      contentType: 'file',
+      plaintextPayload: {
+        v: 1,
+        type: 'file',
+        text: '',
+        reply_to: null,
+        burn_ttl: 0,
+        view_once: false,
+        media: {
+          object_key: 'doc_obj',
+          file_key_b64: 'k',
+          iv_b64: 'i',
+          sha256: 's',
+          mime: 'application/pdf',
+          name: 'Security_Audit_2026.pdf',
+          size: 512000
+        }
+      }
+    });
+    const viewOnceMsg = makeMessage({
+      id: 'vo_1',
+      direction: 'in',
+      createdAt: now + 2000,
+      contentType: 'image',
+      isViewOnce: true,
+      viewOnceConsumed: false,
+      plaintextPayload: {
+        v: 1,
+        type: 'image',
+        text: '',
+        reply_to: null,
+        burn_ttl: 0,
+        view_once: true,
+        media: {
+          object_key: 'vo_obj',
+          file_key_b64: 'k',
+          iv_b64: 'i',
+          sha256: 's',
+          mime: 'image/png',
+          name: 'secret.png',
+          size: 64000
+        }
+      }
+    });
+
+    const mountEl = document.createElement('div');
+    document.body.appendChild(mountEl);
+    const app = createApp(() =>
+      h(MessageList, {
+        conversation: makeConversation(2),
+        messages: [audioMsg, fileMsg, viewOnceMsg],
+        currentUserId: 1,
+        burnNowTick: now + 5000,
+        hasMoreHistory: false,
+        loadingOlder: false,
+        highlightedMsgId: null,
+        selectionMode: false,
+        selectedIds: new Set<string>()
+      })
+    );
+    app.use(i18n);
+    app.mount(mountEl);
+    mountedApps.push({ unmount: () => app.unmount(), el: mountEl });
+    await nextTick();
+
+    // Voice bubble applies compact 2-band class
+    const bubbles = Array.from(mountEl.querySelectorAll('.msg-bubble'));
+    expect(bubbles[0]?.classList.contains('is-voice-bubble')).toBe(true);
+    expect(mountEl.querySelector('.voice-card')).toBeTruthy();
+
+    // File bubble renders Telegram-style document card with dynamic uppercase PDF badge & circular download button
+    const fileCard = mountEl.querySelector('[data-testid="encrypted-file-card"]');
+    expect(fileCard).toBeTruthy();
+    expect(fileCard?.querySelector('.file-ext-tag')?.textContent?.trim()).toBe('PDF');
+    expect(fileCard?.querySelector('[data-testid="file-download-btn"]')).toBeTruthy();
+
+    // View-once renders confidential capsule button
+    expect(mountEl.querySelector('.view-once-btn')).toBeTruthy();
+  });
+
+  it('Test 7: SettingsDialog groups theme and language into unified appearance-settings-card', async () => {
+    const ElDialogStub: FunctionalComponent<{ modelValue?: boolean }> = (props, { slots, attrs }) =>
+      (props.modelValue ?? attrs.modelValue ?? attrs['model-value'])
+        ? h('div', { class: 'dialog-stub' }, slots.default?.())
+        : null;
+    const store = createStore({
+      state: () => ({
+        contacts: [],
+        conversations: []
+      }),
+      getters: {
+        currentUser: () => ({ id: 1, username: 'alice', nickname: 'Alice' })
+      }
+    });
+
+    const mountEl = document.createElement('div');
+    document.body.appendChild(mountEl);
+    const app = createApp(() => h(SettingsDialog, { modelValue: true }));
+    app.use(i18n);
+    app.use(store);
+    app.component('ElDialog', ElDialogStub);
+    app.mount(mountEl);
+    mountedApps.push({ unmount: () => app.unmount(), el: mountEl });
+    await nextTick();
+
+    const appearanceCard = mountEl.querySelector('[data-testid="appearance-settings-card"]');
+    expect(appearanceCard).toBeTruthy();
+    expect(appearanceCard?.querySelectorAll('.appearance-row').length).toBe(2);
+    expect(mountEl.querySelector('[data-testid="export-history-btn"]')).toBeTruthy();
+    expect(mountEl.querySelector('[data-testid="import-history-btn"]')).toBeTruthy();
+  });
+
+  it('Test 8: PrivacyOverlay lights up live PIN progress dots matching entered digits', async () => {
+    const guard = usePrivacyGuard(false);
+    await guard.enableAppLock('2580', 0);
+    guard.lockNow();
+
+    const ElInputStub: FunctionalComponent<{ modelValue?: string }> = (props, { emit }) =>
+      h('input', {
+        'data-testid': 'pin-input-stub',
+        value: props.modelValue ?? '',
+        onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).value)
+      });
+    const EmptyView: FunctionalComponent = () => h('div');
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: EmptyView },
+        { path: '/login', name: 'login', component: EmptyView }
+      ]
+    });
+    const store = createStore({ state: () => ({}), actions: { logout: vi.fn() } });
+
+    const mountEl = document.createElement('div');
+    document.body.appendChild(mountEl);
+    const app = createApp(PrivacyOverlay);
+    app.use(i18n);
+    app.use(store);
+    app.use(router);
+    app.component('ElInput', ElInputStub);
+    app.mount(mountEl);
+    mountedApps.push({ unmount: () => app.unmount(), el: mountEl });
+    await nextTick();
+
+    const dotsRow = mountEl.querySelector('[data-testid="pin-dots-row"]');
+    expect(dotsRow).toBeTruthy();
+    expect(dotsRow?.querySelectorAll('.pin-dot').length).toBe(8);
+    expect(dotsRow?.querySelectorAll('.pin-dot.is-filled').length).toBe(0);
+
+    const inputEl = mountEl.querySelector('[data-testid="pin-input-stub"]') as HTMLInputElement;
+    inputEl.value = '258';
+    inputEl.dispatchEvent(new Event('input'));
+    await nextTick();
+
+    expect(dotsRow?.querySelectorAll('.pin-dot.is-filled').length).toBe(3);
+    guard.disableAppLock();
   });
 });
