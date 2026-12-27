@@ -13,7 +13,7 @@
         <div :key="conversation.peerId" class="peer-identity">
           <UserAvatar
             :src="conversation.peerAvatar"
-            :name="conversation.peerNickname || conversation.peerUsername || peerInitial"
+            :name="conversation.remark || conversation.peerNickname || conversation.peerUsername || peerInitial"
             :seed="conversation.peerId"
             :size="40"
             :online="!isSavedMessages && isPeerOnline"
@@ -22,7 +22,11 @@
           <div class="peer-meta">
             <div class="peer-name-row">
               <span class="peer-name">
-                {{ isSavedMessages ? t('savedMessages.title') : (conversation.peerNickname || conversation.peerUsername) }}
+                {{
+                  isSavedMessages
+                    ? t('savedMessages.title')
+                    : (conversation.remark || conversation.peerNickname || conversation.peerUsername)
+                }}
               </span>
               <button
                 v-if="!isSavedMessages"
@@ -147,6 +151,12 @@
               <span class="dropdown-item-row">
                 <ChatIcon :name="isSavedMessages ? 'image' : 'shield-e2ee'" :size="15" />
                 <span>{{ isSavedMessages ? t('safety.tabMedia') : t('chat.sharedMediaBtn') }}</span>
+              </span>
+            </el-dropdown-item>
+            <el-dropdown-item command="clear_history">
+              <span class="dropdown-item-row">
+                <ChatIcon name="trash" :size="15" />
+                <span>{{ t('chat.clearHistoryShort') }}</span>
               </span>
             </el-dropdown-item>
             <el-dropdown-item v-if="!isSavedMessages" divided command="block">

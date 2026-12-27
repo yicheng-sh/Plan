@@ -6,23 +6,76 @@
     @update:model-value="$emit('update:modelValue', $event)"
   >
     <div v-if="conversation" class="drawer-content">
-      <div class="peer-card">
-        <UserAvatar
-          :src="conversation.peerAvatar"
-          :name="conversation.peerNickname || conversation.peerUsername"
-          :seed="conversation.peerId"
-          :saved="Boolean(isSavedMessages)"
-          :verified="Boolean(conversation.safetyVerifiedDigits)"
-          :size="46"
-        />
-        <div>
-          <div class="peer-name">
-            {{ isSavedMessages ? t('savedMessages.title') : (conversation.peerNickname || conversation.peerUsername) }}
+      <div class="peer-card-block">
+        <div class="peer-card">
+          <UserAvatar
+            :src="conversation.peerAvatar"
+            :name="displayPeerName"
+            :seed="conversation.peerId"
+            :saved="Boolean(isSavedMessages)"
+            :verified="Boolean(conversation.safetyVerifiedDigits)"
+            :size="46"
+          />
+          <div class="peer-card-meta">
+            <div class="peer-name">
+              {{ displayPeerName }}
+            </div>
+            <div class="peer-handle">
+              {{ isSavedMessages ? t('savedMessages.subtitle') : `@${conversation.peerUsername}` }}
+            </div>
+            <div
+              v-if="!isSavedMessages && currentRemark && conversation.peerNickname"
+              class="peer-orig-nick"
+            >
+              {{ t('safety.remarkOriginalNick', { name: conversation.peerNickname }) }}
+            </div>
           </div>
-          <div class="peer-handle">
-            {{ isSavedMessages ? t('savedMessages.subtitle') : `@${conversation.peerUsername}` }}
-          </div>
+          <button
+            v-if="!isSavedMessages"
+            type="button"
+            class="remark-edit-pill"
+            data-testid="peer-remark-trigger"
+            @click="toggleRemarkEditor"
+          >
+            <ChatIcon name="edit-2" :size="12" />
+            <span>{{ t('safety.remarkEditBtn') }}</span>
+          </button>
         </div>
+
+        <Transition name="fold-panel">
+          <div v-if="!isSavedMessages && remarkEditing" class="remark-editor-box">
+            <label class="remark-label" for="peer-remark-field">{{ t('safety.remarkLabel') }}</label>
+            <div class="remark-input-row">
+              <input
+                id="peer-remark-field"
+                v-model="remarkDraft"
+                type="text"
+                maxlength="32"
+                class="remark-native-input"
+                data-testid="peer-remark-input"
+                :placeholder="t('safety.remarkPlaceholder')"
+                @keydown.enter.prevent="handleSaveRemark"
+              >
+              <button
+                type="button"
+                class="remark-action-btn primary"
+                data-testid="peer-remark-save-btn"
+                @click="handleSaveRemark"
+              >
+                {{ t('safety.remarkSaveBtn') }}
+              </button>
+              <button
+                v-if="currentRemark"
+                type="button"
+                class="remark-action-btn"
+                data-testid="peer-remark-clear-btn"
+                @click="handleClearRemark"
+              >
+                {{ t('safety.remarkClearBtn') }}
+              </button>
+            </div>
+          </div>
+        </Transition>
       </div>
 
       <div v-if="!isSavedMessages" class="drawer-tabs">
@@ -149,8 +202,18 @@
               </button>
             </div>
 
-            <div v-if="!isSavedMessages && conversation" class="session-reset-wrap">
+            <div v-if="conversation" class="session-reset-wrap">
               <button
+                type="button"
+                class="session-reset-btn danger-subtle"
+                data-testid="clear-chat-history-btn"
+                @click="handleClearChatHistory"
+              >
+                <ChatIcon name="trash" :size="14" />
+                <span>{{ t('safety.clearHistoryBtn') }}</span>
+              </button>
+              <button
+                v-if="!isSavedMessages"
                 type="button"
                 class="session-reset-btn"
                 data-testid="reset-crypto-session-btn"
@@ -350,8 +413,78 @@ const loading = ref(false);
 const errorMsg = ref('');
 const safetyInfo = ref<SafetyNumberInfo | null>(null);
 const resettingSession = ref(false);
+const remarkEditing = ref(false);
+const remarkDraft = ref('');
 let safetyRequestSeq = 0;
 let mediaRequestSeq = 0;
+
+const currentRemark = computed(() => {
+  if (!props.conversation || props.isSavedMessages) return '';
+  const getter = store.getters.peerRemark as ((id: number) => string) | undefined;
+  if (typeof getter === 'function') {
+    const r = getter(props.conversation.peerId);
+    if (r) return r;
+  }
+  return props.conversation.remark ?? '';
+});
+
+const displayPeerName = computed(() => {
+  if (props.isSavedMessages) return t('savedMessages.title');
+  if (!props.conversation) return '';
+  return (
+    currentRemark.value ||
+    props.conversation.peerNickname ||
+    props.conversation.peerUsername
+  );
+});
+
+function toggleRemarkEditor(): void {
+  remarkEditing.value = !remarkEditing.value;
+  if (remarkEditing.value) {
+    remarkDraft.value = currentRemark.value;
+  }
+}
+
+async function handleSaveRemark(): Promise<void> {
+  if (!props.conversation || props.isSavedMessages) return;
+  await store.dispatch('setPeerRemark', {
+    peerId: props.conversation.peerId,
+    remark: remarkDraft.value
+  });
+  remarkEditing.value = false;
+  ElMessage.success(t('safety.remarkSaved'));
+}
+
+async function handleClearRemark(): Promise<void> {
+  if (!props.conversation || props.isSavedMessages) return;
+  remarkDraft.value = '';
+  await store.dispatch('setPeerRemark', {
+    peerId: props.conversation.peerId,
+    remark: ''
+  });
+  remarkEditing.value = false;
+  ElMessage.success(t('safety.remarkSaved'));
+}
+
+async function handleClearChatHistory(): Promise<void> {
+  if (!props.conversation) return;
+  try {
+    await ElMessageBox.confirm(
+      t('chat.clearHistoryConfirmBody', { name: displayPeerName.value }),
+      t('chat.clearHistoryConfirmTitle'),
+      {
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning'
+      }
+    );
+  } catch {
+    return;
+  }
+  await store.dispatch('clearConversationMessages', props.conversation.peerId);
+  mediaItems.value = [];
+  ElMessage.success(t('chat.clearHistorySuccess'));
+}
 
 const isSafetyVerified = computed(() => {
   if (!props.conversation?.safetyVerifiedDigits || !safetyInfo.value) return false;
@@ -586,6 +719,7 @@ async function copyDigits(): Promise<void> {
 watch(
   () => [props.modelValue, props.conversation?.peerId, props.isSavedMessages],
   () => {
+    remarkEditing.value = false;
     if (!props.modelValue) {
       safetyRequestSeq += 1;
       mediaRequestSeq += 1;
@@ -616,12 +750,128 @@ watch(
   gap: 14px;
 }
 
+.peer-card-block {
+  padding-bottom: 12px;
+  border-bottom: 1px solid @border-color;
+}
+
 .peer-card {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid @border-color;
+}
+
+.peer-card-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.peer-orig-nick {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: @text-secondary;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remark-edit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid @border-color;
+  background-color: @bg-subtle;
+  color: @text-secondary;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color @dur-fast ease,
+    color @dur-fast ease,
+    border-color @dur-fast ease;
+
+  &:hover {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+}
+
+.remark-editor-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: @radius-md;
+  background-color: @bg-subtle;
+  border: 1px solid @border-subtle;
+}
+
+.remark-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: @text-secondary;
+  margin-bottom: 6px;
+}
+
+.remark-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.remark-native-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid @border-color;
+  background-color: @bg-surface;
+  color: @text-primary;
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+
+  &:focus {
+    border-color: @accent-color;
+    box-shadow: 0 0 0 2px @accent-soft;
+  }
+}
+
+.remark-action-btn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid @border-color;
+  background-color: @bg-surface;
+  color: @text-secondary;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+
+  &:hover {
+    background-color: @bg-hover;
+    color: @text-primary;
+  }
+
+  &.primary {
+    border-color: transparent;
+    background-color: @accent-color;
+    color: #ffffff;
+
+    &:hover {
+      background-color: @accent-hover;
+    }
+  }
 }
 
 .peer-name {
@@ -894,6 +1144,15 @@ watch(
   margin-top: 6px;
   padding-top: 12px;
   border-top: 1px solid @border-subtle;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.session-reset-btn.danger-subtle:hover:not(:disabled) {
+  border-color: rgba(239, 68, 68, 0.42);
+  background-color: @danger-soft;
+  color: @danger-color;
 }
 
 .session-reset-btn {

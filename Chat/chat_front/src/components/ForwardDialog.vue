@@ -60,12 +60,12 @@
       >
         <UserAvatar
           :src="contact.avatar_url"
-          :name="contact.nickname || contact.username"
+          :name="contactDisplayName(contact)"
           :seed="contact.peer_id"
           :size="38"
         />
         <span class="meta">
-          <span class="name">{{ contact.nickname }}</span>
+          <span class="name">{{ contactDisplayName(contact) }}</span>
           <span class="handle">@{{ contact.username }}</span>
         </span>
         <span class="row-arrow">
@@ -128,11 +128,18 @@ const forwardableContacts = computed(() => {
 
 const normalizedQuery = computed(() => filterQuery.value.trim().toLowerCase());
 
+function contactDisplayName(contact: ContactItem): string {
+  const getter = store.getters.peerRemark as ((id: number) => string) | undefined;
+  const remark = typeof getter === 'function' ? getter(contact.peer_id) : '';
+  return remark || contact.nickname || contact.username;
+}
+
 const filteredContacts = computed(() => {
   const q = normalizedQuery.value;
   if (!q) return forwardableContacts.value;
   return forwardableContacts.value.filter(
     (c) =>
+      contactDisplayName(c).toLowerCase().includes(q) ||
       c.nickname.toLowerCase().includes(q) ||
       c.username.toLowerCase().includes(q)
   );

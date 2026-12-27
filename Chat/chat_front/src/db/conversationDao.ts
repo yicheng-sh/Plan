@@ -111,7 +111,33 @@ export class ConversationDAO {
   }
 
   async setUnreadCount(peerId: number, unreadCount: number): Promise<void> {
-    await this.db.conversations.update(peerId, { unreadCount: Math.max(0, unreadCount) });
+    const safe = Math.max(0, unreadCount);
+    const patch: Partial<LocalConversation> = { unreadCount: safe };
+    if (safe === 0) {
+      patch.manualUnread = false;
+    }
+    await this.db.conversations.update(peerId, patch);
+  }
+
+  async setManualUnread(peerId: number, manualUnread: boolean): Promise<void> {
+    await this.db.conversations.update(peerId, { manualUnread });
+  }
+
+  async setRemark(peerId: number, remark: string): Promise<void> {
+    const clean = remark.trim();
+    await this.db.conversations.update(peerId, {
+      remark: clean.length > 0 ? clean : undefined
+    });
+  }
+
+  async clearHistory(peerId: number): Promise<void> {
+    await this.db.conversations.update(peerId, {
+      lastMsgPreview: '',
+      unreadCount: 0,
+      manualUnread: false,
+      pinnedMessageId: null,
+      pinnedPreview: ''
+    });
   }
 
   async setBurnTtlSeconds(peerId: number, burnTtlSeconds: number): Promise<void> {
@@ -146,7 +172,8 @@ export class ConversationDAO {
         peerAvatar: params.peerAvatar ?? existing.peerAvatar,
         lastMsgPreview: params.preview,
         lastMsgAt: Math.max(existing.lastMsgAt, params.timestamp),
-        unreadCount: params.incrementUnread ? existing.unreadCount + 1 : existing.unreadCount
+        unreadCount: params.incrementUnread ? existing.unreadCount + 1 : existing.unreadCount,
+        manualUnread: params.incrementUnread ? false : existing.manualUnread
       };
       await this.db.conversations.put(updated);
       return updated;

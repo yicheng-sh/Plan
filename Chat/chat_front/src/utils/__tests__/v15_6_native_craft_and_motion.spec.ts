@@ -482,7 +482,7 @@ describe('Flagship Native-IM Craftsmanship & Motion Regression Suite', () => {
 
     const appearanceCard = mountEl.querySelector('[data-testid="appearance-settings-card"]');
     expect(appearanceCard).toBeTruthy();
-    expect(appearanceCard?.querySelectorAll('.appearance-row').length).toBe(2);
+    expect(appearanceCard?.querySelectorAll('.appearance-row').length).toBe(3);
     expect(mountEl.querySelector('[data-testid="export-history-btn"]')).toBeTruthy();
     expect(mountEl.querySelector('[data-testid="import-history-btn"]')).toBeTruthy();
   });

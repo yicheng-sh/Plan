@@ -182,20 +182,36 @@ export async function prepareFileForEncryption(
       }
       ctx.drawImage(img, 0, 0, width, height);
 
-      const blob = await new Promise<Blob | null>((resolve) =>
+      const webpBlob = await new Promise<Blob | null>((resolve) =>
         canvas.toBlob(resolve, 'image/webp', 0.82)
       );
-      if (!blob || blob.size >= file.size) {
+      let chosenBlob: Blob | null =
+        webpBlob && webpBlob.type === 'image/webp' && webpBlob.size < file.size ? webpBlob : null;
+      let chosenMime = 'image/webp';
+      let chosenExt = 'webp';
+
+      if (!chosenBlob) {
+        const jpegBlob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, 'image/jpeg', 0.84)
+        );
+        if (jpegBlob && jpegBlob.size < file.size) {
+          chosenBlob = jpegBlob;
+          chosenMime = 'image/jpeg';
+          chosenExt = 'jpg';
+        }
+      }
+
+      if (!chosenBlob) {
         const bytes = await file.arrayBuffer();
         return { bytes, mime: file.type, name: file.name, size: bytes.byteLength };
       }
 
-      const bytes = await blob.arrayBuffer();
+      const bytes = await chosenBlob.arrayBuffer();
       const baseName = file.name.replace(/\.[^.]+$/, '') || 'image';
       return {
         bytes,
-        mime: 'image/webp',
-        name: `${baseName}.webp`,
+        mime: chosenMime,
+        name: `${baseName}.${chosenExt}`,
         size: bytes.byteLength
       };
     } finally {

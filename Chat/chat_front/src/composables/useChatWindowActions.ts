@@ -463,12 +463,37 @@ export function useChatWindowActions(params: {
     void handleJumpToMessage(inChatMatches.value[inChatMatchIndex.value].id, true);
   }
 
+  async function handleClearConversationHistory(): Promise<void> {
+    if (!conversation.value) return;
+    const displayName =
+      conversation.value.remark ||
+      conversation.value.peerNickname ||
+      conversation.value.peerUsername;
+    try {
+      await ElMessageBox.confirm(
+        t('chat.clearHistoryConfirmBody', { name: displayName }),
+        t('chat.clearHistoryConfirmTitle'),
+        {
+          confirmButtonText: t('common.confirm'),
+          cancelButtonText: t('common.cancel'),
+          type: 'warning'
+        }
+      );
+    } catch {
+      return;
+    }
+    exitSelectionMode();
+    await store.dispatch('clearConversationMessages', conversation.value.peerId);
+    ElMessage.success(t('chat.clearHistorySuccess'));
+  }
+
   async function handleMoreCommand(command: string): Promise<void> {
     if (!conversation.value) return;
     if (command === 'search') openInChatSearch();
     else if (command === 'pin') await store.dispatch('togglePinConversation', conversation.value.peerId);
     else if (command === 'mute') await store.dispatch('toggleMuteConversation', conversation.value.peerId);
     else if (command === 'safety') safetyDrawerVisible.value = true;
+    else if (command === 'clear_history') await handleClearConversationHistory();
     else if (command === 'block') {
       try {
         const next = !blocked.value;

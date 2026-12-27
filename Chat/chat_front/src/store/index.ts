@@ -48,6 +48,11 @@ import { computeLocalBurnAt, formatBurnDuration } from '@/composables/useBurnTim
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import { canMarkConversationAsRead } from '@/utils/readVisibility';
 import { i18n } from '@/i18n/index';
+import {
+  getContactRemark,
+  loadAllContactRemarks,
+  setContactRemark
+} from '@/utils/contactRemark';
 import { triggerIncomingPrivacyAlert } from '@/utils/notification';
 import {
   buildCryptoProof,
@@ -166,6 +171,23 @@ function isViewportReadableForReadReceipt(): boolean {
   return canMarkConversationAsRead(isLocked.value);
 }
 
+async function syncConversationRemarks(userId: number): Promise<LocalConversation[]> {
+  const dao = getConversationDAO(userId);
+  const storedMap = loadAllContactRemarks(userId);
+  const list = await dao.listSorted();
+  for (const conv of list) {
+    const mapRemark = storedMap[conv.peerId] ?? '';
+    const convRemark = (conv.remark ?? '').trim();
+    if (convRemark && !mapRemark) {
+      setContactRemark(userId, conv.peerId, convRemark);
+    } else if (mapRemark && convRemark !== mapRemark) {
+      await dao.setRemark(conv.peerId, mapRemark);
+      conv.remark = mapRemark;
+    }
+  }
+  return list;
+}
+
 /**
  * Refreshes a peer's in-memory message slice while strictly preserving the 50-item pagination window.
  * Pass `extraSlot = 1` when inserting a newly created message so the top visible row isn't evicted.
@@ -218,6 +240,13 @@ export const store = createStore<RootState>({
       if (state.activePeerId === null) return null;
       return state.conversations.find((c) => c.peerId === state.activePeerId) ?? null;
     },
+    peerRemark:
+      (state) =>
+      (peerId: number): string => {
+        const conv = state.conversations.find((c) => c.peerId === peerId);
+        if (conv?.remark) return conv.remark;
+        return getContactRemark(state.user?.id, peerId);
+      },
     activeMessages(state): LocalMessage[] {
       if (state.activePeerId === null) return [];
       return state.messagesByPeer[state.activePeerId] ?? [];
@@ -641,7 +670,7 @@ export const store = createStore<RootState>({
       commit('SET_FRIEND_REQUESTS', reqList);
 
       await dao.syncExistingPeerProfiles(contacts);
-      const conversations = await dao.listSorted();
+      const conversations = await syncConversationRemarks(userId);
       commit('SET_CONVERSATIONS', conversations);
       logger.info('store', 'load_workspace', '已加载联系人、好友申请与本地会话列表', {
         contact_count: contacts.length,
@@ -819,6 +848,10 @@ export const store = createStore<RootState>({
     async openConversationForContact({ commit, dispatch, state }, contact: ContactItem): Promise<void> {
       const dao = getConversationDAO(state.user?.id);
       await dao.upsertFromContact(contact, false);
+      const savedRemark = getContactRemark(state.user?.id, contact.peer_id);
+      if (savedRemark) {
+        await dao.setRemark(contact.peer_id, savedRemark);
+      }
       const sorted = await dao.listSorted();
       commit('SET_CONVERSATIONS', sorted);
       await dispatch('selectConversation', contact.peer_id);
@@ -848,8 +881,7 @@ export const store = createStore<RootState>({
     async reloadAfterHistoryImport({ commit, dispatch, state }): Promise<void> {
       const me = state.user;
       if (!me) return;
-      const dao = getConversationDAO(me.id);
-      commit('SET_CONVERSATIONS', await dao.listSorted());
+      commit('SET_CONVERSATIONS', await syncConversationRemarks(me.id));
       if (state.activePeerId !== null) {
         await dispatch('loadMessages', state.activePeerId);
       }
@@ -2346,6 +2378,69 @@ export const store = createStore<RootState>({
         commit('SET_ACTIVE_PEER_ID', null);
       }
       logger.info('store', 'delete_local_conversation', '已删除本地会话记录', { peer_id: peerId });
+    },
+    async clearConversationMessages({ commit, state }, peerId: number): Promise<void> {
+      const userId = state.user?.id;
+      if (!userId) return;
+      const convDAO = getConversationDAO(userId);
+      const msgDAO = getMessageDAO(userId);
+      const existingIds = await msgDAO.listIdsByPeer(peerId);
+      for (const id of existingIds) {
+        revokeMediaObjectUrl(id);
+      }
+      await msgDAO.deleteAllForPeer(peerId);
+      await convDAO.clearHistory(peerId);
+      commit('SET_PEER_MESSAGES', { peerId, messages: [] });
+      commit('SET_PEER_HAS_MORE_HISTORY', { peerId, hasMore: false });
+      commit('SET_FIRST_UNREAD_MSG_ID', { peerId, msgId: null });
+      commit('SET_CONVERSATIONS', await convDAO.listSorted());
+      logger.info('store', 'clear_conversation_messages', '已清空单会话本地聊天记录（保留联系人与加密会话）', {
+        peer_id: peerId,
+        deleted_count: existingIds.length
+      });
+    },
+    async setPeerRemark(
+      { commit, state },
+      payload: { peerId: number; remark: string }
+    ): Promise<string> {
+      const userId = state.user?.id;
+      if (!userId) return '';
+      const clean = setContactRemark(userId, payload.peerId, payload.remark);
+      const convDAO = getConversationDAO(userId);
+      const existing = await convDAO.getByPeerId(payload.peerId);
+      if (existing) {
+        await convDAO.setRemark(payload.peerId, clean);
+        commit('SET_CONVERSATIONS', await convDAO.listSorted());
+      } else {
+        // Trigger reactivity for contact list getters even before conversation creation
+        commit('SET_CONVERSATIONS', [...state.conversations]);
+      }
+      logger.info('store', 'set_peer_remark', '已更新联系人本地零知识备注', {
+        peer_id: payload.peerId,
+        has_remark: Boolean(clean)
+      });
+      return clean;
+    },
+    async setConversationManualUnread(
+      { commit, state },
+      payload: { peerId: number; manualUnread: boolean }
+    ): Promise<void> {
+      const userId = state.user?.id;
+      if (!userId) return;
+      const convDAO = getConversationDAO(userId);
+      if (payload.manualUnread) {
+        await convDAO.setManualUnread(payload.peerId, true);
+        if (state.activePeerId === payload.peerId) {
+          commit('SET_ACTIVE_PEER_ID', null);
+        }
+      } else {
+        await convDAO.setUnreadCount(payload.peerId, 0);
+      }
+      commit('SET_CONVERSATIONS', await convDAO.listSorted());
+      logger.info('store', 'manual_unread', '已切换会话手动未读标记', {
+        peer_id: payload.peerId,
+        manual_unread: payload.manualUnread
+      });
     },
     async setContactBlocked(
       { commit, state },

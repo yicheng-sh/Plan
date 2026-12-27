@@ -272,6 +272,29 @@
             </div>
             <div v-if="currentUser" class="sidebar-section-divider" aria-hidden="true" />
 
+            <!-- 会话筛选胶囊：全部 / 仅未读 -->
+            <div v-if="peerConversations.length > 0" class="chat-filter-bar" data-testid="sidebar-unread-filter">
+              <button
+                type="button"
+                class="filter-chip"
+                :class="{ active: chatFilter === 'all' }"
+                data-testid="filter-all-btn"
+                @click="chatFilter = 'all'"
+              >
+                {{ t('sidebar.filterAll') }}
+              </button>
+              <button
+                type="button"
+                class="filter-chip"
+                :class="{ active: chatFilter === 'unread' }"
+                data-testid="filter-unread-btn"
+                @click="chatFilter = 'unread'"
+              >
+                <span>{{ t('sidebar.filterUnread') }}</span>
+                <span v-if="anyUnreadChatsCount > 0" class="filter-chip-count">{{ anyUnreadChatsCount }}</span>
+              </button>
+            </div>
+
             <div v-if="peerConversations.length === 0" class="empty-state">
               <span class="empty-emblem" aria-hidden="true">
                 <ChatIcon name="shield-e2ee" :size="21" />
@@ -283,9 +306,20 @@
               </button>
             </div>
 
+            <div
+              v-else-if="displayedConversations.length === 0"
+              class="empty-state compact-empty"
+              data-testid="empty-unread-state"
+            >
+              <p>{{ t('sidebar.emptyUnreadFilter') }}</p>
+              <button type="button" class="empty-pill-cta" @click="chatFilter = 'all'">
+                <span>{{ t('sidebar.filterAll') }}</span>
+              </button>
+            </div>
+
             <TransitionGroup name="conv-reorder" tag="div" class="conv-list-group">
               <div
-                v-for="conv in peerConversations"
+                v-for="conv in displayedConversations"
                 :key="conv.peerId"
                 class="conv-item"
                 :class="{
@@ -300,7 +334,7 @@
               >
                 <UserAvatar
                   :src="conv.peerAvatar"
-                  :name="conv.peerNickname || conv.peerUsername"
+                  :name="conv.remark || conv.peerNickname || conv.peerUsername"
                   :seed="conv.peerId"
                   :size="44"
                   :online="isPeerOnline(conv.peerId)"
@@ -310,7 +344,7 @@
                 <div class="item-body">
                   <div class="item-top-row">
                     <span class="item-name">
-                      {{ conv.peerNickname || conv.peerUsername }}
+                      {{ conv.remark || conv.peerNickname || conv.peerUsername }}
                     </span>
                     <span class="item-top-meta">
                       <ChatIcon
@@ -356,6 +390,13 @@
                     >
                       {{ conv.unreadCount > 99 ? '99+' : conv.unreadCount }}
                     </span>
+                    <span
+                      v-else-if="conv.manualUnread"
+                      class="unread-badge manual-dot"
+                      :class="{ muted: conv.muted }"
+                      data-testid="manual-unread-dot"
+                      aria-label="Unread"
+                    />
                   </div>
                 </div>
 
@@ -374,6 +415,9 @@
                     </button>
                     <template #dropdown>
                       <el-dropdown-menu>
+                        <el-dropdown-item command="toggle_unread">
+                          {{ isConvUnread(conv) ? t('sidebar.markRead') : t('sidebar.markUnread') }}
+                        </el-dropdown-item>
                         <el-dropdown-item command="pin">
                           {{ conv.pinned ? t('sidebar.unpin') : t('sidebar.pin') }}
                         </el-dropdown-item>
@@ -467,7 +511,7 @@
             >
               <UserAvatar
                 :src="contact.avatar_url"
-                :name="contact.nickname || contact.username"
+                :name="contactDisplayName(contact)"
                 :seed="contact.peer_id"
                 :size="42"
                 :online="isPeerOnline(contact.peer_id)"
@@ -475,7 +519,7 @@
 
               <div class="item-body">
                 <div class="item-top-row">
-                  <span class="item-name">{{ contact.nickname }}</span>
+                  <span class="item-name">{{ contactDisplayName(contact) }}</span>
                   <span v-if="contact.status === 2" class="tag-inline tag-blocked">{{ t('sidebar.blockedTag') }}</span>
                 </div>
                 <div class="item-bottom-row">
@@ -524,6 +568,16 @@
       @click.stop
       @keydown="onSidebarMenuKeydown"
     >
+      <button
+        type="button"
+        role="menuitem"
+        class="ctx-item"
+        data-testid="ctx-toggle-unread-btn"
+        @click="runContextAction('toggle_unread')"
+      >
+        <ChatIcon name="eye" :size="15" />
+        <span>{{ isConvUnread(contextMenu.conv) ? t('sidebar.markRead') : t('sidebar.markUnread') }}</span>
+      </button>
       <button type="button" role="menuitem" class="ctx-item" @click="runContextAction('pin')">
         <ChatIcon name="pin" :size="15" />
         <span>{{ contextMenu.conv.pinned ? t('sidebar.unpin') : t('sidebar.pin') }}</span>
@@ -577,6 +631,7 @@ const { t } = useI18n();
 const store = useStore();
 const { settings: privacySettings } = usePrivacyGuard(false);
 const activeTab = ref<'chats' | 'contacts'>('chats');
+const chatFilter = ref<'all' | 'unread'>('all');
 
 const USERNAME_LOOKUP_PATTERN = /^[a-zA-Z0-9_]{3,32}$/;
 
@@ -607,11 +662,28 @@ const savedConversation = computed(() =>
 const peerConversations = computed(() =>
   conversations.value.filter((c) => !currentUser.value || c.peerId !== currentUser.value.id)
 );
+
+function isConvUnread(conv: LocalConversation): boolean {
+  return conv.unreadCount > 0 || Boolean(conv.manualUnread);
+}
+
+const anyUnreadChatsCount = computed(() =>
+  peerConversations.value.filter((c) => isConvUnread(c)).length
+);
+
+const displayedConversations = computed(() =>
+  chatFilter.value === 'unread'
+    ? peerConversations.value.filter((c) => isConvUnread(c))
+    : peerConversations.value
+);
+
 const totalUnreadChatsCount = computed(() =>
-  peerConversations.value.reduce(
-    (sum, conv) => (conv.muted ? sum : sum + Math.max(0, conv.unreadCount)),
-    0
-  )
+  peerConversations.value.reduce((sum, conv) => {
+    if (conv.muted) return sum;
+    if (conv.unreadCount > 0) return sum + conv.unreadCount;
+    if (conv.manualUnread) return sum + 1;
+    return sum;
+  }, 0)
 );
 const activePeerId = computed(() => store.state.activePeerId as number | null);
 
@@ -680,10 +752,26 @@ function peerAvatarOf(peerId: number): string {
   return contact?.avatar_url || '';
 }
 
+function peerRemarkOf(peerId: number): string {
+  const getter = store.getters.peerRemark as ((id: number) => string) | undefined;
+  if (typeof getter === 'function') {
+    const r = getter(peerId);
+    if (r) return r;
+  }
+  const conv = conversations.value.find((c) => c.peerId === peerId);
+  return conv?.remark || '';
+}
+
+function contactDisplayName(contact: ContactItem): string {
+  return peerRemarkOf(contact.peer_id) || contact.nickname || contact.username;
+}
+
 function peerDisplayName(peerId: number): string {
   if (currentUser.value && peerId === currentUser.value.id) {
     return t('savedMessages.title');
   }
+  const remark = peerRemarkOf(peerId);
+  if (remark) return remark;
   const conv = conversations.value.find((c) => c.peerId === peerId);
   if (conv) return conv.peerNickname || conv.peerUsername;
   const contact = contacts.value.find((c) => c.peer_id === peerId);
@@ -934,7 +1022,12 @@ async function handleOpenContact(contact: ContactItem): Promise<void> {
 
 async function handleConvAction(cmd: string, conv: LocalConversation): Promise<void> {
   try {
-    if (cmd === 'pin') {
+    if (cmd === 'toggle_unread') {
+      await store.dispatch('setConversationManualUnread', {
+        peerId: conv.peerId,
+        manualUnread: !isConvUnread(conv)
+      });
+    } else if (cmd === 'pin') {
       await store.dispatch('togglePinConversation', conv.peerId);
     } else if (cmd === 'mute') {
       await store.dispatch('toggleMuteConversation', conv.peerId);
@@ -1744,6 +1837,57 @@ onBeforeUnmount(() => {
   background-color: @border-subtle;
 }
 
+.chat-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 6px;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid @border-subtle;
+  background-color: @bg-subtle;
+  color: @text-secondary;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color @dur-fast ease,
+    color @dur-fast ease,
+    border-color @dur-fast ease;
+
+  &:hover {
+    color: @text-primary;
+    background-color: @bg-hover;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+
+  &.active {
+    background-color: @accent-soft;
+    border-color: rgba(59, 130, 246, 0.25);
+    color: @accent-color;
+  }
+}
+
+.filter-chip-count {
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.compact-empty {
+  padding: 24px 14px;
+}
+
 .item-body {
   flex: 1;
   min-width: 0;
@@ -1846,6 +1990,13 @@ onBeforeUnmount(() => {
 
   &.muted {
     background-color: @text-muted;
+  }
+
+  &.manual-dot {
+    min-width: 10px;
+    width: 10px;
+    height: 10px;
+    padding: 0;
   }
 }
 

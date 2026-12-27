@@ -90,4 +90,6 @@ export interface LocalConversation {
   safetyVerifiedDigits?: string | null;
   pinnedMessageId?: string | null;
   pinnedPreview?: string;
+  remark?: string;
+  manualUnread?: boolean;
 }

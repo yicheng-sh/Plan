@@ -8,9 +8,11 @@ import { router } from '@/router';
 import { store } from '@/store';
 import { i18n } from '@/i18n/index';
 import { initTheme } from '@/composables/useTheme';
+import { initFontScale } from '@/composables/useFontScale';
 import { setAuthExpiredHandler } from '@/api/http';
 
 initTheme();
+initFontScale();
 
 setAuthExpiredHandler(() => {
   void store.dispatch('cleanupSessionRuntime');

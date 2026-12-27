@@ -116,6 +116,19 @@
           <el-radio-button value="en-US">English</el-radio-button>
         </el-radio-group>
       </div>
+
+      <div class="appearance-row">
+        <span class="appearance-label">{{ t('settings.fontScaleLabel') }}</span>
+        <el-radio-group
+          :model-value="fontScale"
+          data-testid="font-scale-radio-group"
+          @update:model-value="handleFontScaleChange"
+        >
+          <el-radio-button value="sm">{{ t('settings.fontScaleSm') }}</el-radio-button>
+          <el-radio-button value="md">{{ t('settings.fontScaleMd') }}</el-radio-button>
+          <el-radio-button value="lg">{{ t('settings.fontScaleLg') }}</el-radio-button>
+        </el-radio-group>
+      </div>
     </section>
 
     <section class="setting-section notify-box">
@@ -221,6 +234,7 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import ChatIcon from '@/components/ChatIcon.vue';
 import { useTheme, type ThemeMode } from '@/composables/useTheme';
+import { useFontScale, type ChatFontScale } from '@/composables/useFontScale';
 import { setAppLocale, type AppLocale } from '@/i18n/index';
 import { fetchPreKeyCount } from '@/api/keys';
 import { getChatLocalDB } from '@/db/index';
@@ -263,6 +277,7 @@ defineEmits<{
 const { t, locale } = useI18n();
 const store = useStore();
 const { themeMode, setThemeMode } = useTheme();
+const { fontScale, setFontScale } = useFontScale();
 
 const currentUser = computed(() => store.getters.currentUser as UserProfile | null);
 const currentLocale = computed(() => locale.value as AppLocale);
@@ -373,6 +388,12 @@ function handleThemeChange(val: string | number | boolean | undefined): void {
 function handleLocaleChange(val: string | number | boolean | undefined): void {
   if (val === 'zh-CN' || val === 'en-US') {
     setAppLocale(val);
+  }
+}
+
+function handleFontScaleChange(val: string | number | boolean | undefined): void {
+  if (val === 'sm' || val === 'md' || val === 'lg') {
+    setFontScale(val as ChatFontScale);
   }
 }
 

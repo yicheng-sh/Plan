@@ -91,19 +91,23 @@
               </span>
               <div v-if="isPendingImage" class="attachment-options">
                 <el-checkbox
+                  :model-value="!pendingCompress"
+                  size="small"
+                  data-testid="send-original-checkbox"
+                  @update:model-value="$emit('update:pendingCompress', !Boolean($event))"
+                >
+                  {{ t('chat.sendOriginalCheckbox', { size: formatFileSize(pendingFile.size) }) }}
+                </el-checkbox>
+                <el-checkbox
                   :model-value="pendingViewOnce"
                   size="small"
                   @update:model-value="$emit('update:pendingViewOnce', Boolean($event))"
                 >
                   {{ t('chat.viewOnceCheckbox') }}
                 </el-checkbox>
-                <el-checkbox
-                  :model-value="pendingCompress"
-                  size="small"
-                  @update:model-value="$emit('update:pendingCompress', Boolean($event))"
-                >
-                  {{ t('chat.compressCheckbox') }}
-                </el-checkbox>
+                <span class="compress-mode-chip" :class="{ original: !pendingCompress }">
+                  {{ pendingCompress ? t('chat.smartCompressHint') : t('chat.originalUploadHint') }}
+                </span>
               </div>
               <input
                 v-if="isPendingImage"
@@ -759,8 +763,23 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
 
 .attachment-options {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 8px 14px;
+}
+
+.compress-mode-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: @verified-color;
+  background-color: @verified-bg;
+  padding: 2px 8px;
+  border-radius: 999px;
+
+  &.original {
+    color: @accent-color;
+    background-color: @accent-soft;
+  }
 }
 
 .attachment-actions {

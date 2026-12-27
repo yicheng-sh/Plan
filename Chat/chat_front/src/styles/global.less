@@ -1,5 +1,25 @@
 @import './variables.less';
 
+:root {
+  --chat-msg-font-size: 14.5px;
+  --chat-msg-line-height: 1.5;
+}
+
+html[data-font-scale='sm'] {
+  --chat-msg-font-size: 13px;
+  --chat-msg-line-height: 1.45;
+}
+
+html[data-font-scale='md'] {
+  --chat-msg-font-size: 14.5px;
+  --chat-msg-line-height: 1.5;
+}
+
+html[data-font-scale='lg'] {
+  --chat-msg-font-size: 16.5px;
+  --chat-msg-line-height: 1.55;
+}
+
 :root,
 html[data-theme='light'] {
   --chat-bg-page: #f4f6f9;

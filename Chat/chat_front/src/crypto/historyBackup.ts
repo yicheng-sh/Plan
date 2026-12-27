@@ -1,6 +1,7 @@
 import type { ChatLocalDatabase } from '@/db/index';
 import type { LocalConversation } from '@/types/contact';
 import type { LocalMessage } from '@/types/message';
+import { normalizeRemark, setContactRemark } from '@/utils/contactRemark';
 import {
   arrayBufferToBase64,
   arrayBufferToUtf8,
@@ -252,15 +253,29 @@ export async function importEncryptedHistoryBackup(
   await db.transaction('rw', db.conversations, db.messages, async () => {
     for (const conv of payload.conversations) {
       if (!conv || typeof conv.peerId !== 'number') continue;
+      const incomingRemark = normalizeRemark(conv.remark);
       const existing = await db.conversations.get(conv.peerId);
       if (!existing) {
-        await db.conversations.put(conv);
-        restoredConversations += 1;
-      } else if (conv.lastMsgAt > existing.lastMsgAt) {
-        await db.conversations.update(conv.peerId, {
-          lastMsgPreview: conv.lastMsgPreview || existing.lastMsgPreview,
-          lastMsgAt: conv.lastMsgAt
+        await db.conversations.put({
+          ...conv,
+          remark: incomingRemark || undefined
         });
+        restoredConversations += 1;
+      } else {
+        const mergedUpdates: Partial<LocalConversation> = {};
+        if (conv.lastMsgAt > existing.lastMsgAt) {
+          mergedUpdates.lastMsgPreview = conv.lastMsgPreview || existing.lastMsgPreview;
+          mergedUpdates.lastMsgAt = conv.lastMsgAt;
+        }
+        if (!existing.remark && incomingRemark) {
+          mergedUpdates.remark = incomingRemark;
+        }
+        if (Object.keys(mergedUpdates).length > 0) {
+          await db.conversations.update(conv.peerId, mergedUpdates);
+        }
+      }
+      if (incomingRemark && expectedUserId > 0) {
+        setContactRemark(expectedUserId, conv.peerId, incomingRemark);
       }
     }
 

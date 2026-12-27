@@ -1875,8 +1875,8 @@ defineExpose({
 }
 
 .msg-text {
-  font-size: 14.5px;
-  line-height: 1.5;
+  font-size: var(--chat-msg-font-size, 14.5px);
+  line-height: var(--chat-msg-line-height, 1.5);
   white-space: pre-wrap;
 }
 
