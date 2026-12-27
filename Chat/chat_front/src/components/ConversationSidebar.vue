@@ -249,8 +249,11 @@
               v-if="currentUser"
               class="saved-entry"
               :class="{ active: activePeerId === currentUser.id }"
+              role="button"
+              tabindex="0"
               data-testid="saved-messages-entry"
               @click="handleOpenSavedMessages"
+              @keydown.enter.prevent="handleOpenSavedMessages"
             >
               <UserAvatar :saved="true" :size="44" />
               <div class="item-body">
@@ -289,7 +292,10 @@
                   active: activePeerId === conv.peerId,
                   pinned: conv.pinned
                 }"
+                role="button"
+                tabindex="0"
                 @click="handleSelectConversation(conv.peerId)"
+                @keydown.enter.prevent="handleSelectConversation(conv.peerId)"
                 @contextmenu.prevent="openContextMenu($event, conv)"
               >
                 <UserAvatar
@@ -361,7 +367,7 @@
                     <button
                       type="button"
                       class="more-btn"
-                      aria-label="Conversation actions"
+                      :aria-label="t('sidebar.convActions')"
                       @click.stop
                     >
                       <ChatIcon name="more-vertical" :size="16" />
@@ -1367,6 +1373,7 @@ onBeforeUnmount(() => {
 }
 
 .search-clear-btn {
+  position: relative;
   border: none;
   background: transparent;
   color: @text-muted;
@@ -1380,6 +1387,11 @@ onBeforeUnmount(() => {
   &:hover {
     background-color: @bg-hover;
     color: @text-primary;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 }
 
@@ -1414,11 +1426,16 @@ onBeforeUnmount(() => {
   color: @text-primary;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  transition: border-color @dur-fast ease, background-color @dur-fast ease;
 
   &:hover:not(:disabled) {
     border-color: @accent-color;
     background-color: @bg-hover;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 
   &:disabled {
@@ -1476,9 +1493,19 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   cursor: pointer;
   flex-shrink: 0;
+  transition: background-color @dur-fast ease, transform @dur-fast @ease-spring;
 
   &:hover:not(:disabled) {
     background-color: @accent-hover;
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 }
 
@@ -1614,17 +1641,23 @@ onBeforeUnmount(() => {
 }
 
 .conv-reorder-move {
-  transition: transform 240ms @ease-out-expo;
+  transition: transform 210ms @ease-out-expo;
 }
 
 .conv-reorder-enter-active {
   transition:
-    opacity @dur-base @ease-out-expo,
-    transform @dur-base @ease-out-expo;
+    opacity 180ms @ease-out-expo,
+    transform 180ms @ease-out-expo;
 }
 
 .conv-reorder-leave-active {
-  transition: opacity @dur-fast ease;
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  transition:
+    opacity @dur-fast ease,
+    transform @dur-fast ease;
 }
 
 .conv-reorder-enter-from {
@@ -1634,6 +1667,7 @@ onBeforeUnmount(() => {
 
 .conv-reorder-leave-to {
   opacity: 0;
+  transform: scale(0.98);
 }
 
 .saved-entry,
@@ -1646,10 +1680,16 @@ onBeforeUnmount(() => {
   margin-bottom: 2px;
   border-radius: @radius-md;
   cursor: pointer;
+  contain: layout style;
   transition:
     background-color @dur-fast ease,
     transform 120ms @ease-spring,
     box-shadow @dur-fast ease;
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: -2px;
+  }
 
   &::before {
     content: '';

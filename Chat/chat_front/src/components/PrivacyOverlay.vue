@@ -326,18 +326,24 @@ async function handleForgotPinLogout(): Promise<void> {
 
 .forgot-pin-btn {
   margin-top: 16px;
+  min-height: 36px;
   border: none;
   background: transparent;
   color: @text-muted;
   font-size: 12px;
   cursor: pointer;
-  padding: 4px 8px;
+  padding: 6px 10px;
   border-radius: @radius-sm;
-  transition: color 0.14s ease, background-color 0.14s ease;
+  transition: color @dur-fast ease, background-color @dur-fast ease;
 
   &:hover {
     color: @danger-color;
     background-color: @danger-soft;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 }
 

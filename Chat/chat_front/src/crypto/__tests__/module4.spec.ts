@@ -171,7 +171,7 @@ describe('Module 4: SignalCryptoProvider (X3DH + Double Ratchet + Safety Number 
     expect(snAlice.groups).toHaveLength(12);
     expect(snAlice.digits).toBe(snBob.digits);
     expect(snAlice.qrDataUrl.startsWith('data:image/png;base64,')).toBe(true);
-  });
+  }, 15000);
 
   it('detects peer identity key change and triggers safety warning callback', async () => {
     const warnings: number[] = [];

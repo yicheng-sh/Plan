@@ -131,6 +131,7 @@
                         :key="emoji"
                         type="button"
                         class="float-emoji-btn"
+                        :aria-label="t('chat.reactWithEmoji', { emoji })"
                         @click.stop="$emit('toggle-reaction', { message: msg, emoji })"
                       >
                         {{ emoji }}
@@ -268,6 +269,7 @@
                         type="button"
                         class="reaction-pill"
                         :class="{ mine: users.includes(currentUserId) }"
+                        :aria-label="`${t('chat.reactWithEmoji', { emoji })} (${users.length})`"
                         @click.stop="$emit('toggle-reaction', { message: msg, emoji })"
                       >
                         <span>{{ emoji }}</span>
@@ -320,6 +322,7 @@
             :key="emoji"
             type="button"
             class="ctx-react-btn"
+            :aria-label="t('chat.reactWithEmoji', { emoji })"
             @click="runReaction(emoji)"
           >
             {{ emoji }}
@@ -536,6 +539,7 @@ watch(
 const activeBubbleKinds = reactive(new Map<string, MessageMotionKind>());
 
 let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+let scrollRafId: number | null = null;
 let touchStartX = 0;
 let touchStartY = 0;
 
@@ -863,21 +867,26 @@ function handleScroll(): void {
   if (ctxMenu.visible) {
     closeContextMenu();
   }
-  const el = listRef.value;
-  if (!el) return;
+  if (scrollRafId !== null) return;
 
-  const dist = distanceFromBottom();
-  if (dist > SCROLL_FAB_THRESHOLD) {
-    showScrollFab.value = true;
-  } else {
-    showScrollFab.value = false;
-    unreadWhileScrolledUp.value = 0;
-  }
+  scrollRafId = requestAnimationFrame(() => {
+    scrollRafId = null;
+    const el = listRef.value;
+    if (!el) return;
 
-  if (!props.hasMoreHistory || props.loadingOlder) return;
-  if (el.scrollTop <= 48) {
-    emit('load-older');
-  }
+    const dist = distanceFromBottom();
+    if (dist > SCROLL_FAB_THRESHOLD) {
+      showScrollFab.value = true;
+    } else {
+      showScrollFab.value = false;
+      unreadWhileScrolledUp.value = 0;
+    }
+
+    if (!props.hasMoreHistory || props.loadingOlder) return;
+    if (el.scrollTop <= 48) {
+      emit('load-older');
+    }
+  });
 }
 
 function handleRowClick(msg: LocalMessage): void {
@@ -1054,6 +1063,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('click', closeContextMenu);
   window.removeEventListener('resize', closeContextMenu);
   cancelLongPress();
+  if (scrollRafId !== null) {
+    cancelAnimationFrame(scrollRafId);
+    scrollRafId = null;
+  }
   for (const raf of activeRafIds.values()) {
     cancelAnimationFrame(raf);
   }
@@ -1182,6 +1195,15 @@ defineExpose({
     transform: translateY(-2px);
     color: @accent-color;
     border-color: @accent-soft;
+  }
+
+  &:active {
+    transform: scale(0.94);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 
   &:active {
@@ -1347,8 +1369,7 @@ defineExpose({
   align-items: flex-start;
   width: 100%;
   margin-top: 8px;
-  transition: background-color 0.2s ease, opacity 260ms cubic-bezier(0.4, 0, 1, 1),
-    transform 260ms cubic-bezier(0.4, 0, 1, 1), filter 260ms cubic-bezier(0.4, 0, 1, 1);
+  transition: background-color 180ms ease;
   border-radius: @radius-md;
   padding: 1px 6px;
 
@@ -1366,7 +1387,7 @@ defineExpose({
   }
 
   &.is-fresh-arrive {
-    animation: msg-arrive 200ms @ease-out-expo both;
+    animation: msg-arrive 190ms @ease-out-expo both;
   }
 
   &.is-selectable {
@@ -1379,9 +1400,13 @@ defineExpose({
 
   &.is-burning-out {
     opacity: 0;
-    transform: scale(0.92) translateY(-4px);
-    filter: blur(4px);
+    transform: scale(0.94) translateY(-4px);
+    filter: blur(3px);
     pointer-events: none;
+    transition:
+      opacity 220ms cubic-bezier(0.4, 0, 1, 1),
+      transform 220ms cubic-bezier(0.4, 0, 1, 1),
+      filter 220ms cubic-bezier(0.4, 0, 1, 1);
   }
 }
 
@@ -1591,6 +1616,11 @@ defineExpose({
     background-color: @bg-hover;
     transform: scale(1.16);
   }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 1px;
+  }
 }
 
 .float-sep {
@@ -1616,6 +1646,11 @@ defineExpose({
   &:hover {
     background-color: @bg-hover;
     color: @text-primary;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 1px;
   }
 }
 
@@ -1724,6 +1759,30 @@ defineExpose({
 
   :deep(.safe-link-btn) {
     color: @link-out-color;
+  }
+
+  &:not(.is-image-loaded) {
+    .msg-meta,
+    .edited-tag {
+      color: @out-meta-color;
+    }
+
+    .msg-status {
+      color: @out-meta-color;
+
+      &.st-delivered {
+        color: @out-subtext-color;
+      }
+
+      &.st-read {
+        color: @out-read-color;
+      }
+    }
+
+    :deep(.voice-meta),
+    :deep(.file-size) {
+      color: @out-subtext-color;
+    }
   }
 }
 
@@ -1993,6 +2052,11 @@ defineExpose({
     transform: scale(0.94);
   }
 
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+
   &.mine {
     border-color: @accent-color;
     background-color: @bg-active;
@@ -2162,6 +2226,11 @@ defineExpose({
   &:active {
     transform: scale(1.06);
   }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 1px;
+  }
 }
 
 .ctx-actions-card {
@@ -2243,6 +2312,13 @@ defineExpose({
 
   .bubble-wrap {
     max-width: 84%;
+  }
+
+  .scroll-bottom-fab {
+    width: 44px;
+    height: 44px;
+    right: 14px;
+    bottom: 14px;
   }
 }
 </style>

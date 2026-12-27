@@ -4,7 +4,7 @@
       <button
         type="button"
         class="icon-btn mobile-back-btn"
-        aria-label="Back"
+        :aria-label="t('chat.backToChats')"
         @click="$emit('back')"
       >
         <ChatIcon name="arrow-left" :size="20" />
@@ -189,7 +189,7 @@
           type="button"
           class="icon-btn-sm"
           :disabled="inChatMatchCount === 0"
-          aria-label="Previous match"
+          :aria-label="t('chat.searchPrevMatch')"
           @click="$emit('step-search', -1)"
         >
           <ChatIcon name="chevron-up" :size="16" />
@@ -198,7 +198,7 @@
           type="button"
           class="icon-btn-sm"
           :disabled="inChatMatchCount === 0"
-          aria-label="Next match"
+          :aria-label="t('chat.searchNextMatch')"
           @click="$emit('step-search', 1)"
         >
           <ChatIcon name="chevron-down" :size="16" />
@@ -370,6 +370,7 @@ defineExpose({ focusSearchInput });
 }
 
 .icon-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -409,6 +410,7 @@ defineExpose({ focusSearchInput });
 }
 
 .icon-btn-sm {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -472,6 +474,7 @@ defineExpose({ focusSearchInput });
 }
 
 .trust-badge-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -489,6 +492,11 @@ defineExpose({ focusSearchInput });
   &:hover {
     transform: scale(1.08);
     box-shadow: 0 0 0 3px @verified-bg;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @verified-color;
+    outline-offset: 2px;
   }
 
   &.verified {
@@ -716,6 +724,21 @@ defineExpose({ focusSearchInput });
 
   .peer-name {
     font-size: 14px;
+  }
+}
+
+@media (pointer: coarse) {
+  .icon-btn::after {
+    content: '';
+    position: absolute;
+    inset: -6px -3px;
+  }
+
+  .icon-btn-sm::after,
+  .trust-badge-btn::after {
+    content: '';
+    position: absolute;
+    inset: -9px;
   }
 }
 </style>

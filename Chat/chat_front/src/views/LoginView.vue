@@ -197,7 +197,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
@@ -229,11 +229,15 @@ const healthState = ref<HealthState>('idle');
 const healthMessage = ref<string>('');
 const authError = ref<string>('');
 const submitting = ref<boolean>(false);
-const serverExpanded = ref<boolean>(false);
+const serverExpanded = ref<boolean>(showNativeSetupHint.value);
 
-const isServerPanelOpen = computed(
-  () => serverExpanded.value || showNativeSetupHint.value || healthState.value === 'error'
-);
+const isServerPanelOpen = computed(() => serverExpanded.value);
+
+watch([showNativeSetupHint, healthState], ([nativeHint, state], [prevHint, prevState]) => {
+  if ((nativeHint && !prevHint) || (state === 'error' && prevState !== 'error')) {
+    serverExpanded.value = true;
+  }
+});
 
 const compactServerHost = computed(() => {
   const raw = (serverUrlInput.value || '').trim();
@@ -242,10 +246,6 @@ const compactServerHost = computed(() => {
 });
 
 function toggleServerPanel(): void {
-  if (showNativeSetupHint.value || healthState.value === 'error') {
-    serverExpanded.value = !serverExpanded.value;
-    return;
-  }
   serverExpanded.value = !serverExpanded.value;
 }
 
@@ -503,19 +503,33 @@ onMounted(() => {
 }
 
 .util-btn {
+  position: relative;
   border: 1px solid @border-color;
   background-color: @bg-subtle;
   color: @text-secondary;
   font-size: 12px;
   font-weight: 600;
+  min-height: 28px;
   padding: 4px 11px;
   border-radius: 999px;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition:
+    background-color @dur-fast ease,
+    color @dur-fast ease,
+    transform @dur-fast @ease-spring;
 
   &:hover {
     color: @text-primary;
     background-color: @bg-hover;
+  }
+
+  &:active {
+    transform: scale(0.95);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 }
 
@@ -578,9 +592,11 @@ onMounted(() => {
 
 .server-box-header {
   width: 100%;
+  min-height: 30px;
   border: none;
+  border-radius: 10px;
   background: transparent;
-  padding: 2px 0;
+  padding: 3px 2px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -588,6 +604,11 @@ onMounted(() => {
   cursor: pointer;
   color: inherit;
   text-align: left;
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 3px;
+  }
 }
 
 .server-summary {
@@ -795,5 +816,28 @@ onMounted(() => {
 .hint-fade-leave-to {
   opacity: 0;
   transform: translateY(-4px);
+}
+
+@media (max-width: 480px) {
+  .auth-card {
+    padding: 18px 18px 22px;
+    border-radius: 22px;
+  }
+
+  .server-host-chip {
+    max-width: 132px;
+  }
+}
+
+@media (pointer: coarse) {
+  .util-btn::after {
+    content: '';
+    position: absolute;
+    inset: -8px -4px;
+  }
+
+  .server-box-header {
+    min-height: 38px;
+  }
 }
 </style>

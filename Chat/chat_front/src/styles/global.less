@@ -15,6 +15,9 @@ html[data-theme='light'] {
   --chat-bubble-in-border: rgba(15, 23, 42, 0.065);
   --chat-bubble-out-bg: linear-gradient(155deg, #e8f2ff 0%, #dcebff 100%);
   --chat-bubble-out-border: rgba(37, 99, 235, 0.14);
+  --chat-out-meta: rgba(30, 64, 175, 0.72);
+  --chat-out-read: #1d4ed8;
+  --chat-out-subtext: rgba(30, 58, 138, 0.78);
   --chat-bubble-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.025);
   --chat-canvas-dot: rgba(15, 23, 42, 0.055);
   --chat-top-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.72);
@@ -62,7 +65,10 @@ html[data-theme='dark'] {
   --chat-bubble-in-bg: #151f32;
   --chat-bubble-in-border: rgba(255, 255, 255, 0.075);
   --chat-bubble-out-bg: linear-gradient(155deg, #1d4375 0%, #173660 100%);
-  --chat-bubble-out-border: rgba(96, 165, 250, 0.26);
+  --chat-bubble-out-border: rgba(96, 165, 250, 0.28);
+  --chat-out-meta: rgba(191, 219, 254, 0.8);
+  --chat-out-read: #7dd3fc;
+  --chat-out-subtext: rgba(219, 234, 254, 0.84);
   --chat-bubble-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   --chat-canvas-dot: rgba(255, 255, 255, 0.05);
   --chat-top-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -72,16 +78,16 @@ html[data-theme='dark'] {
   --chat-success-bg: rgba(16, 185, 129, 0.14);
   --chat-success-border: rgba(16, 185, 129, 0.30);
   --chat-success-text: #34d399;
-  --chat-glass-bg: rgba(24, 34, 52, 0.88);
-  --chat-glass-border: rgba(255, 255, 255, 0.11);
-  --chat-elevated-shadow: 0 16px 40px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+  --chat-glass-bg: rgba(24, 34, 52, 0.9);
+  --chat-glass-border: rgba(255, 255, 255, 0.13);
+  --chat-elevated-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
   --chat-verified-color: #10b981;
   --chat-verified-bg: rgba(16, 185, 129, 0.16);
   --chat-verified-glow: rgba(16, 185, 129, 0.32);
   --chat-code-bg: rgba(2, 6, 23, 0.56);
   --chat-text-primary: #f1f5f9;
-  --chat-text-secondary: #94a3b8;
-  --chat-text-muted: #64748b;
+  --chat-text-secondary: #a1b0c4;
+  --chat-text-muted: #7b8ba1;
   --chat-border-color: rgba(255, 255, 255, 0.105);
   --chat-border-subtle: rgba(255, 255, 255, 0.06);
   --chat-accent-color: #3b82f6;
@@ -108,6 +114,8 @@ html[data-theme='dark'] {
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(134, 144, 156, 0.32) transparent;
 }
 
 button:focus:not(:focus-visible),
@@ -130,8 +138,8 @@ body,
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
@@ -417,6 +425,45 @@ html.theme-transitioning {
   color: @text-secondary !important;
   padding-bottom: 5px !important;
   line-height: 1.3 !important;
+}
+
+.el-form-item__error {
+  padding-top: 4px !important;
+  font-size: 11.5px !important;
+  font-weight: 500;
+  line-height: 1.35;
+  animation: form-error-in @dur-fast @ease-out-expo both;
+}
+
+@keyframes form-error-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.el-checkbox__inner {
+  border-radius: 5px !important;
+  border-color: @border-color !important;
+  background-color: @bg-subtle !important;
+  transition:
+    background-color @dur-fast ease,
+    border-color @dur-fast ease !important;
+}
+
+.el-checkbox__input.is-checked .el-checkbox__inner {
+  background-color: @accent-color !important;
+  border-color: @accent-color !important;
+}
+
+.el-checkbox__label {
+  font-size: 12.5px !important;
+  font-weight: 500;
+  color: @text-secondary !important;
 }
 
 .el-input__wrapper,

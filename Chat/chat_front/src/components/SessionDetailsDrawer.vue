@@ -235,6 +235,8 @@
                 v-if="!msg.isViewOnce && decryptedImageUrls[msg.id]"
                 :src="decryptedImageUrls[msg.id]"
                 :alt="msg.plaintextPayload.media?.name || ''"
+                loading="lazy"
+                decoding="async"
                 class="grid-thumb"
               >
               <div v-else class="grid-placeholder">
@@ -658,6 +660,11 @@ watch(
     color: @text-primary;
   }
 
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+
   &.active {
     background-color: @seg-active-bg;
     color: @text-primary;
@@ -876,6 +883,11 @@ watch(
   &:hover {
     background-color: @bg-hover;
   }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
 }
 
 .session-reset-wrap {
@@ -1018,6 +1030,11 @@ watch(
     opacity: 0.9;
   }
 
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+
   &.verified {
     background-color: transparent;
     border-color: @border-color;
@@ -1056,6 +1073,11 @@ watch(
     background-color: @seg-active-bg;
     box-shadow: @seg-active-shadow;
   }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
 }
 
 .media-image-grid {
@@ -1075,6 +1097,7 @@ watch(
   display: flex;
   align-items: center;
   justify-content: center;
+  contain: layout paint;
   transition: border-color @dur-fast ease;
 
   &:hover {
@@ -1083,6 +1106,11 @@ watch(
     .grid-thumb {
       transform: scale(1.04);
     }
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 }
 
@@ -1161,28 +1189,56 @@ watch(
 
 .media-row-actions {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 .row-action-btn {
-  border: none;
-  background: transparent;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid @border-color;
+  border-radius: 999px;
+  background-color: @bg-subtle;
   color: @text-secondary;
   font-size: 11.5px;
-  padding: 2px 6px;
-  border-radius: 4px;
+  font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color @dur-fast ease,
+    border-color @dur-fast ease,
+    color @dur-fast ease,
+    transform @dur-fast @ease-spring;
 
-  &:hover {
+  &:hover:not(:disabled) {
     background-color: @bg-hover;
     color: @text-primary;
   }
 
+  &:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+
   &.primary {
+    border-color: rgba(59, 130, 246, 0.25);
+    background-color: @accent-soft;
     color: @accent-color;
-    font-weight: 500;
+
+    &:hover:not(:disabled) {
+      background-color: @accent-color;
+      color: #ffffff;
+      border-color: transparent;
+    }
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: wait;
   }
 }
 </style>

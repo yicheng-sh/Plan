@@ -607,6 +607,7 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
 }
 
 .icon-btn-sm {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -837,6 +838,11 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
     transform: scale(0.97);
   }
 
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+
   &:disabled {
     opacity: 0.42;
     cursor: not-allowed;
@@ -980,6 +986,7 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
 }
 
 .capsule-icon-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1182,6 +1189,25 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
     min-width: 30px;
     height: 30px;
     padding: 0 5px;
+  }
+}
+
+@media (pointer: coarse) {
+  .send-circle-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .capsule-icon-btn::after {
+    content: '';
+    position: absolute;
+    inset: -7px -3px;
+  }
+
+  .icon-btn-sm::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
   }
 }
 </style>

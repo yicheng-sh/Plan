@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApp, h, nextTick, type FunctionalComponent } from 'vue';
+import { createApp, h, nextTick, type App, type FunctionalComponent } from 'vue';
 import { i18n } from '@/i18n/index';
 import zhCN from '@/i18n/zh-CN';
 import enUS from '@/i18n/en-US';
@@ -8,6 +8,8 @@ import MediaMessageBubble from '@/components/MediaMessageBubble.vue';
 import EmojiPickerPanel from '@/components/chat/EmojiPickerPanel.vue';
 import SettingsDialog from '@/components/SettingsDialog.vue';
 import PrivacyOverlay from '@/components/PrivacyOverlay.vue';
+import LoginView from '@/views/LoginView.vue';
+import * as authApi from '@/api/auth';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import { createStore } from 'vuex';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -54,6 +56,27 @@ function makeConversation(peerId = 2): LocalConversation {
     muted: false,
     burnTtlSeconds: 0
   };
+}
+
+const ElProgressStub: FunctionalComponent = () => h('div', { class: 'el-progress-stub' });
+const ElRadioGroupStub: FunctionalComponent = (_props, { slots }) =>
+  h('div', { class: 'el-radio-group-stub' }, slots.default?.());
+const ElRadioButtonStub: FunctionalComponent = (_props, { slots }) =>
+  h('button', { type: 'button', class: 'el-radio-button-stub' }, slots.default?.());
+const ElSwitchStub: FunctionalComponent = (_props, { attrs }) =>
+  h('input', { type: 'checkbox', class: 'el-switch-stub', ...attrs });
+const ElButtonStub: FunctionalComponent = (_props, { slots, attrs }) =>
+  h('button', { type: 'button', class: 'el-button-stub', ...attrs }, slots.default?.());
+
+const EmptyRouteView: FunctionalComponent = () => h('div');
+EmptyRouteView.displayName = 'EmptyRouteView';
+
+function registerElementStubs(app: App): void {
+  app.component('ElProgress', ElProgressStub);
+  app.component('ElRadioGroup', ElRadioGroupStub);
+  app.component('ElRadioButton', ElRadioButtonStub);
+  app.component('ElSwitch', ElSwitchStub);
+  app.component('ElButton', ElButtonStub);
 }
 
 function makeMessage(overrides: Partial<LocalMessage> & { id: string; createdAt: number }): LocalMessage {
@@ -184,6 +207,7 @@ describe('Flagship Native-IM Craftsmanship & Motion Regression Suite', () => {
       })
     );
     app.use(i18n);
+    registerElementStubs(app);
     app.mount(mountEl);
     mountedApps.push({ unmount: () => app.unmount(), el: mountEl });
     await nextTick();
@@ -204,6 +228,7 @@ describe('Flagship Native-IM Craftsmanship & Motion Regression Suite', () => {
     document.body.appendChild(mediaEl);
     const mediaApp = createApp(() => h(MediaMessageBubble, { message: imgMsg }));
     mediaApp.use(i18n);
+    registerElementStubs(mediaApp);
     mediaApp.mount(mediaEl);
     mountedApps.push({ unmount: () => mediaApp.unmount(), el: mediaEl });
     await nextTick();
@@ -409,6 +434,7 @@ describe('Flagship Native-IM Craftsmanship & Motion Regression Suite', () => {
       })
     );
     app.use(i18n);
+    registerElementStubs(app);
     app.mount(mountEl);
     mountedApps.push({ unmount: () => app.unmount(), el: mountEl });
     await nextTick();
@@ -448,6 +474,7 @@ describe('Flagship Native-IM Craftsmanship & Motion Regression Suite', () => {
     const app = createApp(() => h(SettingsDialog, { modelValue: true }));
     app.use(i18n);
     app.use(store);
+    registerElementStubs(app);
     app.component('ElDialog', ElDialogStub);
     app.mount(mountEl);
     mountedApps.push({ unmount: () => app.unmount(), el: mountEl });
@@ -471,12 +498,11 @@ describe('Flagship Native-IM Craftsmanship & Motion Regression Suite', () => {
         value: props.modelValue ?? '',
         onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).value)
       });
-    const EmptyView: FunctionalComponent = () => h('div');
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
-        { path: '/', name: 'home', component: EmptyView },
-        { path: '/login', name: 'login', component: EmptyView }
+        { path: '/', name: 'home', component: EmptyRouteView },
+        { path: '/login', name: 'login', component: EmptyRouteView }
       ]
     });
     const store = createStore({ state: () => ({}), actions: { logout: vi.fn() } });
@@ -487,6 +513,7 @@ describe('Flagship Native-IM Craftsmanship & Motion Regression Suite', () => {
     app.use(i18n);
     app.use(store);
     app.use(router);
+    registerElementStubs(app);
     app.component('ElInput', ElInputStub);
     app.mount(mountEl);
     mountedApps.push({ unmount: () => app.unmount(), el: mountEl });
@@ -504,5 +531,64 @@ describe('Flagship Native-IM Craftsmanship & Motion Regression Suite', () => {
 
     expect(dotsRow?.querySelectorAll('.pin-dot.is-filled').length).toBe(3);
     guard.disableAppLock();
+  });
+
+  it('Test 9: LoginView server capsule auto-expands on probe error and still allows manual collapse', async () => {
+    vi.spyOn(authApi, 'probeServerHealth').mockRejectedValue(new Error('unreachable'));
+
+    const ElFormStub: FunctionalComponent = (_props, { slots }) => h('form', slots.default?.());
+    const ElFormItemStub: FunctionalComponent = (_props, { slots }) => h('div', slots.default?.());
+    const ElTabsStub: FunctionalComponent = (_props, { slots }) => h('div', slots.default?.());
+    const ElTabPaneStub: FunctionalComponent = (_props, { slots }) => h('div', slots.default?.());
+    const ElAlertStub: FunctionalComponent = () => h('div');
+    const ElInputStub: FunctionalComponent<{ modelValue?: string }> = (props, { emit }) =>
+      h('input', {
+        value: props.modelValue ?? '',
+        onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).value)
+      });
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', name: 'home', component: EmptyRouteView },
+        { path: '/login', name: 'login', component: EmptyRouteView }
+      ]
+    });
+    const store = createStore({
+      state: () => ({ serverUrl: 'https://chat.example.com' }),
+      actions: {
+        updateServerUrl: (_ctx, url: string) => url
+      }
+    });
+
+    const mountEl = document.createElement('div');
+    document.body.appendChild(mountEl);
+    const app = createApp(LoginView);
+    app.use(i18n);
+    app.use(store);
+    app.use(router);
+    registerElementStubs(app);
+    app.component('ElForm', ElFormStub);
+    app.component('ElFormItem', ElFormItemStub);
+    app.component('ElTabs', ElTabsStub);
+    app.component('ElTabPane', ElTabPaneStub);
+    app.component('ElAlert', ElAlertStub);
+    app.component('ElInput', ElInputStub);
+    app.mount(mountEl);
+    mountedApps.push({ unmount: () => app.unmount(), el: mountEl });
+
+    // Flush async store.dispatch + probeServerHealth rejection -> watch auto-expands capsule
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await nextTick();
+
+    const toggleBtn = mountEl.querySelector('[data-testid="server-capsule-toggle"]') as HTMLButtonElement;
+    expect(toggleBtn).toBeTruthy();
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(mountEl.querySelector('.server-fold-body')).toBeTruthy();
+
+    // User manually clicks capsule to collapse even while healthState === 'error'
+    toggleBtn.click();
+    await nextTick();
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
   });
 });

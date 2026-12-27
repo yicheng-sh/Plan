@@ -87,7 +87,7 @@
 
       <div class="chat-canvas-stage">
         <!-- 会话置顶消息悬浮毛玻璃胶囊（真正悬浮于消息流之上，滚动时消息在毛玻璃后自然虚化） -->
-        <Transition name="bar-slide">
+        <Transition name="pinned-float">
           <div
             v-if="conversation.pinnedMessageId"
             class="pinned-message-bar"
@@ -518,6 +518,11 @@ useMobileViewport({
     transform: scale(0.97);
   }
 
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+
   &.primary {
     border: none;
     background: linear-gradient(135deg, #2b82e6 0%, #1d6fd1 100%);
@@ -635,6 +640,24 @@ useMobileViewport({
   flex-direction: column;
 }
 
+.pinned-float-enter-active {
+  transition:
+    opacity 180ms @ease-out-expo,
+    transform 180ms @ease-out-expo;
+}
+
+.pinned-float-leave-active {
+  transition:
+    opacity @dur-fast ease,
+    transform @dur-fast ease;
+}
+
+.pinned-float-enter-from,
+.pinned-float-leave-to {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.985);
+}
+
 .pinned-message-bar {
   position: absolute;
   top: 8px;
@@ -664,6 +687,11 @@ useMobileViewport({
 
   &:active {
     transform: scale(0.996);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 }
 
@@ -717,6 +745,7 @@ useMobileViewport({
 }
 
 .pinned-unpin-btn {
+  position: relative;
   width: 28px;
   height: 28px;
   border: none;
@@ -728,11 +757,24 @@ useMobileViewport({
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: background-color @dur-fast ease, color @dur-fast ease;
 
   &:hover {
     background-color: @bg-subtle;
     color: @text-primary;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+}
+
+@media (pointer: coarse) {
+  .pinned-unpin-btn::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
   }
 }
 

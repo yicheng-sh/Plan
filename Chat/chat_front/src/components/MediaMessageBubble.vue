@@ -82,7 +82,7 @@
     <template v-else-if="message.contentType === 'image' && media">
       <div v-if="previewUrl" class="img-preview-wrap" data-testid="frameless-image-preview" @click="openNormalLightbox">
         <div class="img-thumb-frame">
-          <img :src="previewUrl" :alt="media.name" class="img-thumb">
+          <img :src="previewUrl" :alt="media.name" loading="lazy" decoding="async" class="img-thumb">
         </div>
       </div>
       <div v-else class="media-placeholder" data-testid="encrypted-image-placeholder">
@@ -664,6 +664,11 @@ onBeforeUnmount(() => {
     color: @accent-color;
     background-color: @accent-soft;
   }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
 }
 
 .img-user-caption {
@@ -696,6 +701,7 @@ onBeforeUnmount(() => {
   border-radius: 15px;
   max-width: 300px;
   background-color: @bg-subtle;
+  contain: layout paint;
 
   &::after {
     content: '';
@@ -753,6 +759,11 @@ onBeforeUnmount(() => {
 
   &:active:not(:disabled) {
     transform: scale(0.985);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 3px;
   }
 
   &:disabled {
@@ -873,6 +884,11 @@ onBeforeUnmount(() => {
 
   &:active:not(:disabled) {
     transform: scale(0.92);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
   }
 
   &:disabled {
