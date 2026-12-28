@@ -1,6 +1,7 @@
 export type MessageContentType =
   | 'text'
   | 'image'
+  | 'video'
   | 'file'
   | 'audio'
   | 'system'
@@ -39,6 +40,9 @@ export interface MediaAttachmentMeta {
   name: string;
   size: number;
   duration_sec?: number;
+  thumb_b64?: string;
+  width?: number;
+  height?: number;
 }
 
 /**

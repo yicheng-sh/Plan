@@ -119,6 +119,108 @@ export function isImageMime(mime: string): boolean {
   return /^image\/(png|jpeg|jpg|webp|gif)$/i.test(mime);
 }
 
+export function isVideoMime(mime: string, fileName = ''): boolean {
+  if (/^video\/(mp4|webm|quicktime|ogg|x-m4v)$/i.test(mime)) {
+    return true;
+  }
+  return /\.(mp4|webm|mov|m4v)$/i.test(fileName);
+}
+
+export interface VideoExtractedMetadata {
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  thumbDataUrl?: string;
+}
+
+/**
+ * Extracts duration, dimensions, and a compact <=240px JPEG poster frame locally before encryption.
+ * Bounded by a 2.5s timeout so unsupported codecs or headless environments never block sending.
+ */
+export async function extractVideoPosterAndDuration(file: File): Promise<VideoExtractedMetadata> {
+  if (typeof document === 'undefined' || typeof URL === 'undefined' || !URL.createObjectURL) {
+    return {};
+  }
+  const blobUrl = URL.createObjectURL(file);
+  try {
+    return await new Promise<VideoExtractedMetadata>((resolve) => {
+      const video = document.createElement('video');
+      let settled = false;
+      const finish = (meta: VideoExtractedMetadata) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        video.removeAttribute('src');
+        try {
+          video.load();
+        } catch {
+          // ignore
+        }
+        resolve(meta);
+      };
+
+      const timer = setTimeout(() => finish({}), 2500);
+
+      video.preload = 'metadata';
+      video.muted = true;
+      video.playsInline = true;
+
+      video.onerror = () => finish({});
+
+      video.onloadedmetadata = () => {
+        const rawDur = Number.isFinite(video.duration) && video.duration > 0 ? Math.round(video.duration) : undefined;
+        const vw = video.videoWidth || undefined;
+        const vh = video.videoHeight || undefined;
+
+        const targetSeek = Number.isFinite(video.duration) && video.duration > 0.3 ? 0.15 : 0;
+        try {
+          video.currentTime = targetSeek;
+        } catch {
+          finish({ durationSec: rawDur, width: vw, height: vh });
+        }
+      };
+
+      video.onseeked = () => {
+        const rawDur = Number.isFinite(video.duration) && video.duration > 0 ? Math.round(video.duration) : undefined;
+        const vw = video.videoWidth || 0;
+        const vh = video.videoHeight || 0;
+        if (vw <= 0 || vh <= 0) {
+          finish({ durationSec: rawDur });
+          return;
+        }
+        try {
+          const maxDim = 240;
+          const scale = Math.min(1, maxDim / Math.max(vw, vh));
+          const cw = Math.max(1, Math.round(vw * scale));
+          const ch = Math.max(1, Math.round(vh * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            finish({ durationSec: rawDur, width: vw, height: vh });
+            return;
+          }
+          ctx.drawImage(video, 0, 0, cw, ch);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.68);
+          finish({
+            durationSec: rawDur,
+            width: vw,
+            height: vh,
+            thumbDataUrl: dataUrl.startsWith('data:image/') ? dataUrl : undefined
+          });
+        } catch {
+          finish({ durationSec: rawDur, width: vw, height: vh });
+        }
+      };
+
+      video.src = blobUrl;
+    });
+  } finally {
+    URL.revokeObjectURL(blobUrl);
+  }
+}
+
 export function isAudioMime(mime: string): boolean {
   return /^audio\//i.test(mime);
 }

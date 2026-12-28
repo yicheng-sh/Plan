@@ -1,7 +1,7 @@
 import { computed, nextTick, reactive, ref, watch, type Ref } from 'vue';
 import type { Store } from 'vuex';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { isImageMime, MAX_MEDIA_FILE_BYTES } from '@/crypto/mediaCrypto';
+import { isImageMime, isVideoMime, MAX_MEDIA_FILE_BYTES } from '@/crypto/mediaCrypto';
 import { useVoiceRecorder, type VoiceRecordingResult } from '@/composables/useVoiceRecorder';
 import { extractApiErrorMessage } from '@/api/http';
 import type { ContactItem, LocalConversation } from '@/types/contact';
@@ -88,6 +88,13 @@ export function useChatWindowActions(params: {
   let isSendingText = false;
 
   const isPendingImage = computed(() => Boolean(pendingFile.value && isImageMime(pendingFile.value.type)));
+  const isPendingVideo = computed(() =>
+    Boolean(
+      pendingFile.value &&
+        !isPendingImage.value &&
+        isVideoMime(pendingFile.value.type, pendingFile.value.name)
+    )
+  );
 
   async function sendRecordedVoice(result: VoiceRecordingResult): Promise<void> {
     if (!conversation.value || uploadingVoice.value) return;
@@ -210,7 +217,7 @@ export function useChatWindowActions(params: {
       await store.dispatch('sendMediaMessage', {
         peerId: conversation.value.peerId,
         file: pendingFile.value,
-        caption: isPendingImage.value ? pendingCaption.value : '',
+        caption: isPendingImage.value || isPendingVideo.value ? pendingCaption.value : '',
         viewOnce: isPendingImage.value && pendingViewOnce.value,
         compressImage: isPendingImage.value && pendingCompress.value,
         replyToId: replyTarget.value?.id ?? null,
@@ -715,6 +722,7 @@ export function useChatWindowActions(params: {
     inChatMatchIndex,
     pendingFile,
     isPendingImage,
+    isPendingVideo,
     pendingCaption,
     pendingViewOnce,
     pendingCompress,

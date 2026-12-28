@@ -162,6 +162,7 @@
         :editing-target="actions.editingTarget.value"
         :pending-file="actions.pendingFile.value"
         :is-pending-image="actions.isPendingImage.value"
+        :is-pending-video="actions.isPendingVideo.value"
         :pending-caption="actions.pendingCaption.value"
         :pending-view-once="actions.pendingViewOnce.value"
         :pending-compress="actions.pendingCompress.value"

@@ -86,7 +86,7 @@
             >
             <div class="attachment-info">
               <span class="attachment-name">
-                <ChatIcon :name="isPendingImage ? 'image' : 'paperclip'" :size="14" />
+                <ChatIcon :name="isPendingImage ? 'image' : isPendingVideo ? 'video' : 'paperclip'" :size="14" />
                 <span>{{ pendingFile.name }} ({{ formatFileSize(pendingFile.size) }})</span>
               </span>
               <div v-if="isPendingImage" class="attachment-options">
@@ -110,7 +110,7 @@
                 </span>
               </div>
               <input
-                v-if="isPendingImage"
+                v-if="isPendingImage || isPendingVideo"
                 :value="pendingCaption"
                 type="text"
                 maxlength="1000"
@@ -311,6 +311,7 @@ const props = defineProps<{
   editingTarget: LocalMessage | null;
   pendingFile: File | null;
   isPendingImage: boolean;
+  isPendingVideo?: boolean;
   pendingCaption: string;
   pendingViewOnce: boolean;
   pendingCompress: boolean;

@@ -241,6 +241,15 @@
             <button
               type="button"
               class="subtab-btn"
+              :class="{ active: mediaCategory === 'video' }"
+              data-testid="media-subtab-video"
+              @click="selectMediaCategory('video')"
+            >
+              {{ t('safety.mediaTabVideos') }}
+            </button>
+            <button
+              type="button"
+              class="subtab-btn"
               :class="{ active: mediaCategory === 'file' }"
               @click="selectMediaCategory('file')"
             >
@@ -321,11 +330,17 @@
           <div v-else class="media-row-list">
             <div v-for="msg in mediaItems" :key="msg.id" class="media-row-item">
               <div class="media-row-icon">
-                <ChatIcon :name="mediaCategory === 'audio' ? 'mic' : 'file-text'" :size="18" />
+                <ChatIcon
+                  :name="mediaCategory === 'audio' ? 'mic' : mediaCategory === 'video' ? 'video' : 'file-text'"
+                  :size="18"
+                />
               </div>
               <div class="media-row-info">
                 <div class="media-row-name">
-                  {{ msg.plaintextPayload.media?.name || t('media.voiceLabel') }}
+                  {{
+                    msg.plaintextPayload.media?.name ||
+                      (mediaCategory === 'video' ? t('media.videoLabel') : t('media.voiceLabel'))
+                  }}
                 </div>
                 <div class="media-row-meta">
                   <span>
@@ -335,6 +350,10 @@
                         : formatFileSize(msg.plaintextPayload.media?.size ?? 0)
                     }}
                   </span>
+                  <template v-if="mediaCategory === 'video' && msg.plaintextPayload.media?.duration_sec">
+                    <span>·</span>
+                    <span>{{ formatAudioDuration(msg.plaintextPayload.media.duration_sec) }}</span>
+                  </template>
                   <span>·</span>
                   <span>{{ formatDateLabel(msg.createdAt) }}</span>
                 </div>
@@ -348,7 +367,7 @@
                   {{ t('safety.mediaLocate') }}
                 </button>
                 <button
-                  v-if="mediaCategory === 'file'"
+                  v-if="mediaCategory === 'file' || mediaCategory === 'video'"
                   type="button"
                   class="row-action-btn primary"
                   :disabled="decryptingIds[msg.id]"

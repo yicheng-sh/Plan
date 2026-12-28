@@ -25,8 +25,10 @@ import {
 import {
   decryptMediaBytes,
   encryptMediaBytes,
+  extractVideoPosterAndDuration,
   formatAudioDuration,
   isImageMime,
+  isVideoMime,
   prepareFileForEncryption
 } from '@/crypto/mediaCrypto';
 import {
@@ -151,6 +153,11 @@ function localizedBurnDuration(seconds: number): string {
 function buildPreview(payload: MessagePlaintext): string {
   if (payload.type === 'image') {
     const base = payload.view_once ? tr('system.previewViewOnceImage') : tr('system.previewImage');
+    const cap = payload.text.replace(/\s+/g, ' ').trim().slice(0, 48);
+    return cap ? `${base} ${cap}` : base;
+  }
+  if (payload.type === 'video') {
+    const base = tr('system.previewVideo');
     const cap = payload.text.replace(/\s+/g, ' ').trim().slice(0, 48);
     return cap ? `${base} ${cap}` : base;
   }
@@ -1131,7 +1138,10 @@ export const store = createStore<RootState>({
         }
         const media = msg.plaintextPayload.media;
         if (
-          (msg.contentType === 'image' || msg.contentType === 'file' || msg.contentType === 'audio') &&
+          (msg.contentType === 'image' ||
+            msg.contentType === 'video' ||
+            msg.contentType === 'file' ||
+            msg.contentType === 'audio') &&
           media
         ) {
           // Secure re-encryption: decrypt source blob client-side, then upload with brand-new random AES-256-GCM key & IV
@@ -1526,16 +1536,20 @@ export const store = createStore<RootState>({
       await uploadEncryptedBlob(presign.upload_url, encryptedMedia.ciphertext, payload.onProgress);
 
       const isImg = isImageMime(prepared.mime);
+      const isVid = !isImg && isVideoMime(prepared.mime, prepared.name);
+      const videoMeta = isVid ? await extractVideoPosterAndDuration(payload.file) : undefined;
       const isViewOnce = isImg && Boolean(payload.viewOnce);
       const activeConv = state.conversations.find((c) => c.peerId === payload.peerId);
       const burnTtl = isViewOnce ? 0 : (activeConv?.burnTtlSeconds ?? 0);
-      const cleanCaption = isImg && payload.caption ? payload.caption.trim().slice(0, 1000) : '';
+      const cleanCaption =
+        (isImg || isVid) && payload.caption ? payload.caption.trim().slice(0, 1000) : '';
+      const resolvedKind = isImg ? 'image' : isVid ? 'video' : 'file';
 
       const clientMsgId = createClientMsgId();
       const now = Date.now();
       const plaintext: MessagePlaintext = {
         v: 1,
-        type: isImg ? 'image' : 'file',
+        type: resolvedKind,
         text: cleanCaption,
         reply_to: payload.replyToId ?? null,
         burn_ttl: burnTtl,
@@ -1547,7 +1561,11 @@ export const store = createStore<RootState>({
           sha256: encryptedMedia.sha256Hex,
           mime: prepared.mime,
           name: prepared.name,
-          size: prepared.size
+          size: prepared.size,
+          ...(videoMeta?.durationSec ? { duration_sec: videoMeta.durationSec } : {}),
+          ...(videoMeta?.thumbDataUrl ? { thumb_b64: videoMeta.thumbDataUrl } : {}),
+          ...(videoMeta?.width ? { width: videoMeta.width } : {}),
+          ...(videoMeta?.height ? { height: videoMeta.height } : {})
         }
       };
 
@@ -1558,7 +1576,7 @@ export const store = createStore<RootState>({
         peerId: payload.peerId,
         senderId: me.id,
         direction: 'out',
-        contentType: isImg ? 'image' : 'file',
+        contentType: resolvedKind,
         plaintextPayload: plaintext,
         status: isSavedMessages ? 'sent' : 'sending',
         replyToId: payload.replyToId ?? null,
@@ -1953,14 +1971,23 @@ export const store = createStore<RootState>({
           payload.ciphertext,
           plaintext.media?.sha256
         );
+        const resolvedIncomingType =
+          plaintext.type === 'file' &&
+          plaintext.media &&
+          isVideoMime(plaintext.media.mime, plaintext.media.name)
+            ? 'video'
+            : plaintext.type;
         const incoming: LocalMessage = {
           id: payload.client_msg_id,
           serverMsgId: payload.server_msg_id,
           peerId: payload.from_user_id,
           senderId: payload.from_user_id,
           direction: 'in',
-          contentType: plaintext.type,
-          plaintextPayload: plaintext,
+          contentType: resolvedIncomingType,
+          plaintextPayload: {
+            ...plaintext,
+            type: resolvedIncomingType
+          },
           status: 'delivered',
           replyToId: plaintext.reply_to ?? null,
           burnTtlSeconds: plaintext.burn_ttl ?? 0,
@@ -1975,9 +2002,14 @@ export const store = createStore<RootState>({
         const isActive = state.activePeerId === payload.from_user_id;
         const canAutoRead = isActive && isViewportReadableForReadReceipt();
         if (canAutoRead) {
-          if (plaintext.type === 'text') {
+          if (resolvedIncomingType === 'text') {
             markMessageAnimating(payload.client_msg_id, 'decrypt-in');
-          } else if (plaintext.type === 'image' || plaintext.type === 'file' || plaintext.type === 'audio') {
+          } else if (
+            resolvedIncomingType === 'image' ||
+            resolvedIncomingType === 'video' ||
+            resolvedIncomingType === 'file' ||
+            resolvedIncomingType === 'audio'
+          ) {
             triggerMediaShimmer(payload.client_msg_id);
           }
         }

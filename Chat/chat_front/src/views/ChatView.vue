@@ -10,7 +10,8 @@
       v-if="!isLocked"
       ref="sidebarRef"
       class="shell-sidebar"
-      @open-add-contact="addDialogVisible = true"
+      @open-add-contact="openAddContactModal('search')"
+      @open-my-qr="openAddContactModal('my-qr')"
       @account-command="handleAccountCommand"
     />
 
@@ -19,10 +20,14 @@
       class="shell-main"
       :conversation="activeConversation"
       @back="handleMobileBack"
-      @open-add-contact="addDialogVisible = true"
+      @open-add-contact="openAddContactModal('search')"
     />
 
-    <AddContactDialog v-if="addDialogMounted || addDialogVisible" v-model="addDialogVisible" />
+    <AddContactDialog
+      v-if="addDialogMounted || addDialogVisible"
+      v-model="addDialogVisible"
+      :initial-mode="addDialogInitialMode"
+    />
     <KeyBackupDialog v-if="backupDialogMounted || backupDialogVisible" v-model="backupDialogVisible" />
     <PrivacySettingsDialog v-if="privacyDialogMounted || privacyDialogVisible" v-model="privacyDialogVisible" />
     <SettingsDialog
@@ -74,6 +79,12 @@ const store = useStore();
 const callEngine = useWebRTCCall();
 const addDialogVisible = ref(false);
 const addDialogMounted = ref(false);
+const addDialogInitialMode = ref<'search' | 'my-qr' | 'scan-qr'>('search');
+
+function openAddContactModal(mode: 'search' | 'my-qr' | 'scan-qr' = 'search'): void {
+  addDialogInitialMode.value = mode;
+  addDialogVisible.value = true;
+}
 const backupDialogVisible = ref(false);
 const backupDialogMounted = ref(false);
 const privacyDialogVisible = ref(false);

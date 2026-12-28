@@ -162,6 +162,7 @@
                       :class="{
                         'is-inline-meta': isInlineTextFlow(msg),
                         'is-voice-bubble': isCompactVoiceBubble(msg),
+                        'is-video-bubble': msg.contentType === 'video',
                         'is-image-bubble': isFramelessImage(msg),
                         'is-image-loaded': isLoadedFramelessImage(msg),
                         'has-image-caption': hasImageCaption(msg)
@@ -178,7 +179,12 @@
                       </button>
 
                       <MediaMessageBubble
-                        v-if="msg.contentType === 'image' || msg.contentType === 'file' || msg.contentType === 'audio'"
+                        v-if="
+                          msg.contentType === 'image' ||
+                            msg.contentType === 'video' ||
+                            msg.contentType === 'file' ||
+                            msg.contentType === 'audio'
+                        "
                         :message="msg"
                         @open-lightbox="(p) => $emit('open-lightbox', p)"
                       />
@@ -575,6 +581,7 @@ function canForwardMessage(msg: LocalMessage): boolean {
   return (
     msg.contentType === 'text' ||
     msg.contentType === 'image' ||
+    msg.contentType === 'video' ||
     msg.contentType === 'file' ||
     msg.contentType === 'audio'
   );
@@ -1684,8 +1691,9 @@ defineExpose({
     }
   }
 
-  &.is-image-bubble {
-    padding: 6px 8px 6px;
+  &.is-image-bubble,
+  &.is-video-bubble {
+    padding: 5px 6px 5px;
   }
 
   &.is-image-loaded {

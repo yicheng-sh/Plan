@@ -77,6 +77,16 @@
         <button
           type="button"
           class="add-icon-btn"
+          data-testid="sidebar-my-qr-btn"
+          :aria-label="t('addContact.qrBtnTip')"
+          :title="t('addContact.qrBtnTip')"
+          @click="$emit('open-my-qr')"
+        >
+          <ChatIcon name="qr-code" :size="18" />
+        </button>
+        <button
+          type="button"
+          class="add-icon-btn"
           data-testid="add-contact-btn"
           :aria-label="t('sidebar.addBtn')"
           :title="t('sidebar.addBtn')"
@@ -624,6 +634,7 @@ import { logger } from '@/utils/logger';
 
 defineEmits<{
   (e: 'open-add-contact'): void;
+  (e: 'open-my-qr'): void;
   (e: 'account-command', command: string): void;
 }>();
 

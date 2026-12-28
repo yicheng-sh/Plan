@@ -78,6 +78,70 @@
       <p v-if="errorMsg" class="media-error">{{ errorMsg }}</p>
     </template>
 
+    <!-- 加密短视频（首帧封面 + 时长胶囊 + 原地解密播放 + 编码不支持回退保存） -->
+    <template v-else-if="message.contentType === 'video' && media">
+      <div v-if="previewUrl && !videoCodecUnsupported" class="video-player-frame" data-testid="inline-video-wrap">
+        <video
+          :src="previewUrl"
+          :poster="media.thumb_b64 || undefined"
+          controls
+          playsinline
+          autoplay
+          class="inline-video-player"
+          data-testid="inline-video-player"
+          @error="handleVideoCodecError"
+        />
+      </div>
+      <div v-else-if="previewUrl && videoCodecUnsupported" class="video-codec-fallback" data-testid="video-codec-fallback">
+        <p class="fallback-desc">{{ t('media.videoCodecFallback') }}</p>
+        <button
+          type="button"
+          class="video-fallback-save-btn"
+          data-testid="video-save-fallback-btn"
+          @click="handleSaveDecryptedVideo"
+        >
+          <ChatIcon name="download" :size="14" />
+          <span>{{ t('media.videoSaveLocalBtn') }}</span>
+        </button>
+      </div>
+      <div v-else class="video-poster-wrap">
+        <button
+          type="button"
+          class="video-poster-card"
+          data-testid="video-message-card"
+          :disabled="loading"
+          :aria-label="t('media.viewVideo', { size: formatFileSize(media.size) })"
+          @click="handlePlayEncryptedVideo"
+        >
+          <img
+            v-if="media.thumb_b64"
+            :src="media.thumb_b64"
+            :alt="media.name"
+            loading="lazy"
+            decoding="async"
+            class="video-poster-img"
+          >
+          <div v-else class="video-poster-gradient" aria-hidden="true" />
+          <span class="video-top-pill">
+            <ChatIcon name="video" :size="12" />
+            <span>{{ media.duration_sec ? formatAudioDuration(media.duration_sec) : fileExtBadge }}</span>
+          </span>
+          <span class="video-center-play" aria-hidden="true">
+            <span v-if="loading" class="file-dl-spinner light" />
+            <ChatIcon v-else name="play" :size="18" />
+          </span>
+          <span class="video-bottom-size">
+            {{ loading ? t('media.downloading', { pct: progress }) : formatFileSize(media.size) }}
+          </span>
+        </button>
+        <el-progress v-if="loading" :percentage="progress" :stroke-width="4" :show-text="false" />
+        <p v-if="errorMsg" class="media-error">{{ errorMsg }}</p>
+      </div>
+      <div v-if="imageCaption" class="img-user-caption" data-testid="video-caption-text">
+        <FormattedMessageText :text="imageCaption" />
+      </div>
+    </template>
+
     <!-- 普通加密图片（原生 IM 无边距圆角大图呈现，不再堆砌技术文件名） -->
     <template v-else-if="message.contentType === 'image' && media">
       <div v-if="previewUrl" class="img-preview-wrap" data-testid="frameless-image-preview" @click="openNormalLightbox">
@@ -185,6 +249,7 @@ const previewUrl = ref<string>(
 const loading = ref(false);
 const progress = ref(0);
 const errorMsg = ref('');
+const videoCodecUnsupported = ref(false);
 
 // Voice note player state
 const PLAYBACK_RATES = [1, 1.5, 2] as const;
@@ -326,6 +391,49 @@ async function handleToggleVoice(): Promise<void> {
   } finally {
     loading.value = false;
   }
+}
+
+async function handlePlayEncryptedVideo(): Promise<void> {
+  if (loading.value || !media.value) return;
+  errorMsg.value = '';
+  videoCodecUnsupported.value = false;
+  try {
+    let url = previewUrl.value || getMediaObjectUrl(props.message.id) || '';
+    if (!url) {
+      loading.value = true;
+      progress.value = 0;
+      const blob = await fetchAndDecryptToBlob();
+      url = URL.createObjectURL(blob);
+      registerMediaObjectUrl(props.message.id, url);
+      previewUrl.value = url;
+      triggerMediaShimmer(props.message.id);
+    } else {
+      previewUrl.value = url;
+    }
+  } catch (err) {
+    errorMsg.value = extractApiErrorMessage(err, t('media.decryptVideoFailed'));
+    logger.warn('media', 'decrypt_video', '下载或解密加密短视频失败', { client_msg_id: props.message.id }, err);
+  } finally {
+    loading.value = false;
+  }
+}
+
+function handleVideoCodecError(): void {
+  videoCodecUnsupported.value = true;
+  logger.warn('media', 'video_codec_fallback', '当前浏览器不支持直接解码该视频格式，已切换为本地保存回退', {
+    client_msg_id: props.message.id,
+    mime: media.value?.mime
+  });
+}
+
+function handleSaveDecryptedVideo(): void {
+  if (!previewUrl.value || !media.value) return;
+  const a = document.createElement('a');
+  a.href = previewUrl.value;
+  a.download = media.value.name || 'encrypted-video.mp4';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
 }
 
 function handleSeekAudio(event: MouseEvent): void {
@@ -903,6 +1011,176 @@ onBeforeUnmount(() => {
   border: 2px solid @accent-soft;
   border-top-color: @accent-color;
   animation: file-spin 0.7s linear infinite;
+
+  &.light {
+    width: 18px;
+    height: 18px;
+    border-color: rgba(255, 255, 255, 0.28);
+    border-top-color: #ffffff;
+  }
+}
+
+.video-poster-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.video-poster-card {
+  position: relative;
+  width: 268px;
+  max-width: 100%;
+  height: 168px;
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+  overflow: hidden;
+  background-color: #0f172a;
+  cursor: pointer;
+  display: block;
+  contain: layout paint;
+
+  &:hover:not(:disabled) {
+    .video-poster-img {
+      transform: scale(1.03);
+    }
+
+    .video-center-play {
+      transform: translate(-50%, -50%) scale(1.08);
+      background: rgba(15, 23, 42, 0.72);
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    cursor: wait;
+  }
+}
+
+.video-poster-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform @dur-base @ease-out-expo;
+}
+
+.video-poster-gradient {
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at 30% 25%, #1e3a8a 0%, #0f172a 72%);
+}
+
+.video-top-pill {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(10, 15, 28, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.video-center-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+  transition:
+    transform @dur-fast @ease-spring,
+    background @dur-fast ease;
+}
+
+.video-bottom-size {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(10, 15, 28, 0.56);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.video-player-frame {
+  border-radius: 14px;
+  overflow: hidden;
+  background-color: #000000;
+  max-width: 320px;
+}
+
+.inline-video-player {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  max-height: 320px;
+  background-color: #000000;
+}
+
+.video-codec-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 4px;
+  max-width: 280px;
+}
+
+.fallback-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: @text-secondary;
+}
+
+.video-fallback-save-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: none;
+  background-color: @accent-color;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color @dur-fast ease, transform @dur-fast @ease-spring;
+
+  &:hover {
+    background-color: @accent-hover;
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
 }
 
 @keyframes file-spin {

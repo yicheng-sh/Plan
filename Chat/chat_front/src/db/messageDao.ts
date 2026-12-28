@@ -14,7 +14,7 @@ export interface MessagePageResult {
   hasMore: boolean;
 }
 
-export type SharedMediaCategory = 'image' | 'file' | 'audio';
+export type SharedMediaCategory = 'image' | 'video' | 'file' | 'audio';
 
 export class MessageDAO {
   private readonly db: ChatLocalDatabase;
