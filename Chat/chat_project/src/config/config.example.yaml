@@ -74,3 +74,13 @@ rtc:
   turn_credential: ""
   turn_shared_secret: ""
   turn_ttl_seconds: 3600
+
+# Zero-knowledge RFC 8030 + RFC 8292 (ES256 VAPID) 0-byte Web Push wakeup configuration.
+# Override via CHAT_PUSH_DISABLED, CHAT_PUSH_SUBJECT, CHAT_PUSH_VAPID_PRIVATE_KEY.
+# Leave vapid_private_key empty to auto-generate an in-memory P-256 keypair on boot,
+# or supply a 32-byte base64url P-256 scalar so push subscriptions persist across restarts.
+push:
+  disabled: false
+  subject: "mailto:security@cipherchat.local"
+  vapid_public_key: ""
+  vapid_private_key: ""

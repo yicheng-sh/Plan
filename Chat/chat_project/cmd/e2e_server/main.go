@@ -55,6 +55,7 @@ func main() {
 		&http_model.Contact{},
 		&http_model.FriendRequest{},
 		&http_model.MediaObject{},
+		&http_model.PushSubscription{},
 		&webSocket_model.OfflineMessage{},
 		&crypto_model.DeviceKey{},
 		&crypto_model.OneTimePreKey{},
@@ -99,6 +100,7 @@ func main() {
 	userDAO := dao.NewGormUserDAO(db)
 	contactDAO := dao.NewGormContactDAO(db)
 	keyDAO := dao.NewGormKeyDAO(db)
+	pushDAO := dao.NewGormPushDAO(db)
 	wsDAO := wsdao.NewGormWSDAO(db)
 
 	jwtManager := utils.NewJWTManager(cfg.JWT.Secret, cfg.JWT.AccessTTLMinutes, cfg.JWT.RefreshTTLHours)
@@ -111,7 +113,9 @@ func main() {
 	contactService := service.NewContactService(contactDAO, userDAO, wsHub)
 	keyService := service.NewKeyService(keyDAO)
 	rtcService := service.NewRTCService(cfg.RTC)
+	pushService, _ := service.NewPushService(pushDAO, cfg.Push)
 	wsService := service.NewWebSocketService(wsDAO, wsHub, contactDAO)
+	wsService.SetWakeupNotifier(pushService)
 
 	engine, err := router.SetupRouter(router.Dependencies{
 		Config:         cfg,
@@ -122,6 +126,7 @@ func main() {
 		ContactService: contactService,
 		KeyService:     keyService,
 		RTCService:     rtcService,
+		PushService:    pushService,
 		WSHub:          wsHub,
 		WSService:      wsService,
 	})

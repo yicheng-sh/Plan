@@ -182,8 +182,10 @@ func (d *GormUserDAO) DeleteAccountCascade(ctx context.Context, userID uint64) (
 			}
 		}
 
-		if tx.Migrator().HasTable("push_subscriptions") {
-			if err := tx.Exec("DELETE FROM push_subscriptions WHERE user_id = ?", userID).Error; err != nil {
+		if tx.Migrator().HasTable(&http_model.PushSubscription{}) {
+			if err := tx.Unscoped().
+				Where("user_id = ?", userID).
+				Delete(&http_model.PushSubscription{}).Error; err != nil {
 				return err
 			}
 		}

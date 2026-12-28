@@ -80,6 +80,7 @@ func Start() {
 		&http_model.Contact{},
 		&http_model.FriendRequest{},
 		&http_model.MediaObject{},
+		&http_model.PushSubscription{},
 		&webSocket_model.OfflineMessage{},
 		&crypto_model.DeviceKey{},
 		&crypto_model.OneTimePreKey{},
@@ -135,6 +136,7 @@ func Start() {
 	contactDAO := dao.NewGormContactDAO(db)
 	keyDAO := dao.NewGormKeyDAO(db)
 	mediaDAO := dao.NewGormMediaDAO(db)
+	pushDAO := dao.NewGormPushDAO(db)
 	wsDAO := wsdao.NewGormWSDAO(db)
 	jwtManager := utils.NewJWTManager(cfg.JWT.Secret, cfg.JWT.AccessTTLMinutes, cfg.JWT.RefreshTTLHours)
 	rateLimiter := middleware.NewRateLimiter(rdb)
@@ -147,7 +149,17 @@ func Start() {
 	keyService := service.NewKeyService(keyDAO)
 	mediaService := service.NewMediaService(mediaDAO, contactDAO, mediaStorage, cfg.Media)
 	rtcService := service.NewRTCService(cfg.RTC)
+	pushService, err := service.NewPushService(pushDAO, cfg.Push)
+	if err != nil {
+		global.Logger.Errorw("初始化 Web Push 离线唤醒服务失败",
+			"module", "cmd",
+			"op", "init_push",
+			"err", err,
+		)
+		os.Exit(1)
+	}
 	wsService := service.NewWebSocketService(wsDAO, wsHub, contactDAO)
+	wsService.SetWakeupNotifier(pushService)
 
 	// 7. Setup Gin Router
 	engine, err := router.SetupRouter(router.Dependencies{
@@ -160,6 +172,7 @@ func Start() {
 		KeyService:     keyService,
 		MediaService:   mediaService,
 		RTCService:     rtcService,
+		PushService:    pushService,
 		WSHub:          wsHub,
 		WSService:      wsService,
 	})

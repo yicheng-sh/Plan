@@ -26,6 +26,7 @@ type Dependencies struct {
 	KeyService     *service.KeyService
 	MediaService   *service.MediaService
 	RTCService     *service.RTCService
+	PushService    *service.PushService
 	WSHub          *theWebsocket.Hub
 	WSService      *service.WebSocketService
 }
@@ -72,6 +73,9 @@ func SetupRouter(deps Dependencies) (*gin.Engine, error) {
 	}
 	if deps.RTCService != nil {
 		handlers.RTC = http_controller.NewRTCController(deps.RTCService)
+	}
+	if deps.PushService != nil {
+		handlers.Push = http_controller.NewPushController(deps.PushService)
 	}
 	httprouter.RegisterRoutes(v1, handlers, deps.RateLimiter, deps.Config.RateLimit)
 

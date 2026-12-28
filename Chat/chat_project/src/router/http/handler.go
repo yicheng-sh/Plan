@@ -16,6 +16,7 @@ type Handlers struct {
 	Key     *http_controller.KeyController
 	Media   *http_controller.MediaController
 	RTC     *http_controller.RTCController
+	Push    *http_controller.PushController
 }
 
 // RegisterRoutes binds HTTP API routes under /api/v1.
@@ -75,6 +76,16 @@ func RegisterRoutes(v1 *gin.RouterGroup, h Handlers, limiter *middleware.RateLim
 		rtc := v1.Group("/rtc")
 		{
 			rtc.GET("/ice-servers", h.RTC.GetICEServers)
+		}
+	}
+
+	if h.Push != nil {
+		push := v1.Group("/push")
+		{
+			push.GET("/vapid-public-key", h.Push.GetVAPIDPublicKey)
+			push.POST("/subscribe", h.Push.Subscribe)
+			push.DELETE("/unsubscribe", h.Push.Unsubscribe)
+			push.POST("/unsubscribe", h.Push.Unsubscribe)
 		}
 	}
 }

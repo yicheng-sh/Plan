@@ -63,6 +63,7 @@ import {
   setContactRemark
 } from '@/utils/contactRemark';
 import { triggerIncomingPrivacyAlert } from '@/utils/notification';
+import { disableZeroKnowledgeWebPush } from '@/utils/webPush';
 import {
   buildCryptoProof,
   markMessageAnimating,
@@ -2876,6 +2877,7 @@ export const store = createStore<RootState>({
     },
     async logout({ dispatch, state }, options?: { clearLocalRecords?: boolean }): Promise<void> {
       const userId = state.user?.id;
+      await disableZeroKnowledgeWebPush(userId, { notifyServer: true });
       await dispatch('cleanupSessionRuntime');
       if (options?.clearLocalRecords) {
         try {
@@ -2890,6 +2892,7 @@ export const store = createStore<RootState>({
     async deleteAccount({ dispatch, state }, payload: { password: string }): Promise<void> {
       const userId = state.user?.id;
       await deleteMyAccount(payload.password);
+      await disableZeroKnowledgeWebPush(userId, { notifyServer: false });
       clearAllContactRemarks(userId);
       await dispatch('cleanupSessionRuntime');
       try {

@@ -42,10 +42,16 @@ type controlEventEnvelope struct {
 	BurnOnly          bool   `json:"burn_only,omitempty"`
 }
 
+// OfflineWakeupNotifier triggers 0-byte zero-knowledge Web Push wakeups when an offline peer receives ciphertext.
+type OfflineWakeupNotifier interface {
+	NotifyWakeupAsync(targetUserID uint64)
+}
+
 type WebSocketService struct {
 	wsDAO      wsdao.WSDAO
 	contactDAO dao.ContactDAO
 	sink       WSGatewaySink
+	wakeup     OfflineWakeupNotifier
 
 	deliveredMu   sync.Mutex
 	deliveredMap  map[string]string
@@ -99,6 +105,10 @@ func (s *WebSocketService) lookupRecentDelivered(senderID uint64, receiverID uin
 
 func (s *WebSocketService) SetSink(sink WSGatewaySink) {
 	s.sink = sink
+}
+
+func (s *WebSocketService) SetWakeupNotifier(wakeup OfflineWakeupNotifier) {
+	s.wakeup = wakeup
 }
 
 // OnConnect updates presence (respecting hide_online) and drains offline messages in chronological order.
@@ -329,6 +339,8 @@ func (s *WebSocketService) HandleMsgSend(ctx context.Context, senderID uint64, r
 		if err == nil {
 			s.sink.SendToUser(payload.ToUserID, deliverFrame)
 		}
+	} else if s.wakeup != nil {
+		s.wakeup.NotifyWakeupAsync(payload.ToUserID)
 	}
 
 	s.sendAck(senderID, reqID, webSocket_model.MsgAckPayload{
@@ -633,6 +645,9 @@ func (s *WebSocketService) HandleCallSignal(ctx context.Context, senderID uint64
 		delivered = s.sink.SendToUser(payload.ToUserID, frame)
 	}
 	if !delivered {
+		if s.wakeup != nil {
+			s.wakeup.NotifyWakeupAsync(payload.ToUserID)
+		}
 		metrics.WSMessagesTotal.WithLabelValues(webSocket_model.EventCallSignal, "peer_offline").Inc()
 		s.sendCallSignalResult(senderID, reqID, webSocket_model.CallSignalResultPayload{
 			CallID:   callID,

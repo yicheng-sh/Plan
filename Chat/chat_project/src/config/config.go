@@ -19,6 +19,14 @@ type Config struct {
 	CORS      CORSConfig      `mapstructure:"cors"`
 	Media     MediaConfig     `mapstructure:"media"`
 	RTC       RTCConfig       `mapstructure:"rtc"`
+	Push      PushConfig      `mapstructure:"push"`
+}
+
+type PushConfig struct {
+	Disabled        bool   `mapstructure:"disabled"`
+	Subject         string `mapstructure:"subject"`
+	VAPIDPublicKey  string `mapstructure:"vapid_public_key"`
+	VAPIDPrivateKey string `mapstructure:"vapid_private_key"`
 }
 
 type RTCConfig struct {
@@ -240,6 +248,18 @@ func applyEnvOverrides(cfg *Config) {
 		if ttl, err := strconv.Atoi(v); err == nil && ttl > 0 {
 			cfg.RTC.TurnTTLSeconds = ttl
 		}
+	}
+	if v := os.Getenv("CHAT_PUSH_DISABLED"); v != "" {
+		cfg.Push.Disabled = strings.EqualFold(v, "true") || v == "1"
+	}
+	if v := os.Getenv("CHAT_PUSH_SUBJECT"); v != "" {
+		cfg.Push.Subject = v
+	}
+	if v := os.Getenv("CHAT_PUSH_VAPID_PUBLIC_KEY"); v != "" {
+		cfg.Push.VAPIDPublicKey = v
+	}
+	if v := os.Getenv("CHAT_PUSH_VAPID_PRIVATE_KEY"); v != "" {
+		cfg.Push.VAPIDPrivateKey = v
 	}
 }
 

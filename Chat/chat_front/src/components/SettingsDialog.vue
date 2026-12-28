@@ -156,6 +156,18 @@
       </div>
       <div class="toggle-row">
         <div class="toggle-meta">
+          <div class="toggle-title">{{ t('settings.webPushWakeupLabel') }}</div>
+          <div class="toggle-desc">{{ t('settings.webPushWakeupDesc') }}</div>
+        </div>
+        <el-switch
+          :model-value="webPushEnabled"
+          :loading="webPushBusy"
+          data-testid="web-push-wakeup-switch"
+          @update:model-value="handleToggleWebPush"
+        />
+      </div>
+      <div class="toggle-row">
+        <div class="toggle-meta">
           <div class="toggle-title">{{ t('settings.soundNotifyLabel') }}</div>
           <div class="toggle-desc">{{ t('settings.soundNotifyDesc') }}</div>
         </div>
@@ -258,6 +270,11 @@ import {
   type NotificationSettings
 } from '@/utils/notification';
 import {
+  disableZeroKnowledgeWebPush,
+  enableZeroKnowledgeWebPush,
+  loadWebPushPreference
+} from '@/utils/webPush';
+import {
   getLastKeyBackupAt,
   loadCryptoMotionEnabled,
   saveCryptoMotionEnabled
@@ -287,6 +304,8 @@ const historyImporting = ref(false);
 const historyFileInputRef = ref<HTMLInputElement | null>(null);
 
 const notifySettings = reactive<NotificationSettings>(loadNotificationSettings());
+const webPushEnabled = ref<boolean>(loadWebPushPreference(currentUser.value?.id));
+const webPushBusy = ref<boolean>(false);
 const cryptoMotionEnabled = ref<boolean>(loadCryptoMotionEnabled());
 const lastBackupAt = ref<number | null>(null);
 const prekeyCount = ref<number | null>(null);
@@ -367,6 +386,7 @@ async function handleDialogOpen(): Promise<void> {
   const loaded = loadNotificationSettings();
   notifySettings.desktopEnabled = loaded.desktopEnabled;
   notifySettings.soundEnabled = loaded.soundEnabled;
+  webPushEnabled.value = loadWebPushPreference(currentUser.value?.id);
   cryptoMotionEnabled.value = loadCryptoMotionEnabled();
   await Promise.all([refreshStorage(), refreshSecurityOverview()]);
 }
@@ -427,6 +447,38 @@ async function handleToggleDesktopNotify(val: string | number | boolean): Promis
 function handleToggleSoundNotify(val: string | number | boolean): void {
   notifySettings.soundEnabled = Boolean(val);
   saveNotificationSettings(notifySettings);
+}
+
+async function handleToggleWebPush(val: string | number | boolean): Promise<void> {
+  if (webPushBusy.value) return;
+  const enable = Boolean(val);
+  const uid = currentUser.value?.id;
+  webPushBusy.value = true;
+  try {
+    if (enable) {
+      const res = await enableZeroKnowledgeWebPush(uid);
+      if (!res.ok) {
+        webPushEnabled.value = false;
+        if (res.reason === 'unsupported') {
+          ElMessage.warning(t('settings.webPushUnsupported'));
+        } else if (res.reason === 'denied') {
+          ElMessage.warning(t('settings.notifyPermissionDenied'));
+        } else if (res.reason === 'server_disabled') {
+          ElMessage.warning(t('settings.webPushServerDisabled'));
+        } else {
+          ElMessage.error(t('settings.webPushEnableFailed'));
+        }
+        return;
+      }
+      webPushEnabled.value = true;
+      ElMessage.success(t('settings.webPushEnableSuccess'));
+    } else {
+      await disableZeroKnowledgeWebPush(uid);
+      webPushEnabled.value = false;
+    }
+  } finally {
+    webPushBusy.value = false;
+  }
 }
 
 async function handleExportHistory(): Promise<void> {
