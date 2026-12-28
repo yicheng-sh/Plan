@@ -1,8 +1,14 @@
+import axios from 'axios';
 import { createStore, type Commit } from 'vuex';
 import { getServerUrl, resetServerUrl, setServerUrl } from '@/config';
 import { extractApiErrorMessage, tokenStorage } from '@/api/http';
 import { loginAccount, registerAccount } from '@/api/auth';
-import { fetchMyProfile, updateMyProfile, uploadMyAvatar } from '@/api/user';
+import {
+  deleteMyAccount,
+  fetchMyProfile,
+  updateMyProfile,
+  uploadMyAvatar
+} from '@/api/user';
 import {
   addContact,
   createFriendRequest,
@@ -51,6 +57,7 @@ import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import { canMarkConversationAsRead } from '@/utils/readVisibility';
 import { i18n } from '@/i18n/index';
 import {
+  clearAllContactRemarks,
   getContactRemark,
   loadAllContactRemarks,
   setContactRemark
@@ -91,6 +98,7 @@ import type {
   MsgReadPayload,
   MsgRevokePayload,
   PeerPresence,
+  PendingEncryptedEnvelope,
   TypingPayload,
   WSConnectionState
 } from '@/types/message';
@@ -105,6 +113,10 @@ export interface RootState {
   user: UserProfile | null;
   accessToken: string | null;
   initialized: boolean;
+  cryptoReady: boolean;
+  deviceKeyConflictOpen: boolean;
+  deviceKeyConflictFingerprint: string;
+  justRegisteredUserId: number | null;
   contacts: ContactItem[];
   incomingFriendRequests: FriendRequestItem[];
   outgoingFriendRequests: FriendRequestItem[];
@@ -120,7 +132,33 @@ export interface RootState {
 }
 
 const DEFAULT_PAGE_SIZE = 50;
+const MAX_CONNECTED_TIMEOUT_RETRIES = 2;
 const typingClearTimers = new Map<number, ReturnType<typeof setTimeout>>();
+const sendTimeoutRetryCounts = new Map<string, number>();
+const sendTimeoutTimers = new Map<string, ReturnType<typeof setTimeout>>();
+let flushQueueInFlight: Promise<void> | null = null;
+let flushQueuePendingRerun = false;
+
+function clearSendTimeoutTracking(): void {
+  for (const timer of sendTimeoutTimers.values()) {
+    clearTimeout(timer);
+  }
+  sendTimeoutTimers.clear();
+  sendTimeoutRetryCounts.clear();
+}
+
+function isOfflineOrNetworkEncryptError(err: unknown, wsState: WSConnectionState): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return true;
+  }
+  if (axios.isAxiosError(err) && !err.response) {
+    return true;
+  }
+  if (wsState !== 'connected' && err instanceof Error && /network|offline|timeout|无法连接/i.test(err.message)) {
+    return true;
+  }
+  return false;
+}
 
 function tr(key: string, params?: Record<string, unknown>): string {
   const fn = i18n.global.t as (k: string, p?: Record<string, unknown>) => string;
@@ -222,6 +260,10 @@ export const store = createStore<RootState>({
       user: null,
       accessToken: tokenStorage.getAccessToken(),
       initialized: false,
+      cryptoReady: false,
+      deviceKeyConflictOpen: false,
+      deviceKeyConflictFingerprint: '',
+      justRegisteredUserId: null,
       contacts: [],
       incomingFriendRequests: [],
       outgoingFriendRequests: [],
@@ -311,6 +353,10 @@ export const store = createStore<RootState>({
     CLEAR_SESSION(state) {
       state.user = null;
       state.accessToken = null;
+      state.cryptoReady = false;
+      state.deviceKeyConflictOpen = false;
+      state.deviceKeyConflictFingerprint = '';
+      state.justRegisteredUserId = null;
       state.contacts = [];
       state.incomingFriendRequests = [];
       state.outgoingFriendRequests = [];
@@ -327,6 +373,16 @@ export const store = createStore<RootState>({
     },
     SET_INITIALIZED(state, value: boolean) {
       state.initialized = value;
+    },
+    SET_CRYPTO_READY(state, ready: boolean) {
+      state.cryptoReady = ready;
+    },
+    SET_DEVICE_KEY_CONFLICT(state, payload: { open: boolean; fingerprint?: string }) {
+      state.deviceKeyConflictOpen = payload.open;
+      state.deviceKeyConflictFingerprint = payload.fingerprint ?? '';
+    },
+    SET_JUST_REGISTERED_USER_ID(state, userId: number | null) {
+      state.justRegisteredUserId = userId;
     },
     SET_CONTACTS(state, contacts: ContactItem[]) {
       state.contacts = contacts;
@@ -409,6 +465,7 @@ export const store = createStore<RootState>({
     async register({ commit }, payload: RegisterPayload): Promise<UserProfile> {
       const res = await registerAccount(payload);
       commit('SET_AUTH_SESSION', res);
+      commit('SET_JUST_REGISTERED_USER_ID', res.user.id);
       logger.info('store', 'register', '账号注册并登录成功', { user_id: res.user.id });
       return res.user;
     },
@@ -499,6 +556,11 @@ export const store = createStore<RootState>({
     async initCryptoKeys({ commit, dispatch, state }): Promise<void> {
       const me = state.user;
       if (!me) return;
+      const wasJustRegistered = state.justRegisteredUserId === me.id;
+      if (wasJustRegistered) {
+        commit('SET_JUST_REGISTERED_USER_ID', null);
+      }
+
       const provider = activateSignalCryptoForUser(me.id, (peerId) => {
         void (async () => {
           const convDAO = getConversationDAO(me.id);
@@ -510,7 +572,52 @@ export const store = createStore<RootState>({
           });
         })();
       });
+
+      if (!wasJustRegistered) {
+        const hasLocal = await provider.hasLocalIdentity();
+        if (!hasLocal) {
+          const serverBundle = await provider.probeExistingServerBundle();
+          if (serverBundle && serverBundle.identity_pub_key) {
+            const fp =
+              serverBundle.identity_pub_key.length > 18
+                ? `${serverBundle.identity_pub_key.slice(0, 10)}…${serverBundle.identity_pub_key.slice(-6)}`
+                : serverBundle.identity_pub_key;
+            commit('SET_CRYPTO_READY', false);
+            commit('SET_DEVICE_KEY_CONFLICT', { open: true, fingerprint: fp });
+            logger.warn(
+              'crypto',
+              'device_key_conflict',
+              '检测到服务端已存在旧设备公钥包且本机无私钥，等待用户确认导入备份或重置密钥',
+              { user_id: me.id }
+            );
+            return;
+          }
+        }
+      }
+
       await provider.ensureInitialized();
+      commit('SET_DEVICE_KEY_CONFLICT', { open: false });
+      commit('SET_CRYPTO_READY', true);
+      void dispatch('flushQueuedMessages');
+    },
+    async confirmOverwriteDeviceKeys({ commit, dispatch, state }): Promise<void> {
+      const me = state.user;
+      if (!me) return;
+      const provider = activateSignalCryptoForUser(me.id, (peerId) => {
+        void (async () => {
+          const convDAO = getConversationDAO(me.id);
+          await convDAO.setSafetyVerifiedDigits(peerId, null);
+          commit('SET_CONVERSATIONS', await convDAO.listSorted());
+          await dispatch('insertSystemWarning', {
+            peerId,
+            text: tr('system.identityChanged')
+          });
+        })();
+      });
+      await provider.forceOverwriteFreshBundle();
+      commit('SET_DEVICE_KEY_CONFLICT', { open: false });
+      commit('SET_CRYPTO_READY', true);
+      await dispatch('flushQueuedMessages');
     },
     async reloadCryptoAfterBackupImport({ commit, dispatch, state }): Promise<void> {
       const me = state.user;
@@ -529,6 +636,9 @@ export const store = createStore<RootState>({
       provider.resetInitCache();
       await provider.syncCurrentPublicBundleToServer();
       await provider.ensureInitialized();
+      commit('SET_DEVICE_KEY_CONFLICT', { open: false });
+      commit('SET_CRYPTO_READY', true);
+      await dispatch('flushQueuedMessages');
     },
     async setSafetyVerified(
       { commit, state },
@@ -612,8 +722,12 @@ export const store = createStore<RootState>({
       chatWSClient.setHandlers({
         onStateChange: (wsState) => {
           commit('SET_WS_STATE', wsState);
-          if (wsState === 'connected' && state.activePeerId !== null) {
-            chatWSClient.queryPresence(state.activePeerId);
+          if (wsState === 'connected') {
+            sendTimeoutRetryCounts.clear();
+            if (state.activePeerId !== null) {
+              chatWSClient.queryPresence(state.activePeerId);
+            }
+            void dispatch('flushQueuedMessages');
           }
         },
         onDeliver: (payload) => {
@@ -647,7 +761,7 @@ export const store = createStore<RootState>({
           void useWebRTCCall().handleWireSignalResult(payload);
         },
         onSendTimeout: (clientMsgId) => {
-          void dispatch('markMessageFailed', clientMsgId);
+          void dispatch('handleMessageSendTimeout', clientMsgId);
         },
         onServerError: (payload) => {
           void dispatch('handleServerError', payload);
@@ -658,6 +772,7 @@ export const store = createStore<RootState>({
     disconnectWebSocket({ commit }): void {
       useWebRTCCall().handleSessionTeardown();
       chatWSClient.disconnect();
+      clearSendTimeoutTracking();
       for (const timer of typingClearTimers.values()) {
         clearTimeout(timer);
       }
@@ -1379,14 +1494,26 @@ export const store = createStore<RootState>({
       await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 1);
       commit('SET_CONVERSATIONS', await convDAO.listSorted());
 
+      if (state.deviceKeyConflictOpen) {
+        await msgDAO.markQueuedForRetry(clientMsgId, null);
+        localMsg.status = 'queued';
+        await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
+        return localMsg;
+      }
+
       try {
         const encryptedEnvelope = await getCryptoProvider().encrypt(payload.peerId, plaintext);
+        const pendingEnv: PendingEncryptedEnvelope = {
+          envelopeType: encryptedEnvelope.envelopeType,
+          ciphertext: encryptedEnvelope.ciphertext
+        };
         const proof = buildCryptoProof(
           encryptedEnvelope.envelopeType,
           encryptedEnvelope.ciphertext,
           plaintext.media?.sha256
         );
-        await msgDAO.updateCryptoProof(clientMsgId, proof);
+        await msgDAO.savePendingEnvelope(clientMsgId, pendingEnv, proof);
+        localMsg.pendingEnvelope = pendingEnv;
         localMsg.cryptoProof = proof;
         triggerMediaShimmer(clientMsgId);
         await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
@@ -1397,14 +1524,25 @@ export const store = createStore<RootState>({
           ciphertext: encryptedEnvelope.ciphertext
         });
         if (!sent) {
-          await msgDAO.updateStatus(clientMsgId, 'failed');
+          await msgDAO.markQueuedForRetry(clientMsgId, pendingEnv);
+          localMsg.status = 'queued';
           await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
-          throw new Error(tr('chat.wsNotConnectedSendFailed'));
+          logger.info('media', 'queue_voice', '实时通道暂未连接，加密语音已加入本地保序重发队列', {
+            peer_id: payload.peerId,
+            client_msg_id: clientMsgId
+          });
+          return localMsg;
         }
         if (state.firstUnreadMsgIdByPeer[payload.peerId]) {
           commit('SET_FIRST_UNREAD_MSG_ID', { peerId: payload.peerId, msgId: null });
         }
       } catch (err) {
+        if (isOfflineOrNetworkEncryptError(err, state.wsState)) {
+          await msgDAO.markQueuedForRetry(clientMsgId, null);
+          localMsg.status = 'queued';
+          await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
+          return localMsg;
+        }
         logger.error('media', 'send_voice', '加密语音条信封发送失败', { peer_id: payload.peerId }, err);
         await msgDAO.updateStatus(clientMsgId, 'failed');
         await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
@@ -1449,12 +1587,13 @@ export const store = createStore<RootState>({
         direction: 'out',
         contentType: 'text',
         plaintextPayload: plaintext,
-        status: isSavedMessages ? 'sent' : 'sending',
+        status: isSavedMessages ? 'sent' : state.deviceKeyConflictOpen ? 'queued' : 'sending',
         replyToId: payload.replyToId ?? null,
         burnTtlSeconds: burnTtl,
         burnAt: isSavedMessages && burnTtl > 0 ? computeLocalBurnAt(burnTtl, now) : null,
         isViewOnce: false,
         viewOnceConsumed: false,
+        pendingEnvelope: null,
         createdAt: now
       };
 
@@ -1482,10 +1621,19 @@ export const store = createStore<RootState>({
       await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 1);
       commit('SET_CONVERSATIONS', await convDAO.listSorted());
 
+      if (state.deviceKeyConflictOpen) {
+        return localMsg;
+      }
+
       try {
         const encrypted = await getCryptoProvider().encrypt(payload.peerId, plaintext);
+        const pendingEnv: PendingEncryptedEnvelope = {
+          envelopeType: encrypted.envelopeType,
+          ciphertext: encrypted.ciphertext
+        };
         const proof = buildCryptoProof(encrypted.envelopeType, encrypted.ciphertext);
-        await msgDAO.updateCryptoProof(clientMsgId, proof);
+        await msgDAO.savePendingEnvelope(clientMsgId, pendingEnv, proof);
+        localMsg.pendingEnvelope = pendingEnv;
         localMsg.cryptoProof = proof;
         markMessageAnimating(clientMsgId, 'encrypt-out');
         await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
@@ -1496,13 +1644,27 @@ export const store = createStore<RootState>({
           ciphertext: encrypted.ciphertext
         });
         if (!sent) {
-          await msgDAO.updateStatus(clientMsgId, 'failed');
+          await msgDAO.markQueuedForRetry(clientMsgId, pendingEnv);
+          localMsg.status = 'queued';
           await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
-          ElMessage.warning(tr('chat.wsNotConnectedSendFailed'));
+          logger.info('chat', 'queue_offline_message', '实时通道未就绪，已将加密信封写入本地保序重发队列', {
+            peer_id: payload.peerId,
+            client_msg_id: clientMsgId
+          });
         } else if (state.firstUnreadMsgIdByPeer[payload.peerId]) {
           commit('SET_FIRST_UNREAD_MSG_ID', { peerId: payload.peerId, msgId: null });
         }
       } catch (err) {
+        if (isOfflineOrNetworkEncryptError(err, state.wsState)) {
+          await msgDAO.markQueuedForRetry(clientMsgId, null);
+          localMsg.status = 'queued';
+          await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
+          logger.info('chat', 'queue_offline_plaintext', '弱网暂无法拉取对方公钥包，已加入本地保序待发队列', {
+            peer_id: payload.peerId,
+            client_msg_id: clientMsgId
+          });
+          return localMsg;
+        }
         logger.error('chat', 'send_message', '消息加密或发送失败', { peer_id: payload.peerId }, err);
         await msgDAO.updateStatus(clientMsgId, 'failed');
         await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
@@ -1616,14 +1778,26 @@ export const store = createStore<RootState>({
       await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 1);
       commit('SET_CONVERSATIONS', await convDAO.listSorted());
 
+      if (state.deviceKeyConflictOpen) {
+        await msgDAO.markQueuedForRetry(clientMsgId, null);
+        localMsg.status = 'queued';
+        await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
+        return localMsg;
+      }
+
       try {
         const encryptedEnvelope = await getCryptoProvider().encrypt(payload.peerId, plaintext);
+        const pendingEnv: PendingEncryptedEnvelope = {
+          envelopeType: encryptedEnvelope.envelopeType,
+          ciphertext: encryptedEnvelope.ciphertext
+        };
         const proof = buildCryptoProof(
           encryptedEnvelope.envelopeType,
           encryptedEnvelope.ciphertext,
           plaintext.media?.sha256
         );
-        await msgDAO.updateCryptoProof(clientMsgId, proof);
+        await msgDAO.savePendingEnvelope(clientMsgId, pendingEnv, proof);
+        localMsg.pendingEnvelope = pendingEnv;
         localMsg.cryptoProof = proof;
         triggerMediaShimmer(clientMsgId);
         await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
@@ -1634,14 +1808,25 @@ export const store = createStore<RootState>({
           ciphertext: encryptedEnvelope.ciphertext
         });
         if (!sent) {
-          await msgDAO.updateStatus(clientMsgId, 'failed');
+          await msgDAO.markQueuedForRetry(clientMsgId, pendingEnv);
+          localMsg.status = 'queued';
           await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
-          throw new Error(tr('chat.wsNotConnectedSendFailed'));
+          logger.info('media', 'queue_media', '实时通道暂未连接，加密媒体信封已加入本地保序重发队列', {
+            peer_id: payload.peerId,
+            client_msg_id: clientMsgId
+          });
+          return localMsg;
         }
         if (state.firstUnreadMsgIdByPeer[payload.peerId]) {
           commit('SET_FIRST_UNREAD_MSG_ID', { peerId: payload.peerId, msgId: null });
         }
       } catch (err) {
+        if (isOfflineOrNetworkEncryptError(err, state.wsState)) {
+          await msgDAO.markQueuedForRetry(clientMsgId, null);
+          localMsg.status = 'queued';
+          await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
+          return localMsg;
+        }
         logger.error('media', 'send_media', '加密媒体信封发送失败', { peer_id: payload.peerId }, err);
         await msgDAO.updateStatus(clientMsgId, 'failed');
         await refreshPeerMessageWindow(commit, state, me.id, payload.peerId, 0);
@@ -1668,48 +1853,174 @@ export const store = createStore<RootState>({
         client_msg_id: message.id
       });
     },
+    async flushQueuedMessages({ commit, state }): Promise<void> {
+      if (flushQueueInFlight) {
+        flushQueuePendingRerun = true;
+        return flushQueueInFlight;
+      }
+
+      const runFlush = async (): Promise<void> => {
+        do {
+          flushQueuePendingRerun = false;
+          const me = state.user;
+          if (!me || state.wsState !== 'connected' || state.deviceKeyConflictOpen) {
+            return;
+          }
+
+          const msgDAO = getMessageDAO(me.id);
+          const queued = await msgDAO.listQueuedOutgoing();
+          if (queued.length === 0) {
+            return;
+          }
+
+          for (const item of queued) {
+            if (!state.user || state.user.id !== me.id || state.wsState !== 'connected' || state.deviceKeyConflictOpen) {
+              return;
+            }
+            const fresh = await msgDAO.getById(item.id);
+            if (!fresh || fresh.status !== 'queued' || fresh.direction !== 'out') {
+              continue;
+            }
+
+            await msgDAO.updateStatus(fresh.id, 'sending');
+            await refreshPeerMessageWindow(commit, state, me.id, fresh.peerId, 0);
+
+            try {
+              let envelope = fresh.pendingEnvelope;
+              if (!envelope) {
+                const encrypted = await getCryptoProvider().encrypt(fresh.peerId, fresh.plaintextPayload);
+                envelope = {
+                  envelopeType: encrypted.envelopeType,
+                  ciphertext: encrypted.ciphertext
+                };
+                const proof = buildCryptoProof(
+                  encrypted.envelopeType,
+                  encrypted.ciphertext,
+                  fresh.plaintextPayload.media?.sha256
+                );
+                await msgDAO.savePendingEnvelope(fresh.id, envelope, proof);
+                await refreshPeerMessageWindow(commit, state, me.id, fresh.peerId, 0);
+              }
+
+              const sent = chatWSClient.sendMessage({
+                client_msg_id: fresh.id,
+                to_user_id: fresh.peerId,
+                envelope_type: envelope.envelopeType,
+                ciphertext: envelope.ciphertext
+              });
+              if (!sent) {
+                await msgDAO.markQueuedForRetry(fresh.id, envelope);
+                await refreshPeerMessageWindow(commit, state, me.id, fresh.peerId, 0);
+                return;
+              }
+            } catch (err) {
+              if (isOfflineOrNetworkEncryptError(err, state.wsState)) {
+                await msgDAO.markQueuedForRetry(fresh.id);
+                await refreshPeerMessageWindow(commit, state, me.id, fresh.peerId, 0);
+                return;
+              }
+              logger.warn('chat', 'flush_queue', '自动重发待发消息失败，已转为手动重试状态', { client_msg_id: fresh.id }, err);
+              await msgDAO.updateStatus(fresh.id, 'failed');
+              await refreshPeerMessageWindow(commit, state, me.id, fresh.peerId, 0);
+            }
+          }
+        } while (flushQueuePendingRerun);
+      };
+
+      flushQueueInFlight = runFlush().finally(() => {
+        flushQueueInFlight = null;
+      });
+      return flushQueueInFlight;
+    },
     async retryFailedMessage({ commit, state }, message: LocalMessage): Promise<void> {
       const me = state.user;
       if (!me || message.direction !== 'out') return;
       const msgDAO = getMessageDAO(me.id);
-      await msgDAO.updateStatus(message.id, 'sending');
-      await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
+      const latest = (await msgDAO.getById(message.id)) ?? message;
+      sendTimeoutRetryCounts.delete(latest.id);
+      await msgDAO.updateStatus(latest.id, 'sending');
+      await refreshPeerMessageWindow(commit, state, me.id, latest.peerId, 0);
 
       try {
-        const encrypted = await getCryptoProvider().encrypt(message.peerId, message.plaintextPayload);
-        await msgDAO.updateCryptoProof(
-          message.id,
-          buildCryptoProof(
-            encrypted.envelopeType,
-            encrypted.ciphertext,
-            message.plaintextPayload.media?.sha256
-          )
-        );
-        await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
+        let envelope = latest.pendingEnvelope;
+        if (!envelope) {
+          const encrypted = await getCryptoProvider().encrypt(latest.peerId, latest.plaintextPayload);
+          envelope = {
+            envelopeType: encrypted.envelopeType,
+            ciphertext: encrypted.ciphertext
+          };
+          await msgDAO.savePendingEnvelope(
+            latest.id,
+            envelope,
+            buildCryptoProof(
+              encrypted.envelopeType,
+              encrypted.ciphertext,
+              latest.plaintextPayload.media?.sha256
+            )
+          );
+          await refreshPeerMessageWindow(commit, state, me.id, latest.peerId, 0);
+        }
         const sent = chatWSClient.sendMessage({
-          client_msg_id: message.id,
-          to_user_id: message.peerId,
-          envelope_type: encrypted.envelopeType,
-          ciphertext: encrypted.ciphertext
+          client_msg_id: latest.id,
+          to_user_id: latest.peerId,
+          envelope_type: envelope.envelopeType,
+          ciphertext: envelope.ciphertext
         });
         if (!sent) {
-          await msgDAO.updateStatus(message.id, 'failed');
-          await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
-          ElMessage.warning(tr('chat.wsNotConnectedSendFailed'));
+          await msgDAO.markQueuedForRetry(latest.id, envelope);
+          await refreshPeerMessageWindow(commit, state, me.id, latest.peerId, 0);
         }
       } catch (err) {
-        logger.warn('chat', 'retry_message', '重发消息失败', { client_msg_id: message.id }, err);
-        await msgDAO.updateStatus(message.id, 'failed');
-        await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
+        logger.warn('chat', 'retry_message', '重发消息失败', { client_msg_id: latest.id }, err);
+        await msgDAO.updateStatus(latest.id, 'failed');
+        await refreshPeerMessageWindow(commit, state, me.id, latest.peerId, 0);
         ElMessage.error(extractApiErrorMessage(err, tr('chat.sendFailed')));
       }
+    },
+    async handleMessageSendTimeout({ commit, dispatch, state }, clientMsgId: string): Promise<void> {
+      const me = state.user;
+      if (!me) return;
+      const msgDAO = getMessageDAO(me.id);
+      const existing = await msgDAO.getById(clientMsgId);
+      if (!existing || existing.status !== 'sending') return;
+
+      if (state.wsState !== 'connected') {
+        await msgDAO.markQueuedForRetry(clientMsgId);
+        await refreshPeerMessageWindow(commit, state, me.id, existing.peerId, 0);
+        return;
+      }
+
+      const attempts = (sendTimeoutRetryCounts.get(clientMsgId) ?? 0) + 1;
+      if (attempts <= MAX_CONNECTED_TIMEOUT_RETRIES) {
+        sendTimeoutRetryCounts.set(clientMsgId, attempts);
+        await msgDAO.markQueuedForRetry(clientMsgId);
+        await refreshPeerMessageWindow(commit, state, me.id, existing.peerId, 0);
+        const prevTimer = sendTimeoutTimers.get(clientMsgId);
+        if (prevTimer) clearTimeout(prevTimer);
+        const timer = setTimeout(() => {
+          sendTimeoutTimers.delete(clientMsgId);
+          void dispatch('flushQueuedMessages');
+        }, 1200 * attempts);
+        sendTimeoutTimers.set(clientMsgId, timer);
+        return;
+      }
+
+      sendTimeoutRetryCounts.delete(clientMsgId);
+      await msgDAO.updateStatus(clientMsgId, 'failed');
+      await refreshPeerMessageWindow(commit, state, me.id, existing.peerId, 0);
     },
     async markMessageFailed({ commit, state }, clientMsgId: string): Promise<void> {
       const me = state.user;
       if (!me) return;
       const msgDAO = getMessageDAO(me.id);
       const existing = await msgDAO.getById(clientMsgId);
-      if (!existing || existing.status !== 'sending') return;
+      if (!existing || (existing.status !== 'sending' && existing.status !== 'queued')) return;
+      sendTimeoutRetryCounts.delete(clientMsgId);
+      const timer = sendTimeoutTimers.get(clientMsgId);
+      if (timer) {
+        clearTimeout(timer);
+        sendTimeoutTimers.delete(clientMsgId);
+      }
       await msgDAO.updateStatus(clientMsgId, 'failed');
       await refreshPeerMessageWindow(commit, state, me.id, existing.peerId, 0);
     },
@@ -1727,6 +2038,25 @@ export const store = createStore<RootState>({
 
       const msgDAO = getMessageDAO(me.id);
       const convDAO = getConversationDAO(me.id);
+
+      // Idempotent duplicate-delivery short-circuit: never call Double Ratchet decrypt() twice
+      // on a client_msg_id we already received and decrypted from this peer.
+      if (payload.client_msg_id) {
+        const alreadyStored = await msgDAO.getById(payload.client_msg_id);
+        if (
+          alreadyStored &&
+          alreadyStored.direction === 'in' &&
+          alreadyStored.peerId === payload.from_user_id
+        ) {
+          chatWSClient.sendAck({
+            server_msg_id: payload.server_msg_id,
+            client_msg_id: payload.client_msg_id,
+            ack_type: 'client_delivered',
+            peer_id: payload.from_user_id
+          });
+          return;
+        }
+      }
 
       let plaintext: MessagePlaintext;
       try {
@@ -2060,7 +2390,17 @@ export const store = createStore<RootState>({
       const existing = await msgDAO.getById(payload.client_msg_id);
       if (!existing || existing.status === 'revoked') return;
 
-      if (payload.ack_type === 'server_received' && (existing.status === 'sending' || existing.status === 'failed')) {
+      sendTimeoutRetryCounts.delete(existing.id);
+      const timer = sendTimeoutTimers.get(existing.id);
+      if (timer) {
+        clearTimeout(timer);
+        sendTimeoutTimers.delete(existing.id);
+      }
+
+      if (
+        payload.ack_type === 'server_received' &&
+        (existing.status === 'queued' || existing.status === 'sending' || existing.status === 'failed')
+      ) {
         await msgDAO.updateStatus(existing.id, 'sent', payload.server_msg_id);
       } else if (
         payload.ack_type === 'client_delivered' &&
@@ -2546,6 +2886,20 @@ export const store = createStore<RootState>({
         }
       }
       logger.info('store', 'logout', '用户已安全退出登录');
+    },
+    async deleteAccount({ dispatch, state }, payload: { password: string }): Promise<void> {
+      const userId = state.user?.id;
+      await deleteMyAccount(payload.password);
+      clearAllContactRemarks(userId);
+      await dispatch('cleanupSessionRuntime');
+      try {
+        await deleteChatLocalDB(userId);
+      } catch (err) {
+        logger.warn('store', 'delete_account', '删除已注销账号的本地数据库失败', { user_id: userId }, err);
+      }
+      logger.info('store', 'delete_account', '账号已在服务端永久注销并清理本机加密数据', {
+        user_id: userId
+      });
     }
   }
 });

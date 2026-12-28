@@ -246,7 +246,7 @@
                             {{ t('chat.statusFailedRetry') }}
                           </button>
                           <ChatIcon
-                            v-else-if="msg.status === 'sending'"
+                            v-else-if="msg.status === 'sending' || msg.status === 'queued'"
                             name="clock"
                             :size="13"
                             :stroke-width="1.9"
@@ -602,6 +602,7 @@ function hasPersistentMeta(msg: LocalMessage): boolean {
     msg.burnTtlSeconds > 0 ||
     msg.status === 'failed' ||
     msg.status === 'sending' ||
+    msg.status === 'queued' ||
     Boolean(msg.editedAt)
   );
 }
@@ -641,6 +642,8 @@ function hasImageCaption(msg: LocalMessage): boolean {
 
 function statusTooltip(status: LocalMessage['status']): string {
   switch (status) {
+    case 'queued':
+      return t('chat.statusQueued');
     case 'sending':
       return t('chat.statusSending');
     case 'sent':
@@ -1986,6 +1989,11 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   color: @text-muted;
+
+  &.st-queued {
+    color: #d97706;
+    opacity: 0.92;
+  }
 
   &.st-sending {
     opacity: 0.65;

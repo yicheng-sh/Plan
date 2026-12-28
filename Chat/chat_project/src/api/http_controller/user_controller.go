@@ -186,3 +186,31 @@ func (ctl *UserController) SearchByUsername(c *gin.Context) {
 
 	utils.OK(c, summary)
 }
+
+func (ctl *UserController) DeleteMe(c *gin.Context) {
+	userID, ok := middleware.GetCurrentUserID(c)
+	if !ok {
+		utils.Fail(c, http.StatusUnauthorized, 40101, "未登录")
+		return
+	}
+
+	var req http_model.DeleteAccountRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.Fail(c, http.StatusBadRequest, 40010, "请输入当前登录密码以确认注销账号")
+		return
+	}
+
+	if err := ctl.userService.DeleteAccount(c.Request.Context(), userID, req.Password); err != nil {
+		switch {
+		case errors.Is(err, service.ErrAccountPasswordMismatch):
+			utils.Fail(c, http.StatusBadRequest, 40011, err.Error())
+		case errors.Is(err, dao.ErrUserNotFound):
+			utils.Fail(c, http.StatusNotFound, 40401, "用户不存在")
+		default:
+			utils.Fail(c, http.StatusInternalServerError, 50010, "注销账号失败，请稍后重试")
+		}
+		return
+	}
+
+	utils.OK(c, gin.H{"deleted": true})
+}

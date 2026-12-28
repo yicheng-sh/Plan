@@ -56,7 +56,8 @@ export default {
     privacy: 'Privacy & Screen Lock',
     settings: 'Appearance, Language & Storage',
     lockNow: 'Lock Now',
-    logout: 'Sign Out'
+    logout: 'Sign Out',
+    deleteAccount: 'Delete Account'
   },
   sidebar: {
     addBtn: '+ Add',
@@ -162,6 +163,7 @@ export default {
     unblockShort: 'Unblock',
     revokedSelf: 'You recalled a message',
     revokedPeer: 'Peer recalled a message',
+    statusQueued: 'Queued — will auto-send in order once online…',
     statusSending: 'Sending…',
     statusSent: 'Sent to server',
     statusDelivered: 'Delivered to device',
@@ -509,7 +511,33 @@ export default {
     clearLocalCheckbox: 'Also wipe local encrypted messages & sessions on this device',
     confirmLogout: 'Sign Out',
     logoutSuccess: 'Signed out safely',
+    deleteAccountEntryTitle: 'Permanently Delete Account',
+    deleteAccountEntrySub: 'Irreversibly purge server account, public keys, ciphertexts, and local database',
+    deleteAccountBtn: 'Delete Account',
+    deleteAccountTitle: 'Permanently Delete Account',
+    deleteAccountDesc: 'This immediately and irreversibly purges your account profile, contacts, Signal public keys, encrypted media, and offline messages from the server, and wipes your local database.',
+    deleteAccountPwdLabel: 'Enter your current password to confirm deletion',
+    deleteAccountPwdPlaceholder: 'Current account password',
+    deleteAccountPwdRequired: 'Please enter your current password',
+    deleteAccountConfirmBtn: 'Permanently Delete Account',
+    deleteAccountSuccess: 'Account permanently deleted and local data wiped',
+    deleteAccountFailed: 'Failed to delete account. Please verify your password.',
     workspaceInitFailed: 'Failed to initialize E2EE keys or load contacts'
+  },
+  deviceConflict: {
+    title: 'Existing Device Encryption Keys Detected',
+    headline: 'This account already has E2EE keys registered on another device',
+    desc: 'This browser/device does not hold the matching Signal private keys (new device or cleared storage). To avoid accidentally overwriting your identity, choose how to proceed:',
+    serverKeyLabel: 'Server Identity Key:',
+    recommendedBadge: 'Recommended',
+    importTitle: 'Import Encrypted Key Backup (Seamless Restore)',
+    importDesc: 'Restore your exact Safety Number and active Signal sessions from a .json key backup file.',
+    overwriteTitle: 'Reset & Overwrite as a New Device',
+    overwriteDesc: 'If you lost your old device or have no backup, generate brand-new E2EE keys to continue.',
+    overwriteWarn: 'Warning: Unread offline messages encrypted for the previous device cannot be decrypted, and contacts will see a Safety Number change notice. Overwrite now?',
+    overwriteConfirmBtn: 'Generate New Keys & Overwrite',
+    overwriteSuccess: 'Generated and uploaded new device E2EE keys',
+    logoutFirstBtn: 'Sign out first so I can export a backup from my old device'
   },
   settings: {
     title: 'Appearance, Language & Storage',

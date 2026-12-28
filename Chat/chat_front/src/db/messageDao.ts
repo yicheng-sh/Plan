@@ -1,7 +1,12 @@
 import Dexie from 'dexie';
 import { getChatLocalDB, type ChatLocalDatabase } from '@/db/index';
 import { computeLocalBurnAt } from '@/composables/useBurnTimer';
-import type { LocalMessage, MessageCryptoProof, MessageStatus } from '@/types/message';
+import type {
+  LocalMessage,
+  MessageCryptoProof,
+  MessageStatus,
+  PendingEncryptedEnvelope
+} from '@/types/message';
 
 export interface MessageSearchOptions {
   peerId?: number;
@@ -170,7 +175,40 @@ export class MessageDAO {
     if (serverMsgId) {
       patch.serverMsgId = serverMsgId;
     }
+    if (status === 'sent' || status === 'delivered' || status === 'read' || status === 'revoked') {
+      patch.pendingEnvelope = null;
+    }
     await this.db.messages.update(id, patch);
+  }
+
+  async savePendingEnvelope(
+    id: string,
+    pendingEnvelope: PendingEncryptedEnvelope,
+    cryptoProof?: MessageCryptoProof
+  ): Promise<void> {
+    const patch: Partial<LocalMessage> = { pendingEnvelope };
+    if (cryptoProof) {
+      patch.cryptoProof = cryptoProof;
+    }
+    await this.db.messages.update(id, patch);
+  }
+
+  async markQueuedForRetry(
+    id: string,
+    pendingEnvelope?: PendingEncryptedEnvelope | null
+  ): Promise<void> {
+    const patch: Partial<LocalMessage> = { status: 'queued' };
+    if (pendingEnvelope !== undefined) {
+      patch.pendingEnvelope = pendingEnvelope;
+    }
+    await this.db.messages.update(id, patch);
+  }
+
+  async listQueuedOutgoing(): Promise<LocalMessage[]> {
+    const rows = await this.db.messages.where('status').equals('queued').toArray();
+    return rows
+      .filter((m) => m.direction === 'out')
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   }
 
   async updateCryptoProof(id: string, cryptoProof: MessageCryptoProof): Promise<void> {

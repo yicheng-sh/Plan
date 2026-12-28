@@ -28,7 +28,12 @@
       v-model="addDialogVisible"
       :initial-mode="addDialogInitialMode"
     />
-    <KeyBackupDialog v-if="backupDialogMounted || backupDialogVisible" v-model="backupDialogVisible" />
+    <KeyBackupDialog
+      v-if="backupDialogMounted || backupDialogVisible"
+      v-model="backupDialogVisible"
+      :initial-tab="backupInitialTab"
+    />
+    <DeviceKeyConflictDialog @open-import-backup="handleOpenImportFromConflict" />
     <PrivacySettingsDialog v-if="privacyDialogMounted || privacyDialogVisible" v-model="privacyDialogVisible" />
     <SettingsDialog
       v-if="settingsDialogMounted || settingsDialogVisible"
@@ -48,6 +53,7 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import ConversationSidebar from '@/components/ConversationSidebar.vue';
 import ChatWindow from '@/components/ChatWindow.vue';
+import DeviceKeyConflictDialog from '@/components/DeviceKeyConflictDialog.vue';
 import PrivacyOverlay from '@/components/PrivacyOverlay.vue';
 import { useBurnTimer } from '@/composables/useBurnTimer';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
@@ -72,6 +78,7 @@ interface AccountDialogsHandle {
   openProfile: () => void;
   openPassword: () => void;
   openLogout: () => void;
+  openDeleteAccount: () => void;
 }
 
 const { t } = useI18n();
@@ -87,12 +94,13 @@ function openAddContactModal(mode: 'search' | 'my-qr' | 'scan-qr' = 'search'): v
 }
 const backupDialogVisible = ref(false);
 const backupDialogMounted = ref(false);
+const backupInitialTab = ref<'export' | 'import'>('export');
 const privacyDialogVisible = ref(false);
 const privacyDialogMounted = ref(false);
 const settingsDialogVisible = ref(false);
 const settingsDialogMounted = ref(false);
 const accountDialogsMounted = ref(false);
-const pendingAccountCommand = ref<'profile' | 'password' | 'logout' | null>(null);
+const pendingAccountCommand = ref<'profile' | 'password' | 'logout' | 'delete_account' | null>(null);
 const accountDialogsRef = ref<AccountDialogsHandle | null>(null);
 const sidebarRef = ref<InstanceType<typeof ConversationSidebar>>();
 
@@ -117,6 +125,7 @@ watch(accountDialogsRef, (inst) => {
   if (cmd === 'profile') inst.openProfile();
   else if (cmd === 'password') inst.openPassword();
   else if (cmd === 'logout') inst.openLogout();
+  else if (cmd === 'delete_account') inst.openDeleteAccount();
 });
 
 const { isLocked, lockNow } = usePrivacyGuard(true);
@@ -145,21 +154,28 @@ const activeConversation = computed(
   () => store.getters.activeConversation as LocalConversation | null
 );
 
-function triggerAccountDialog(cmd: 'profile' | 'password' | 'logout'): void {
+function triggerAccountDialog(cmd: 'profile' | 'password' | 'logout' | 'delete_account'): void {
   accountDialogsMounted.value = true;
   if (accountDialogsRef.value) {
     if (cmd === 'profile') accountDialogsRef.value.openProfile();
     else if (cmd === 'password') accountDialogsRef.value.openPassword();
     else if (cmd === 'logout') accountDialogsRef.value.openLogout();
+    else if (cmd === 'delete_account') accountDialogsRef.value.openDeleteAccount();
     return;
   }
   pendingAccountCommand.value = cmd;
 }
 
 function handleAccountCommand(command: string): void {
-  if (command === 'profile' || command === 'password' || command === 'logout') {
+  if (
+    command === 'profile' ||
+    command === 'password' ||
+    command === 'logout' ||
+    command === 'delete_account'
+  ) {
     triggerAccountDialog(command);
   } else if (command === 'backup') {
+    backupInitialTab.value = 'export';
     backupDialogMounted.value = true;
     backupDialogVisible.value = true;
   } else if (command === 'privacy') {
@@ -179,7 +195,19 @@ function handleMobileBack(): void {
 
 function handleOpenBackupFromSettings(): void {
   settingsDialogVisible.value = false;
+  backupInitialTab.value = 'export';
+  backupDialogMounted.value = true;
   backupDialogVisible.value = true;
+}
+
+function handleOpenImportFromConflict(): void {
+  backupInitialTab.value = 'import';
+  backupDialogMounted.value = true;
+  backupDialogVisible.value = true;
+}
+
+function handleBrowserOnline(): void {
+  void store.dispatch('flushQueuedMessages');
 }
 
 function handleGlobalSearchShortcut(event: KeyboardEvent): void {
@@ -216,6 +244,7 @@ function handleNativeBack(event: Event): void {
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalSearchShortcut);
   window.addEventListener(NATIVE_BACK_EVENT, handleNativeBack);
+  window.addEventListener('online', handleBrowserOnline);
   document.addEventListener('visibilitychange', handleSyncReadState);
   window.addEventListener('focus', handleSyncReadState);
   try {
@@ -231,6 +260,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleGlobalSearchShortcut);
   window.removeEventListener(NATIVE_BACK_EVENT, handleNativeBack);
+  window.removeEventListener('online', handleBrowserOnline);
   document.removeEventListener('visibilitychange', handleSyncReadState);
   window.removeEventListener('focus', handleSyncReadState);
   store.dispatch('disconnectWebSocket');

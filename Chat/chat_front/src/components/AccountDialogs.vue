@@ -138,6 +138,24 @@
           />
         </div>
       </div>
+
+      <div class="tg-card danger-zone-card">
+        <div class="danger-zone-row">
+          <div class="danger-zone-copy">
+            <div class="danger-zone-title">{{ t('account.deleteAccountEntryTitle') }}</div>
+            <div class="danger-zone-sub">{{ t('account.deleteAccountEntrySub') }}</div>
+          </div>
+          <el-button
+            type="danger"
+            plain
+            size="small"
+            data-testid="open-delete-account-btn"
+            @click="switchToDeleteAccount"
+          >
+            {{ t('account.deleteAccountBtn') }}
+          </el-button>
+        </div>
+      </div>
     </el-form>
 
     <template #footer>
@@ -214,6 +232,46 @@
       </el-button>
     </template>
   </el-dialog>
+
+  <!-- 永久注销并物理销毁账号 -->
+  <el-dialog v-model="deleteAccountVisible" :title="t('account.deleteAccountTitle')" width="430px">
+    <div class="logout-hero">
+      <div class="banner-icon danger">
+        <ChatIcon name="trash" :size="20" />
+      </div>
+      <p class="logout-desc">{{ t('account.deleteAccountDesc') }}</p>
+    </div>
+
+    <div class="tg-card">
+      <el-form label-position="top" hide-required-asterisk @submit.prevent="handleDeleteAccount">
+        <el-form-item :label="t('account.deleteAccountPwdLabel')" class="last-item">
+          <el-input
+            v-model="deleteAccountPassword"
+            type="password"
+            show-password
+            data-testid="delete-account-password-input"
+            :placeholder="t('account.deleteAccountPwdPlaceholder')"
+            @keyup.enter="onDeleteAccountEnter"
+          />
+        </el-form-item>
+      </el-form>
+    </div>
+
+    <template #footer>
+      <el-button :disabled="deletingAccount" @click="deleteAccountVisible = false">
+        {{ t('common.cancel') }}
+      </el-button>
+      <el-button
+        type="danger"
+        data-testid="confirm-delete-account-btn"
+        :loading="deletingAccount"
+        :disabled="!deleteAccountPassword.trim()"
+        @click="handleDeleteAccount"
+      >
+        {{ t('account.deleteAccountConfirmBtn') }}
+      </el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
@@ -242,13 +300,16 @@ const user = computed(() => store.getters.currentUser as UserProfile | null);
 const profileVisible = ref(false);
 const passwordVisible = ref(false);
 const logoutVisible = ref(false);
+const deleteAccountVisible = ref(false);
 
 const savingProfile = ref(false);
 const savingPassword = ref(false);
 const loggingOut = ref(false);
+const deletingAccount = ref(false);
 const uploadingAvatar = ref(false);
 const showExternalUrlInput = ref(false);
 const clearLocalRecords = ref(false);
+const deleteAccountPassword = ref('');
 
 const profileFormRef = ref<FormInstance>();
 const passwordFormRef = ref<FormInstance>();
@@ -392,6 +453,16 @@ function openLogout(): void {
   logoutVisible.value = true;
 }
 
+function openDeleteAccount(): void {
+  deleteAccountPassword.value = '';
+  deleteAccountVisible.value = true;
+}
+
+function switchToDeleteAccount(): void {
+  profileVisible.value = false;
+  openDeleteAccount();
+}
+
 async function handleSaveProfile(): Promise<void> {
   const ok = await profileFormRef.value?.validate().catch(() => false);
   if (!ok) return;
@@ -457,10 +528,43 @@ async function handleLogout(): Promise<void> {
   }
 }
 
+function onDeleteAccountEnter(event: Event): void {
+  const kb = event as KeyboardEvent;
+  if (kb.isComposing || kb.key === 'Process' || kb.keyCode === 229 || deletingAccount.value) {
+    return;
+  }
+  if (deleteAccountPassword.value.trim()) {
+    void handleDeleteAccount();
+  }
+}
+
+async function handleDeleteAccount(): Promise<void> {
+  const pwd = deleteAccountPassword.value;
+  if (!pwd.trim()) {
+    ElMessage.warning(t('account.deleteAccountPwdRequired'));
+    return;
+  }
+  deletingAccount.value = true;
+  try {
+    await store.dispatch('deleteAccount', { password: pwd });
+    resetOnLogout();
+    deleteAccountVisible.value = false;
+    deleteAccountPassword.value = '';
+    ElMessage.success(t('account.deleteAccountSuccess'));
+    await router.push({ name: 'login' });
+  } catch (err) {
+    ElMessage.error(extractApiErrorMessage(err, t('account.deleteAccountFailed')));
+    logger.warn('account', 'delete_account', '永久注销账号失败', undefined, err);
+  } finally {
+    deletingAccount.value = false;
+  }
+}
+
 defineExpose({
   openProfile,
   openPassword,
-  openLogout
+  openLogout,
+  openDeleteAccount
 });
 </script>
 
@@ -794,6 +898,36 @@ defineExpose({
   font-weight: 500;
   color: @text-primary;
   line-height: 1.45;
+}
+
+.danger-zone-card {
+  border-color: rgba(220, 38, 38, 0.28);
+  background-color: @danger-soft;
+}
+
+.danger-zone-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.danger-zone-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.danger-zone-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: @danger-color;
+}
+
+.danger-zone-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: @text-secondary;
 }
 
 @media (max-width: 480px) {

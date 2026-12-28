@@ -31,6 +31,12 @@ export class ChatLocalDatabase extends Dexie {
       identity: 'key',
       signal_sessions: 'address'
     });
+    this.version(5).stores({
+      conversations: 'peerId, lastMsgAt, pinned, pinnedMessageId',
+      messages: 'id, serverMsgId, peerId, status, createdAt, burnAt, [peerId+createdAt]',
+      identity: 'key',
+      signal_sessions: 'address'
+    });
   }
 }
 

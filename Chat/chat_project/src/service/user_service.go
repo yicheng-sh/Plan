@@ -17,6 +17,7 @@ import (
 	"Chat/src/global"
 	"Chat/src/model/http_model"
 	"Chat/src/theValidator"
+	"Chat/src/utils"
 
 	"github.com/google/uuid"
 )
@@ -28,14 +29,15 @@ const (
 )
 
 var (
-	ErrNicknameInvalid       = errors.New("昵称长度需在 1-64 个字符之间")
-	ErrBioTooLong            = errors.New("个人简介不能超过 120 个字符")
-	ErrInvalidAvatarURL      = errors.New("头像地址仅支持 https://、http:// 或本站上传路径")
-	ErrAvatarEmpty           = errors.New("头像文件不能为空")
-	ErrAvatarTooLarge        = errors.New("头像文件大小不能超过 2MB")
-	ErrAvatarUnsupportedType = errors.New("仅支持 JPEG、PNG 或 WebP 格式的头像图片")
-	ErrAvatarNotFound        = errors.New("头像不存在")
-	ErrInvalidAvatarParams   = errors.New("无效的头像请求参数")
+	ErrNicknameInvalid         = errors.New("昵称长度需在 1-64 个字符之间")
+	ErrBioTooLong              = errors.New("个人简介不能超过 120 个字符")
+	ErrInvalidAvatarURL        = errors.New("头像地址仅支持 https://、http:// 或本站上传路径")
+	ErrAvatarEmpty             = errors.New("头像文件不能为空")
+	ErrAvatarTooLarge          = errors.New("头像文件大小不能超过 2MB")
+	ErrAvatarUnsupportedType   = errors.New("仅支持 JPEG、PNG 或 WebP 格式的头像图片")
+	ErrAvatarNotFound          = errors.New("头像不存在")
+	ErrInvalidAvatarParams     = errors.New("无效的头像请求参数")
+	ErrAccountPasswordMismatch = errors.New("当前登录密码不正确")
 
 	avatarFilenameRegex = regexp.MustCompile(`^[a-zA-Z0-9_-]{8,96}\.(jpg|jpeg|png|webp)$`)
 	jpegMagicPrefix     = []byte{0xFF, 0xD8, 0xFF}
@@ -43,8 +45,9 @@ var (
 )
 
 type UserService struct {
-	userDAO dao.UserDAO
-	storage ObjectStorage
+	userDAO       dao.UserDAO
+	storage       ObjectStorage
+	onUserDeleted func(ctx context.Context, userID uint64)
 }
 
 func NewUserService(userDAO dao.UserDAO, storage ...ObjectStorage) *UserService {
@@ -56,6 +59,10 @@ func NewUserService(userDAO dao.UserDAO, storage ...ObjectStorage) *UserService 
 		userDAO: userDAO,
 		storage: st,
 	}
+}
+
+func (s *UserService) SetOnUserDeleted(fn func(ctx context.Context, userID uint64)) {
+	s.onUserDeleted = fn
 }
 
 func (s *UserService) GetMe(ctx context.Context, userID uint64) (*http_model.UserProfile, error) {
@@ -401,4 +408,74 @@ func (s *UserService) SearchByExactUsername(ctx context.Context, requesterID uin
 
 	summary := http_model.ToPublicUserSummary(user)
 	return &summary, nil
+}
+
+// DeleteAccount verifies the user's current password via bcrypt, atomically purges all DB records
+// associated with the account, best-effort removes encrypted media & site-owned avatar objects,
+// and disconnects any active WebSocket session.
+func (s *UserService) DeleteAccount(ctx context.Context, userID uint64, password string) error {
+	user, err := s.userDAO.FindByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if !utils.VerifyPassword(user.PasswordHash, password) {
+		if global.Logger != nil {
+			global.Logger.Warnw("注销账号密码核验失败",
+				"module", "user",
+				"op", "delete_account",
+				"user_id", userID,
+			)
+		}
+		return ErrAccountPasswordMismatch
+	}
+
+	mediaKeys, avatarURL, err := s.userDAO.DeleteAccountCascade(ctx, userID)
+	if err != nil {
+		if global.Logger != nil {
+			global.Logger.Errorw("事务级联物理注销账号失败",
+				"module", "user",
+				"op", "delete_account",
+				"err", err,
+				"user_id", userID,
+			)
+		}
+		return err
+	}
+
+	if s.storage != nil {
+		for _, objectKey := range mediaKeys {
+			if strings.TrimSpace(objectKey) == "" {
+				continue
+			}
+			if rmErr := s.storage.RemoveObject(ctx, objectKey); rmErr != nil && !errors.Is(rmErr, ErrMediaObjectNotFound) {
+				if global.Logger != nil {
+					global.Logger.Warnw("注销账号后清理密文媒体对象失败",
+						"module", "user",
+						"op", "delete_account_cleanup_media",
+						"err", rmErr,
+						"user_id", userID,
+						"object_key", objectKey,
+					)
+				}
+			}
+		}
+		if ownerID, filename, ok := parseAvatarPublicPath(avatarURL); ok && ownerID == userID {
+			avatarKey := fmt.Sprintf("avatars/%d/%s", ownerID, filename)
+			_ = s.storage.RemoveObject(ctx, avatarKey)
+		}
+	}
+
+	if s.onUserDeleted != nil {
+		s.onUserDeleted(ctx, userID)
+	}
+
+	if global.Logger != nil {
+		global.Logger.Infow("用户账号及全部关联数据已彻底物理销毁",
+			"module", "user",
+			"op", "delete_account",
+			"user_id", userID,
+			"purged_media_count", len(mediaKeys),
+		)
+	}
+	return nil
 }

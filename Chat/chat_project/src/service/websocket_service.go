@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"Chat/src/dao"
@@ -16,7 +18,10 @@ import (
 	"github.com/google/uuid"
 )
 
-const MaxCallSignalCiphertextBytes = 64 * 1024 // 64 KB max call signaling ciphertext
+const (
+	MaxCallSignalCiphertextBytes = 64 * 1024 // 64 KB max call signaling ciphertext
+	recentDeliveredRingCap       = 4096
+)
 
 // WSGatewaySink abstracts active connection delivery and presence tracking implemented by theWebsocket.Hub.
 type WSGatewaySink interface {
@@ -41,6 +46,11 @@ type WebSocketService struct {
 	wsDAO      wsdao.WSDAO
 	contactDAO dao.ContactDAO
 	sink       WSGatewaySink
+
+	deliveredMu   sync.Mutex
+	deliveredMap  map[string]string
+	deliveredRing []string
+	deliveredIdx  int
 }
 
 func NewWebSocketService(wsDAO wsdao.WSDAO, sink WSGatewaySink, contactDAO ...dao.ContactDAO) *WebSocketService {
@@ -49,10 +59,42 @@ func NewWebSocketService(wsDAO wsdao.WSDAO, sink WSGatewaySink, contactDAO ...da
 		cdao = contactDAO[0]
 	}
 	return &WebSocketService{
-		wsDAO:      wsDAO,
-		contactDAO: cdao,
-		sink:       sink,
+		wsDAO:         wsDAO,
+		contactDAO:    cdao,
+		sink:          sink,
+		deliveredMap:  make(map[string]string, 256),
+		deliveredRing: make([]string, recentDeliveredRingCap),
 	}
+}
+
+func (s *WebSocketService) recordRecentDelivered(senderID uint64, receiverID uint64, clientMsgID string, serverMsgID string) {
+	if senderID == 0 || receiverID == 0 || clientMsgID == "" || serverMsgID == "" {
+		return
+	}
+	key := fmt.Sprintf("%d:%d:%s", senderID, receiverID, clientMsgID)
+	s.deliveredMu.Lock()
+	defer s.deliveredMu.Unlock()
+	if _, exists := s.deliveredMap[key]; exists {
+		s.deliveredMap[key] = serverMsgID
+		return
+	}
+	if oldKey := s.deliveredRing[s.deliveredIdx]; oldKey != "" {
+		delete(s.deliveredMap, oldKey)
+	}
+	s.deliveredRing[s.deliveredIdx] = key
+	s.deliveredIdx = (s.deliveredIdx + 1) % len(s.deliveredRing)
+	s.deliveredMap[key] = serverMsgID
+}
+
+func (s *WebSocketService) lookupRecentDelivered(senderID uint64, receiverID uint64, clientMsgID string) (string, bool) {
+	if senderID == 0 || receiverID == 0 || clientMsgID == "" {
+		return "", false
+	}
+	key := fmt.Sprintf("%d:%d:%s", senderID, receiverID, clientMsgID)
+	s.deliveredMu.Lock()
+	serverMsgID, ok := s.deliveredMap[key]
+	s.deliveredMu.Unlock()
+	return serverMsgID, ok
 }
 
 func (s *WebSocketService) SetSink(sink WSGatewaySink) {
@@ -233,6 +275,19 @@ func (s *WebSocketService) HandleMsgSend(ctx context.Context, senderID uint64, r
 		return
 	}
 
+	// Idempotent protection for weak-network auto-resend: if this exact (sender, receiver, client_msg_id)
+	// was already delivered and client-ACKed earlier, immediately acknowledge without re-queuing or re-delivering.
+	if deliveredServerMsgID, alreadyDelivered := s.lookupRecentDelivered(senderID, payload.ToUserID, payload.ClientMsgID); alreadyDelivered {
+		s.sendAck(senderID, reqID, webSocket_model.MsgAckPayload{
+			ServerMsgID: deliveredServerMsgID,
+			ClientMsgID: payload.ClientMsgID,
+			AckType:     webSocket_model.AckTypeClientDelivered,
+			PeerID:      payload.ToUserID,
+		})
+		metrics.WSMessagesTotal.WithLabelValues(webSocket_model.EventMsgSend, "dedup_delivered").Inc()
+		return
+	}
+
 	// At-least-once delivery: persist to offline_messages first regardless of online state,
 	// then attempt immediate push; row is physically deleted only upon client_delivered ACK.
 	saved, _, err := s.wsDAO.SaveOfflineMessage(ctx, &webSocket_model.OfflineMessage{
@@ -309,6 +364,9 @@ func (s *WebSocketService) HandleMsgAck(ctx context.Context, receiverID uint64, 
 	}
 
 	isControl := deletedRow.EnvelopeType == webSocket_model.EnvelopeTypeControl
+	if !isControl {
+		s.recordRecentDelivered(deletedRow.SenderID, receiverID, deletedRow.ClientMsgID, deletedRow.ServerMsgID)
+	}
 	if !isControl && deletedRow.SenderID > 0 && s.sink != nil {
 		s.sendAck(deletedRow.SenderID, "", webSocket_model.MsgAckPayload{
 			ServerMsgID: deletedRow.ServerMsgID,

@@ -107,6 +107,7 @@ func main() {
 	memStorage := service.NewMemoryObjectStorage()
 	userService := service.NewUserService(userDAO, memStorage)
 	wsHub := theWebsocket.NewHub(nil)
+	userService.SetOnUserDeleted(wsHub.DisconnectUser)
 	contactService := service.NewContactService(contactDAO, userDAO, wsHub)
 	keyService := service.NewKeyService(keyDAO)
 	rtcService := service.NewRTCService(cfg.RTC)

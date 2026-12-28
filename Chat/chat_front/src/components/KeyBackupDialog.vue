@@ -89,7 +89,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
@@ -104,19 +104,30 @@ import type { UserProfile } from '@/types/auth';
 import type { EncryptedKeyBackupFile } from '@/types/crypto';
 import { logger } from '@/utils/logger';
 
-defineProps<{
+const props = defineProps<{
   modelValue: boolean;
+  initialTab?: 'export' | 'import';
 }>();
 
 const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void;
+  (e: 'imported'): void;
 }>();
 
 const { t } = useI18n();
 const store = useStore();
 const currentUser = computed(() => store.getters.currentUser as UserProfile | null);
 
-const activeTab = ref<'export' | 'import'>('export');
+const activeTab = ref<'export' | 'import'>(props.initialTab ?? 'export');
+
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (open && props.initialTab) {
+      activeTab.value = props.initialTab;
+    }
+  }
+);
 const exportPassphrase = ref('');
 const exportConfirm = ref('');
 const importPassphrase = ref('');
@@ -215,6 +226,7 @@ async function handleImport(): Promise<void> {
       user_id: me.id,
       session_count: result.sessionCount
     });
+    emit('imported');
     emit('update:modelValue', false);
   } catch (err) {
     const msg = err instanceof Error ? err.message : t('backup.importFailed');

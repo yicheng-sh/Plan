@@ -42,6 +42,10 @@ type ChangePasswordRequest struct {
 	NewPassword string `json:"new_password" binding:"required,min=8,max=128"`
 }
 
+type DeleteAccountRequest struct {
+	Password string `json:"password" binding:"required,min=1,max=128"`
+}
+
 type UpdateProfileRequest struct {
 	Nickname        *string `json:"nickname" binding:"omitempty,min=1,max=64"`
 	AvatarURL       *string `json:"avatar_url" binding:"omitempty,max=255"`

@@ -29,7 +29,19 @@ export interface MessageCryptoProof {
 
 export type MessageDirection = 'in' | 'out';
 
-export type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | 'revoked';
+export type MessageStatus =
+  | 'queued'
+  | 'sending'
+  | 'sent'
+  | 'delivered'
+  | 'read'
+  | 'failed'
+  | 'revoked';
+
+export interface PendingEncryptedEnvelope {
+  envelopeType: 1 | 2;
+  ciphertext: string;
+}
 
 export interface MediaAttachmentMeta {
   object_key: string;
@@ -81,6 +93,7 @@ export interface LocalMessage {
   editedAt?: number | null;
   reactions?: Record<string, number[]>;
   cryptoProof?: MessageCryptoProof;
+  pendingEnvelope?: PendingEncryptedEnvelope | null;
   createdAt: number;
 }
 

@@ -17,3 +17,9 @@ export async function uploadMyAvatar(blob: Blob, filename: string): Promise<User
   const res = await httpClient.post<ApiEnvelope<UserProfile>>('/users/me/avatar', formData);
   return res.data.data;
 }
+
+export async function deleteMyAccount(password: string): Promise<void> {
+  await httpClient.delete<ApiEnvelope<{ deleted: boolean }>>('/users/me', {
+    data: { password }
+  });
+}

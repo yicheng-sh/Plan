@@ -114,6 +114,50 @@ export class SignalCryptoProvider implements CryptoProvider {
     this.initPromise = null;
   }
 
+  async hasLocalIdentity(): Promise<boolean> {
+    const [existingIdentity, existingRegId] = await Promise.all([
+      this.store.getIdentityKeyPair(),
+      this.store.getLocalRegistrationId()
+    ]);
+    return Boolean(existingIdentity && existingRegId);
+  }
+
+  /**
+   * Read-only check used during new-device login before generating keys:
+   * returns the existing server bundle if the account already registered E2EE keys on another device,
+   * or null if no server bundle exists yet (HTTP 404) or if the probe cannot reach the server.
+   */
+  async probeExistingServerBundle(): Promise<PreKeyBundleResponse | null> {
+    try {
+      return await this.transport.fetchPeerKeyBundle(this.userId, { readonly: true });
+    } catch (err) {
+      if (!isBundleNotFoundError(err)) {
+        logger.warn(
+          'crypto',
+          'probe_server_bundle',
+          '探测服务端既有设备公钥包失败，跳过冲突拦截',
+          { user_id: this.userId },
+          err
+        );
+      }
+      return null;
+    }
+  }
+
+  /**
+   * Explicitly generates a brand-new device key bundle and overwrites the previous device's bundle on server
+   * after the user confirms new-device reset in DeviceKeyConflictDialog.
+   */
+  async forceOverwriteFreshBundle(): Promise<void> {
+    this.initPromise = null;
+    const p = this.generateAndUploadFreshBundle();
+    this.initPromise = p.catch((err) => {
+      this.initPromise = null;
+      throw err;
+    });
+    return this.initPromise;
+  }
+
   private async doInitialize(): Promise<void> {
     const existingIdentity = await this.store.getIdentityKeyPair();
     const existingRegId = await this.store.getLocalRegistrationId();

@@ -58,6 +58,12 @@
                 <span>{{ t('menu.logout') }}</span>
               </span>
             </el-dropdown-item>
+            <el-dropdown-item command="delete_account">
+              <span class="sidebar-menu-row is-danger">
+                <ChatIcon name="trash" :size="15" />
+                <span>{{ t('menu.deleteAccount') }}</span>
+              </span>
+            </el-dropdown-item>
           </el-dropdown-menu>
         </template>
       </el-dropdown>

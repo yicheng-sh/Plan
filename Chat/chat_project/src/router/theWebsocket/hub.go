@@ -161,6 +161,29 @@ func (h *Hub) GetLastSeen(ctx context.Context, userID uint64) int64 {
 	return ts
 }
 
+func (h *Hub) DisconnectUser(ctx context.Context, userID uint64) {
+	h.mu.Lock()
+	client, exists := h.clients[userID]
+	if exists {
+		delete(h.clients, userID)
+	}
+	delete(h.lastSeen, userID)
+	activeCount := len(h.clients)
+	h.mu.Unlock()
+
+	metrics.WSActiveConnections.Set(float64(activeCount))
+
+	if h.redis != nil {
+		onlineKey := fmt.Sprintf("ws:online:%d", userID)
+		lastSeenKey := fmt.Sprintf("ws:last_seen:%d", userID)
+		_ = h.redis.Del(ctx, onlineKey, lastSeenKey).Err()
+	}
+
+	if exists && client != nil {
+		client.Close()
+	}
+}
+
 func (h *Hub) CloseAll() {
 	h.mu.Lock()
 	clients := make([]*Client, 0, len(h.clients))

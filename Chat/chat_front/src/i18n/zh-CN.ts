@@ -56,7 +56,8 @@ export default {
     privacy: '隐私与防窥设置',
     settings: '外观、语言与存储',
     lockNow: '立即一键锁屏',
-    logout: '安全退出登录'
+    logout: '安全退出登录',
+    deleteAccount: '永久注销账号'
   },
   sidebar: {
     addBtn: '+ 添加',
@@ -162,6 +163,7 @@ export default {
     unblockShort: '解除拉黑',
     revokedSelf: '你撤回了一条消息',
     revokedPeer: '对方撤回了一条消息',
+    statusQueued: '等待网络恢复后自动按序重发…',
     statusSending: '发送中…',
     statusSent: '已发送至服务器',
     statusDelivered: '已送达对方设备',
@@ -509,7 +511,33 @@ export default {
     clearLocalCheckbox: '同时清除本地存储的加密聊天记录与会话数据',
     confirmLogout: '确认退出',
     logoutSuccess: '已安全退出登录',
+    deleteAccountEntryTitle: '永久注销并销毁账号',
+    deleteAccountEntrySub: '不可逆删除服务端账号、公钥、离线密文及本机加密数据库',
+    deleteAccountBtn: '注销账号',
+    deleteAccountTitle: '永久注销账号',
+    deleteAccountDesc: '注销后将立即在服务端物理销毁你的账号资料、联系人关系、Signal 公钥包、密文媒体与未投递离线消息，并彻底清除本机聊天数据库，无法恢复。',
+    deleteAccountPwdLabel: '输入当前登录密码以确认永久注销',
+    deleteAccountPwdPlaceholder: '请输入当前账号登录密码',
+    deleteAccountPwdRequired: '请输入当前登录密码',
+    deleteAccountConfirmBtn: '永久注销并销毁数据',
+    deleteAccountSuccess: '账号已永久注销，本机加密数据已彻底清除',
+    deleteAccountFailed: '注销账号失败，请确认密码是否正确',
     workspaceInitFailed: '初始化端对端密钥或加载联系人失败'
+  },
+  deviceConflict: {
+    title: '检测到已有设备端对端密钥',
+    headline: '此账号已在其他设备注册了加密身份密钥',
+    desc: '本机浏览器尚未存有对应的 Signal 私钥（可能由于更换手机/电脑或清理了浏览器缓存）。为防止误覆盖旧设备密钥，请选择恢复方式：',
+    serverKeyLabel: '服务端身份公钥摘要：',
+    recommendedBadge: '推荐',
+    importTitle: '导入加密密钥备份（无缝恢复身份）',
+    importDesc: '使用之前导出的 .json 密钥备份文件与备份口令，完整恢复你的安全码与历史加密会话。',
+    overwriteTitle: '作为新设备生成新密钥并覆盖旧设备',
+    overwriteDesc: '若没有备份或旧设备已遗失，可生成全新设备密钥继续通信。',
+    overwriteWarn: '注意：重置覆盖后，发往旧设备且尚未接收的离线密文将无法解密，且所有联系人会收到「安全码已变更」提示。确定覆盖？',
+    overwriteConfirmBtn: '确认生成新密钥并覆盖',
+    overwriteSuccess: '已生成新设备端对端密钥并同步至服务器',
+    logoutFirstBtn: '暂不操作，先安全退出去旧设备导出备份'
   },
   settings: {
     title: '外观、语言与本地存储',
