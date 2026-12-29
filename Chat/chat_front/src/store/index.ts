@@ -694,9 +694,11 @@ export const store = createStore<RootState>({
         resolvePeerInfo: (peerId) => {
           const conv = state.conversations.find((c) => c.peerId === peerId);
           const contact = state.contacts.find((c) => c.peer_id === peerId);
+          const remark = conv?.remark || getContactRemark(state.user?.id, peerId);
           return {
             peerId,
             peerName:
+              remark ||
               conv?.peerNickname ||
               contact?.nickname ||
               conv?.peerUsername ||

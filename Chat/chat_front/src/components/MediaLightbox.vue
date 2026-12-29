@@ -29,7 +29,7 @@
               class="zoom-label-btn"
               data-testid="lightbox-zoom-label"
               :title="t('media.resetZoom')"
-              @click="scale = 1"
+              @click="resetZoom"
             >
               {{ Math.round(scale * 100) }}%
             </button>
@@ -61,11 +61,20 @@
           :src="imageUrl"
           :alt="fileName"
           class="lightbox-img"
-          :class="{ 'is-zoomed': scale > 1.05 }"
+          :class="{ 'is-zoomed': scale > 1.05, 'is-panning': isPanning }"
           data-testid="lightbox-image"
-          :style="{ transform: `scale(${scale})` }"
+          :style="{
+            transform:
+              panX === 0 && panY === 0
+                ? `scale(${scale})`
+                : `translate3d(${panX}px, ${panY}px, 0) scale(${scale})`
+          }"
           draggable="false"
           @dblclick="toggleDoubleClickZoom"
+          @pointerdown="onImgPointerDown"
+          @pointermove="onImgPointerMove"
+          @pointerup="onImgPointerUp"
+          @pointercancel="onImgPointerUp"
           @contextmenu.prevent
         >
       </div>
@@ -91,17 +100,82 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const scale = ref(1);
+const panX = ref(0);
+const panY = ref(0);
+const isPanning = ref(false);
+let panStartX = 0;
+let panStartY = 0;
+let panOriginX = 0;
+let panOriginY = 0;
+let activePointerId: number | null = null;
+
+function clampPan(val: number, currentScale: number): number {
+  const maxOffset = Math.max(0, (currentScale - 1) * 380);
+  return Math.min(maxOffset, Math.max(-maxOffset, Math.round(val)));
+}
+
+function resetZoom(): void {
+  scale.value = 1;
+  panX.value = 0;
+  panY.value = 0;
+  isPanning.value = false;
+}
 
 function zoomIn(): void {
   scale.value = Math.min(3, Number((scale.value + 0.25).toFixed(2)));
 }
 
 function zoomOut(): void {
-  scale.value = Math.max(0.5, Number((scale.value - 0.25).toFixed(2)));
+  const next = Math.max(0.5, Number((scale.value - 0.25).toFixed(2)));
+  scale.value = next;
+  if (next <= 1.05) {
+    panX.value = 0;
+    panY.value = 0;
+  } else {
+    panX.value = clampPan(panX.value, next);
+    panY.value = clampPan(panY.value, next);
+  }
 }
 
 function toggleDoubleClickZoom(): void {
-  scale.value = scale.value > 1.05 ? 1 : 2;
+  if (scale.value > 1.05) {
+    resetZoom();
+  } else {
+    scale.value = 2;
+  }
+}
+
+function onImgPointerDown(event: PointerEvent): void {
+  if (scale.value <= 1.05 || event.button !== 0) return;
+  event.preventDefault();
+  activePointerId = event.pointerId;
+  isPanning.value = true;
+  panStartX = event.clientX;
+  panStartY = event.clientY;
+  panOriginX = panX.value;
+  panOriginY = panY.value;
+  const el = event.currentTarget as HTMLElement | null;
+  el?.setPointerCapture?.(event.pointerId);
+}
+
+function onImgPointerMove(event: PointerEvent): void {
+  if (!isPanning.value || (activePointerId !== null && event.pointerId !== activePointerId)) {
+    return;
+  }
+  const dx = event.clientX - panStartX;
+  const dy = event.clientY - panStartY;
+  panX.value = clampPan(panOriginX + dx, scale.value);
+  panY.value = clampPan(panOriginY + dy, scale.value);
+}
+
+function onImgPointerUp(event: PointerEvent): void {
+  if (!isPanning.value) return;
+  if (activePointerId !== null && event.pointerId === activePointerId) {
+    const el = event.currentTarget as HTMLElement | null;
+    el?.releasePointerCapture?.(event.pointerId);
+  }
+  activePointerId = null;
+  isPanning.value = false;
 }
 
 function handleWheelZoom(event: WheelEvent): void {
@@ -127,8 +201,18 @@ function handleClose(): void {
 }
 
 function handleKeydown(event: KeyboardEvent): void {
-  if (props.visible && event.key === 'Escape') {
+  if (!props.visible) return;
+  if (event.key === 'Escape') {
     handleClose();
+  } else if (event.key === '+' || event.key === '=') {
+    event.preventDefault();
+    zoomIn();
+  } else if (event.key === '-' || event.key === '_') {
+    event.preventDefault();
+    zoomOut();
+  } else if (event.key === '0') {
+    event.preventDefault();
+    resetZoom();
   }
 }
 
@@ -136,7 +220,7 @@ watch(
   () => props.visible,
   (val) => {
     if (val) {
-      scale.value = 1;
+      resetZoom();
     }
   }
 );
@@ -358,12 +442,18 @@ onBeforeUnmount(() => {
   max-height: 82vh;
   object-fit: contain;
   cursor: zoom-in;
+  touch-action: none;
   transition: transform 0.18s @ease-spring;
   border-radius: 14px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
 
   &.is-zoomed {
-    cursor: zoom-out;
+    cursor: grab;
+  }
+
+  &.is-panning {
+    cursor: grabbing;
+    transition: none;
   }
 }
 

@@ -73,8 +73,9 @@
       />
 
       <Transition name="ws-slide">
-        <div v-if="wsState !== 'connected'" class="ws-banner">
-          {{ wsState === 'connecting' ? t('chat.wsConnecting') : t('chat.wsDisconnected') }}
+        <div v-if="wsState !== 'connected'" class="ws-banner" data-testid="ws-status-banner">
+          <span class="ws-pulse-dot" aria-hidden="true" />
+          <span>{{ wsState === 'connecting' ? t('chat.wsConnecting') : t('chat.wsDisconnectedQueuedHint') }}</span>
         </div>
       </Transition>
 
@@ -274,7 +275,14 @@ const firstUnreadMsgId = computed(() => store.getters.activeFirstUnreadMsgId as 
 const pendingJumpMsgId = computed(() => store.state.jumpToMessageId as string | null);
 
 const peerInitial = computed(() =>
-  (props.conversation?.peerNickname || props.conversation?.peerUsername || '?').slice(0, 1).toUpperCase()
+  (
+    props.conversation?.remark ||
+    props.conversation?.peerNickname ||
+    props.conversation?.peerUsername ||
+    '?'
+  )
+    .slice(0, 1)
+    .toUpperCase()
 );
 const blocked = computed(() =>
   props.conversation ? (store.getters.isPeerBlocked as (id: number) => boolean)(props.conversation.peerId) : false
@@ -341,7 +349,10 @@ async function handleStartCall(mediaKind: CallMediaKind): Promise<void> {
   await callEngine.startCall(
     {
       peerId: props.conversation.peerId,
-      peerName: props.conversation.peerNickname || props.conversation.peerUsername,
+      peerName:
+        props.conversation.remark ||
+        props.conversation.peerNickname ||
+        props.conversation.peerUsername,
       peerAvatar: props.conversation.peerAvatar || ''
     },
     mediaKind
@@ -611,6 +622,10 @@ useMobileViewport({
 }
 
 .ws-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   background-color: @burn-bg;
   color: @burn-color;
   font-size: 12px;
@@ -618,6 +633,27 @@ useMobileViewport({
   text-align: center;
   padding: 5px 12px;
   border-bottom: 1px solid rgba(245, 158, 11, 0.22);
+}
+
+.ws-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: currentColor;
+  flex-shrink: 0;
+  animation: ws-dot-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes ws-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.78);
+  }
 }
 
 .blocked-banner {

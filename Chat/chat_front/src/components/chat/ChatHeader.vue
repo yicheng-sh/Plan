@@ -10,7 +10,16 @@
         <ChatIcon name="arrow-left" :size="20" />
       </button>
       <Transition name="peer-head-fade" mode="out-in">
-        <div :key="conversation.peerId" class="peer-identity">
+        <div
+          :key="conversation.peerId"
+          class="peer-identity"
+          role="button"
+          tabindex="0"
+          data-testid="header-peer-profile-trigger"
+          :title="isSavedMessages ? t('safety.tabMedia') : t('safety.title')"
+          @click="$emit('open-safety')"
+          @keydown.enter.prevent="$emit('open-safety')"
+        >
           <UserAvatar
             :src="conversation.peerAvatar"
             :name="conversation.remark || conversation.peerNickname || conversation.peerUsername || peerInitial"
@@ -36,7 +45,7 @@
                 data-testid="header-trust-badge"
                 :title="conversation.safetyVerifiedDigits ? t('chat.verifiedTooltip') : t('chat.unverifiedTooltip')"
                 :aria-label="conversation.safetyVerifiedDigits ? t('chat.verifiedTooltip') : t('chat.unverifiedTooltip')"
-                @click="$emit('open-safety')"
+                @click.stop="$emit('open-safety')"
               >
                 <ChatIcon
                   :name="conversation.safetyVerifiedDigits ? 'shield-verified' : 'shield-e2ee'"
@@ -358,6 +367,28 @@ defineExpose({ focusSearchInput });
   align-items: center;
   gap: 11px;
   min-width: 0;
+  padding: 4px 8px 4px 4px;
+  margin-left: -4px;
+  border-radius: @radius-md;
+  cursor: pointer;
+  transition: background-color @dur-fast ease, transform @dur-fast @ease-spring;
+
+  &:hover {
+    background-color: @bg-hover;
+
+    .peer-name {
+      color: @accent-color;
+    }
+  }
+
+  &:active {
+    transform: scale(0.99);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
 }
 
 .peer-head-fade-enter-active {

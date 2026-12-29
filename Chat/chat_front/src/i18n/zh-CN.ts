@@ -151,6 +151,7 @@ export default {
     lastSeen: '最后上线 {time}',
     wsConnecting: '正在连接实时消息通道...',
     wsDisconnected: '连接已断开，正在自动重连...',
+    wsDisconnectedQueuedHint: '连接已断开，自动重连中 · 当前发出的消息将安全入队并按序补发',
     blockedBanner: '你已拉黑该用户，对方发送的消息将被服务端直接丢弃。',
     startConversation: '开始和 {name} 的 1v1 端对端加密对话',
     safetyNumberBtn: '安全码',

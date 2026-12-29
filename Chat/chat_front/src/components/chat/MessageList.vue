@@ -46,7 +46,9 @@
           {{
             isSavedMessages
               ? t('savedMessages.emptyHint')
-              : t('chat.startConversation', { name: conversation.peerNickname || conversation.peerUsername })
+              : t('chat.startConversation', {
+                name: conversation.remark || conversation.peerNickname || conversation.peerUsername
+              })
           }}
         </div>
 
@@ -117,13 +119,32 @@
                 <div class="msg-body-col">
                   <div
                     class="bubble-wrap"
-                    :class="bubbleMotionClass(msg.id)"
+                    data-testid="msg-bubble-wrap"
+                    :class="[
+                      bubbleMotionClass(msg.id),
+                      {
+                        'is-swiping': swipeState.msgId === msg.id && swipeState.offsetPx !== 0,
+                        'is-reply-pop': replyPopIds.has(msg.id)
+                      }
+                    ]"
+                    :style="bubbleSwipeStyle(msg.id)"
+                    @dblclick="handleBubbleDblClick($event, msg)"
                     @contextmenu.prevent="openContextMenuAt($event.clientX, $event.clientY, msg)"
                     @touchstart="handleTouchStart($event, msg)"
                     @touchmove="handleTouchMove"
-                    @touchend="cancelLongPress"
-                    @touchcancel="cancelLongPress"
+                    @touchend="handleTouchEnd(msg)"
+                    @touchcancel="handleTouchCancel"
                   >
+                    <span
+                      v-if="swipeState.msgId === msg.id && swipeState.offsetPx < -6"
+                      class="swipe-reply-badge"
+                      :class="{ armed: swipeState.armed }"
+                      data-testid="swipe-reply-badge"
+                      aria-hidden="true"
+                    >
+                      <ChatIcon name="reply" :size="14" />
+                    </span>
+
                     <!-- 零占位顶部悬浮操作胶囊（仅 3 枚高频 Emoji + 回复 + 更多 ⋯） -->
                     <div v-if="!selectionMode" class="hover-actions" data-testid="floating-hover-bar">
                       <button
@@ -164,8 +185,8 @@
                         'is-voice-bubble': isCompactVoiceBubble(msg),
                         'is-video-bubble': msg.contentType === 'video',
                         'is-image-bubble': isFramelessImage(msg),
-                        'is-image-loaded': isLoadedFramelessImage(msg),
-                        'has-image-caption': hasImageCaption(msg)
+                        'is-image-loaded': isLoadedFramelessImage(msg) || isFramelessVideoPoster(msg),
+                        'has-image-caption': hasMediaCaption(msg)
                       }"
                     >
                       <button
@@ -429,6 +450,8 @@ import { formatBurnRemaining } from '@/composables/useBurnTimer';
 import { hasMediaObjectUrl } from '@/utils/mediaUrlRegistry';
 import { focusMenuContainer, handleContextMenuKeydown } from '@/utils/menuKeyboardNav';
 import { computeMessageGrouping } from '@/utils/messageGrouping';
+import { triggerNativeHaptic } from '@/utils/nativePlatform';
+import { computeSwipeReplyOffset, formatMessageQuoteSummary } from '@/utils/quoteSummary';
 import {
   animatingMessages,
   burningOutIds,
@@ -498,6 +521,20 @@ interface CryptoWaveFrame {
 const animatedFrameMap = reactive(new Map<string, CryptoWaveFrame>());
 const justLockedIds = reactive(new Set<string>());
 const freshMessageIds = reactive(new Set<string>());
+const replyPopIds = reactive(new Set<string>());
+const swipeState = reactive<{
+  msgId: string | null;
+  offsetPx: number;
+  armed: boolean;
+  axis: 'none' | 'x' | 'y';
+  hapticFired: boolean;
+}>({
+  msgId: null,
+  offsetPx: 0,
+  armed: false,
+  axis: 'none',
+  hapticFired: false
+});
 const activeRafIds = new Map<string, number>();
 let prevPeerIdForArrive: number | null = props.conversation.peerId;
 let prevLastMsgIdForArrive: string | null =
@@ -636,8 +673,13 @@ function isLoadedFramelessImage(msg: LocalMessage): boolean {
   return isFramelessImage(msg) && hasMediaObjectUrl(msg.id);
 }
 
-function hasImageCaption(msg: LocalMessage): boolean {
-  return isFramelessImage(msg) && Boolean(msg.plaintextPayload.text?.trim());
+function isFramelessVideoPoster(msg: LocalMessage): boolean {
+  return msg.contentType === 'video' && msg.status !== 'failed' && !hasMediaObjectUrl(msg.id);
+}
+
+function hasMediaCaption(msg: LocalMessage): boolean {
+  if (!isFramelessImage(msg) && msg.contentType !== 'video') return false;
+  return Boolean(msg.plaintextPayload.text?.trim());
 }
 
 function statusTooltip(status: LocalMessage['status']): string {
@@ -837,14 +879,17 @@ function getQuotedAuthor(replyId: string): string {
   const target = props.messages.find((m) => m.id === replyId);
   if (!target) return t('chat.origMsgFallback');
   if (target.direction === 'out') return t('chat.meLabel');
-  return props.conversation.peerNickname || props.conversation.peerUsername || t('chat.peerLabel');
+  return (
+    props.conversation.remark ||
+    props.conversation.peerNickname ||
+    props.conversation.peerUsername ||
+    t('chat.peerLabel')
+  );
 }
 
 function getQuotedSnippet(replyId: string): string {
   const target = props.messages.find((m) => m.id === replyId);
-  if (!target) return t('chat.origMsgDeleted');
-  if (target.status === 'revoked') return t('chat.origMsgRevoked');
-  return target.plaintextPayload.text.slice(0, 60) || target.plaintextPayload.media?.name || '';
+  return formatMessageQuoteSummary(target, (k, p) => (p ? t(k, p) : t(k)));
 }
 
 function distanceFromBottom(): number {
@@ -961,24 +1006,113 @@ function openMenuFromTrigger(event: MouseEvent, msg: LocalMessage): void {
   void openContextMenuAt(rect.left, rect.bottom + 6, msg);
 }
 
+function triggerQuickReplyPop(msg: LocalMessage): void {
+  replyPopIds.add(msg.id);
+  setTimeout(() => {
+    replyPopIds.delete(msg.id);
+  }, 240);
+  emit('reply', msg);
+}
+
+function handleBubbleDblClick(event: MouseEvent, msg: LocalMessage): void {
+  if (props.selectionMode || msg.status === 'revoked' || msg.contentType === 'system') return;
+  const targetEl = event.target as HTMLElement | null;
+  if (targetEl?.closest('button, a, video, audio, img, input, textarea, pre, code')) {
+    return;
+  }
+  window.getSelection?.()?.removeAllRanges?.();
+  triggerQuickReplyPop(msg);
+}
+
+function bubbleSwipeStyle(msgId: string): Record<string, string> | undefined {
+  if (swipeState.msgId !== msgId || swipeState.offsetPx === 0) {
+    return undefined;
+  }
+  return {
+    transform: `translate3d(${swipeState.offsetPx}px, 0, 0)`,
+    transition: 'none'
+  };
+}
+
+function resetSwipeState(): void {
+  swipeState.msgId = null;
+  swipeState.offsetPx = 0;
+  swipeState.armed = false;
+  swipeState.axis = 'none';
+  swipeState.hapticFired = false;
+}
+
 function handleTouchStart(event: TouchEvent, msg: LocalMessage): void {
   if (props.selectionMode || event.touches.length !== 1) return;
   cancelLongPress();
   const touch = event.touches[0];
   touchStartX = touch.clientX;
   touchStartY = touch.clientY;
+  swipeState.msgId = msg.id;
+  swipeState.offsetPx = 0;
+  swipeState.armed = false;
+  swipeState.axis = 'none';
+  swipeState.hapticFired = false;
   longPressTimer = setTimeout(() => {
     longPressTimer = null;
+    resetSwipeState();
     void openContextMenuAt(touchStartX, touchStartY, msg);
   }, 450);
 }
 
 function handleTouchMove(event: TouchEvent): void {
-  if (!longPressTimer || event.touches.length !== 1) return;
+  if (event.touches.length !== 1) return;
   const touch = event.touches[0];
-  if (Math.hypot(touch.clientX - touchStartX, touch.clientY - touchStartY) > 10) {
+  const dx = touch.clientX - touchStartX;
+  const dy = touch.clientY - touchStartY;
+
+  if (longPressTimer && Math.hypot(dx, dy) > 10) {
     cancelLongPress();
   }
+
+  if (!swipeState.msgId || props.selectionMode) return;
+
+  if (swipeState.axis === 'none') {
+    if (dx < -10 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+      swipeState.axis = 'x';
+    } else if (Math.abs(dy) > 10 || dx > 10) {
+      swipeState.axis = 'y';
+      swipeState.offsetPx = 0;
+      swipeState.armed = false;
+      return;
+    } else {
+      return;
+    }
+  }
+
+  if (swipeState.axis === 'x') {
+    if (event.cancelable) {
+      event.preventDefault();
+    }
+    const sample = computeSwipeReplyOffset(dx);
+    swipeState.offsetPx = sample.offsetPx;
+    swipeState.armed = sample.armed;
+    if (sample.armed && !swipeState.hapticFired) {
+      swipeState.hapticFired = true;
+      void triggerNativeHaptic('light');
+    } else if (!sample.armed) {
+      swipeState.hapticFired = false;
+    }
+  }
+}
+
+function handleTouchEnd(msg: LocalMessage): void {
+  cancelLongPress();
+  const shouldReply = swipeState.msgId === msg.id && swipeState.armed;
+  resetSwipeState();
+  if (shouldReply && !props.selectionMode && msg.status !== 'revoked' && msg.contentType !== 'system') {
+    triggerQuickReplyPop(msg);
+  }
+}
+
+function handleTouchCancel(): void {
+  cancelLongPress();
+  resetSwipeState();
 }
 
 function cancelLongPress(): void {
@@ -1499,7 +1633,12 @@ defineExpose({
   flex-direction: column;
   gap: 4px;
   -webkit-touch-callout: none;
-  touch-action: manipulation;
+  touch-action: pan-y;
+  transition: transform 200ms @ease-spring;
+
+  &.is-reply-pop {
+    animation: quick-reply-pop 220ms @ease-spring;
+  }
 
   &:hover .hover-actions,
   &:focus-within .hover-actions {
@@ -1536,6 +1675,48 @@ defineExpose({
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes quick-reply-pop {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  45% {
+    transform: translateX(-8px) scale(0.99);
+  }
+}
+
+.swipe-reply-badge {
+  position: absolute;
+  right: -36px;
+  top: 50%;
+  transform: translateY(-50%) scale(0.82);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: @glass-bg;
+  border: 1px solid @glass-border;
+  color: @text-secondary;
+  box-shadow: @bubble-shadow;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.72;
+  pointer-events: none;
+  transition:
+    transform @dur-fast @ease-spring,
+    background-color @dur-fast ease,
+    color @dur-fast ease,
+    opacity @dur-fast ease;
+
+  &.armed {
+    opacity: 1;
+    transform: translateY(-50%) scale(1.08);
+    background-color: @accent-color;
+    border-color: transparent;
+    color: #ffffff;
   }
 }
 
@@ -1777,6 +1958,11 @@ defineExpose({
     .msg-status {
       color: @out-meta-color;
 
+      &.st-queued {
+        color: var(--chat-queued-color);
+        animation: queued-clock-pulse 1.8s ease-in-out infinite;
+      }
+
       &.st-delivered {
         color: @out-subtext-color;
       }
@@ -1991,8 +2177,9 @@ defineExpose({
   color: @text-muted;
 
   &.st-queued {
-    color: #d97706;
-    opacity: 0.92;
+    color: var(--chat-queued-color);
+    opacity: 0.96;
+    animation: queued-clock-pulse 1.8s ease-in-out infinite;
   }
 
   &.st-sending {
@@ -2024,6 +2211,18 @@ defineExpose({
   }
   100% {
     transform: scale(1);
+  }
+}
+
+@keyframes queued-clock-pulse {
+  0%,
+  100% {
+    opacity: 0.96;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.52;
+    transform: scale(0.92);
   }
 }
 

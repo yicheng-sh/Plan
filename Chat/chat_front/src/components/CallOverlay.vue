@@ -63,251 +63,255 @@
     </Transition>
 
     <!-- 2. 最小化可拖拽画中画胶囊（PiP Mini Bar） -->
-    <div
-      v-if="session.state !== 'incoming' && session.minimized"
-      ref="pipMiniBarRef"
-      class="pip-mini-bar"
-      :class="{ 'is-dragging': isDraggingMini }"
-      data-testid="call-pip-mini-bar"
-      :title="t('call.expandBtn')"
-      :style="{ transform: `translate3d(${miniPos.x}px, ${miniPos.y}px, 0)` }"
-      @pointerdown="startMiniDrag"
-      @click="handleMiniExpand"
-    >
-      <UserAvatar
-        :src="session.peerAvatar"
-        :name="session.peerName"
-        :seed="session.peerId ?? 0"
-        :size="30"
-      />
-      <div class="pip-mini-meta">
-        <span class="pip-mini-name">{{ session.peerName }}</span>
-        <span class="pip-mini-status">
-          <span class="stage-status-dot" :class="stageStatusDotClass" aria-hidden="true" />
-          <span class="tabular-nums">{{ statusLine }}</span>
-        </span>
+    <Transition name="pip-pop">
+      <div
+        v-if="session.state !== 'incoming' && session.minimized"
+        ref="pipMiniBarRef"
+        class="pip-mini-bar"
+        :class="{ 'is-dragging': isDraggingMini }"
+        data-testid="call-pip-mini-bar"
+        :title="t('call.expandBtn')"
+        :style="{ transform: `translate3d(${miniPos.x}px, ${miniPos.y}px, 0)` }"
+        @pointerdown="startMiniDrag"
+        @click="handleMiniExpand"
+      >
+        <UserAvatar
+          :src="session.peerAvatar"
+          :name="session.peerName"
+          :seed="session.peerId ?? 0"
+          :size="30"
+        />
+        <div class="pip-mini-meta">
+          <span class="pip-mini-name">{{ session.peerName }}</span>
+          <span class="pip-mini-status">
+            <span class="stage-status-dot" :class="stageStatusDotClass" aria-hidden="true" />
+            <span class="tabular-nums">{{ statusLine }}</span>
+          </span>
+        </div>
+        <div class="pip-mini-controls" @click.stop @pointerdown.stop>
+          <button
+            type="button"
+            class="mini-circle-btn"
+            :class="{ active: session.muted }"
+            :title="session.muted ? t('call.unmuteBtn') : t('call.muteBtn')"
+            :aria-label="session.muted ? t('call.unmuteBtn') : t('call.muteBtn')"
+            @click="call.toggleMute"
+          >
+            <ChatIcon :name="session.muted ? 'mic-off' : 'mic'" :size="14" />
+          </button>
+          <button
+            type="button"
+            class="mini-circle-btn danger"
+            :title="t('call.hangupBtn')"
+            :aria-label="t('call.hangupBtn')"
+            @click="call.hangupCall"
+          >
+            <ChatIcon name="phone-off" :size="14" />
+          </button>
+        </div>
       </div>
-      <div class="pip-mini-controls" @click.stop @pointerdown.stop>
-        <button
-          type="button"
-          class="mini-circle-btn"
-          :class="{ active: session.muted }"
-          :title="session.muted ? t('call.unmuteBtn') : t('call.muteBtn')"
-          :aria-label="session.muted ? t('call.unmuteBtn') : t('call.muteBtn')"
-          @click="call.toggleMute"
-        >
-          <ChatIcon :name="session.muted ? 'mic-off' : 'mic'" :size="14" />
-        </button>
-        <button
-          type="button"
-          class="mini-circle-btn danger"
-          :title="t('call.hangupBtn')"
-          :aria-label="t('call.hangupBtn')"
-          @click="call.hangupCall"
-        >
-          <ChatIcon name="phone-off" :size="14" />
-        </button>
-      </div>
-    </div>
+    </Transition>
 
     <!-- 3. 全屏静奢安全通话主视图 -->
-    <div
-      v-if="session.state !== 'incoming' && !session.minimized"
-      class="fullscreen-call"
-      :class="{
-        'is-video': isVideoMode,
-        'has-remote-video': isVideoMode && session.remoteVideoActive
-      }"
-      role="dialog"
-      aria-modal="true"
-      data-testid="fullscreen-call-view"
-    >
-      <!-- 远端视频画布 -->
-      <video
-        v-if="isVideoMode"
-        ref="remoteVideoRef"
-        autoplay
-        playsinline
-        class="remote-video-canvas"
-      />
+    <Transition name="call-stage-zoom">
+      <div
+        v-if="session.state !== 'incoming' && !session.minimized"
+        class="fullscreen-call"
+        :class="{
+          'is-video': isVideoMode,
+          'has-remote-video': isVideoMode && session.remoteVideoActive
+        }"
+        role="dialog"
+        aria-modal="true"
+        data-testid="fullscreen-call-view"
+      >
+        <!-- 远端视频画布 -->
+        <video
+          v-if="isVideoMode"
+          ref="remoteVideoRef"
+          autoplay
+          playsinline
+          class="remote-video-canvas"
+        />
 
-      <!-- 顶部精密安全徽章 + 校验入口 + 唯一最小化按钮 -->
-      <header class="call-topbar">
-        <div class="topbar-badges">
-          <span class="e2ee-pill">
-            <ChatIcon name="shield-verified" :size="13" class="e2ee-shield-icon" />
-            <span>{{ t('call.e2eeShortBadge') }}</span>
-          </span>
+        <!-- 顶部精密安全徽章 + 校验入口 + 唯一最小化按钮 -->
+        <header class="call-topbar">
+          <div class="topbar-badges">
+            <span class="e2ee-pill">
+              <ChatIcon name="shield-verified" :size="13" class="e2ee-shield-icon" />
+              <span>{{ t('call.e2eeShortBadge') }}</span>
+            </span>
 
-          <el-popover
-            v-if="session.safetyEmojis.length === 4"
-            placement="bottom-start"
-            :width="284"
-            trigger="click"
+            <el-popover
+              v-if="session.safetyEmojis.length === 4"
+              placement="bottom-start"
+              :width="284"
+              trigger="click"
+            >
+              <template #reference>
+                <button
+                  type="button"
+                  class="verify-trigger-pill"
+                  data-testid="call-safety-emojis"
+                  :title="t('call.verifyEmojisTitle')"
+                  :aria-label="t('call.verifyEmojisTitle')"
+                >
+                  <ChatIcon name="key" :size="12" class="verify-trigger-icon" />
+                  <span>{{ t('call.verifyShortBtn') }}</span>
+                </button>
+              </template>
+              <div class="verify-popover">
+                <div class="verify-popover-head">
+                  <ChatIcon name="shield-verified" :size="14" class="verify-popover-shield" />
+                  <div class="verify-popover-title">{{ t('call.verifyEmojisTitle') }}</div>
+                </div>
+                <div class="verify-popover-meta">{{ t('call.verifyProtocolMeta') }}</div>
+                <div class="verify-code-card" aria-label="Safety verification symbols">
+                  <span v-for="(em, i) in session.safetyEmojis" :key="i" class="verify-code-cell">
+                    {{ em }}
+                  </span>
+                </div>
+                <p class="verify-popover-desc">{{ t('call.verifyEmojisDesc') }}</p>
+              </div>
+            </el-popover>
+          </div>
+
+          <button
+            v-if="session.state !== 'ended'"
+            type="button"
+            class="top-minimize-btn"
+            data-testid="call-minimize-btn"
+            :title="t('call.minimizeBtn')"
+            :aria-label="t('call.minimizeBtn')"
+            @click="call.setMinimized(true)"
           >
-            <template #reference>
-              <button
-                type="button"
-                class="verify-trigger-pill"
-                data-testid="call-safety-emojis"
-                :title="t('call.verifyEmojisTitle')"
-                :aria-label="t('call.verifyEmojisTitle')"
-              >
-                <ChatIcon name="key" :size="12" class="verify-trigger-icon" />
-                <span>{{ t('call.verifyShortBtn') }}</span>
-              </button>
-            </template>
-            <div class="verify-popover">
-              <div class="verify-popover-head">
-                <ChatIcon name="shield-verified" :size="14" class="verify-popover-shield" />
-                <div class="verify-popover-title">{{ t('call.verifyEmojisTitle') }}</div>
-              </div>
-              <div class="verify-popover-meta">{{ t('call.verifyProtocolMeta') }}</div>
-              <div class="verify-code-card" aria-label="Safety verification symbols">
-                <span v-for="(em, i) in session.safetyEmojis" :key="i" class="verify-code-cell">
-                  {{ em }}
-                </span>
-              </div>
-              <p class="verify-popover-desc">{{ t('call.verifyEmojisDesc') }}</p>
-            </div>
-          </el-popover>
-        </div>
+            <ChatIcon name="minimize-2" :size="17" />
+          </button>
+        </header>
 
-        <button
-          v-if="session.state !== 'ended'"
-          type="button"
-          class="top-minimize-btn"
-          data-testid="call-minimize-btn"
-          :title="t('call.minimizeBtn')"
-          :aria-label="t('call.minimizeBtn')"
-          @click="call.setMinimized(true)"
-        >
-          <ChatIcon name="minimize-2" :size="17" />
-        </button>
-      </header>
-
-      <!-- 语音模式 / 无远端视频画面时的居中静奢舞台 -->
-      <div v-if="!isVideoMode || !session.remoteVideoActive" class="voice-stage">
-        <div class="voice-avatar-stage">
-          <span
-            v-if="session.state === 'outgoing' || session.state === 'connecting'"
-            class="breath-ring"
-            aria-hidden="true"
-          />
-          <div class="voice-avatar-frame">
-            <UserAvatar
-              :src="session.peerAvatar"
-              :name="session.peerName"
-              :seed="session.peerId ?? 0"
-              :size="108"
+        <!-- 语音模式 / 无远端视频画面时的居中静奢舞台 -->
+        <div v-if="!isVideoMode || !session.remoteVideoActive" class="voice-stage">
+          <div class="voice-avatar-stage">
+            <span
+              v-if="session.state === 'outgoing' || session.state === 'connecting'"
+              class="breath-ring"
+              aria-hidden="true"
             />
+            <div class="voice-avatar-frame">
+              <UserAvatar
+                :src="session.peerAvatar"
+                :name="session.peerName"
+                :seed="session.peerId ?? 0"
+                :size="108"
+              />
+            </div>
+          </div>
+          <h2 class="stage-peer-name">{{ session.peerName }}</h2>
+          <div class="stage-status">
+            <span
+              v-if="session.state !== 'ended'"
+              class="stage-status-dot"
+              :class="stageStatusDotClass"
+              aria-hidden="true"
+            />
+            <span class="tabular-nums">{{ statusLine }}</span>
           </div>
         </div>
-        <h2 class="stage-peer-name">{{ session.peerName }}</h2>
-        <div class="stage-status">
-          <span
-            v-if="session.state !== 'ended'"
-            class="stage-status-dot"
-            :class="stageStatusDotClass"
-            aria-hidden="true"
-          />
+
+        <!-- 视频模式状态角标（有远端视频时显示在顶部居中） -->
+        <div v-else class="video-status-pill">
+          <span class="stage-status-dot" :class="stageStatusDotClass" aria-hidden="true" />
+          <span class="video-status-name">{{ session.peerName }}</span>
+          <span class="video-status-sep" aria-hidden="true">·</span>
           <span class="tabular-nums">{{ statusLine }}</span>
         </div>
-      </div>
 
-      <!-- 视频模式状态角标（有远端视频时显示在顶部居中） -->
-      <div v-else class="video-status-pill">
-        <span class="stage-status-dot" :class="stageStatusDotClass" aria-hidden="true" />
-        <span class="video-status-name">{{ session.peerName }}</span>
-        <span class="video-status-sep" aria-hidden="true">·</span>
-        <span class="tabular-nums">{{ statusLine }}</span>
-      </div>
-
-      <!-- 本地自拍预览画中画（支持四角平滑停靠 + 镜像） -->
-      <div
-        v-if="isVideoMode && session.cameraEnabled"
-        class="local-pip-preview"
-        :class="`corner-${localCorner}`"
-        data-testid="local-video-preview"
-        @click="cycleLocalCorner"
-      >
-        <video
-          ref="localVideoRef"
-          autoplay
-          muted
-          playsinline
-          class="local-video-el"
-          :class="{ mirrored: session.facingMode === 'user' }"
-        />
-      </div>
-
-      <!-- 底部哑光控制胶囊（去重最小化按钮 + 11px 极简标签） -->
-      <footer class="call-controls-dock">
-        <div class="controls-capsule">
-          <div class="ctrl-item">
-            <button
-              type="button"
-              class="ctrl-btn"
-              :class="{ active: session.muted }"
-              data-testid="call-mute-btn"
-              :title="session.muted ? t('call.unmuteBtn') : t('call.muteBtn')"
-              :aria-label="session.muted ? t('call.unmuteBtn') : t('call.muteBtn')"
-              @click="call.toggleMute"
-            >
-              <ChatIcon :name="session.muted ? 'mic-off' : 'mic'" :size="20" />
-            </button>
-            <span class="ctrl-label">
-              {{ session.muted ? t('call.unmuteShort') : t('call.muteShort') }}
-            </span>
-          </div>
-
-          <div v-if="session.mediaKind === 'video'" class="ctrl-item">
-            <button
-              type="button"
-              class="ctrl-btn"
-              :class="{ active: !session.cameraEnabled }"
-              data-testid="call-camera-btn"
-              :title="session.cameraEnabled ? t('call.cameraOffBtn') : t('call.cameraOnBtn')"
-              :aria-label="session.cameraEnabled ? t('call.cameraOffBtn') : t('call.cameraOnBtn')"
-              @click="call.toggleCamera"
-            >
-              <ChatIcon :name="session.cameraEnabled ? 'video' : 'video-off'" :size="20" />
-            </button>
-            <span class="ctrl-label">
-              {{ session.cameraEnabled ? t('call.cameraShort') : t('call.cameraOffShort') }}
-            </span>
-          </div>
-
-          <div v-if="session.mediaKind === 'video' && session.cameraEnabled" class="ctrl-item">
-            <button
-              type="button"
-              class="ctrl-btn"
-              data-testid="call-flip-camera-btn"
-              :title="t('call.flipCameraBtn')"
-              :aria-label="t('call.flipCameraBtn')"
-              @click="call.switchCamera"
-            >
-              <ChatIcon name="refresh-cw" :size="19" />
-            </button>
-            <span class="ctrl-label">{{ t('call.flipShort') }}</span>
-          </div>
-
-          <div class="ctrl-item">
-            <button
-              type="button"
-              class="ctrl-btn hangup"
-              data-testid="call-hangup-btn"
-              :title="t('call.hangupBtn')"
-              :aria-label="t('call.hangupBtn')"
-              @click="call.hangupCall"
-            >
-              <ChatIcon name="phone-off" :size="21" />
-            </button>
-            <span class="ctrl-label">{{ t('call.hangupShort') }}</span>
-          </div>
+        <!-- 本地自拍预览画中画（支持四角平滑停靠 + 镜像） -->
+        <div
+          v-if="isVideoMode && session.cameraEnabled"
+          class="local-pip-preview"
+          :class="`corner-${localCorner}`"
+          data-testid="local-video-preview"
+          @click="cycleLocalCorner"
+        >
+          <video
+            ref="localVideoRef"
+            autoplay
+            muted
+            playsinline
+            class="local-video-el"
+            :class="{ mirrored: session.facingMode === 'user' }"
+          />
         </div>
-      </footer>
-    </div>
+
+        <!-- 底部哑光控制胶囊（去重最小化按钮 + 11px 极简标签） -->
+        <footer class="call-controls-dock">
+          <div class="controls-capsule">
+            <div class="ctrl-item">
+              <button
+                type="button"
+                class="ctrl-btn"
+                :class="{ active: session.muted }"
+                data-testid="call-mute-btn"
+                :title="session.muted ? t('call.unmuteBtn') : t('call.muteBtn')"
+                :aria-label="session.muted ? t('call.unmuteBtn') : t('call.muteBtn')"
+                @click="call.toggleMute"
+              >
+                <ChatIcon :name="session.muted ? 'mic-off' : 'mic'" :size="20" />
+              </button>
+              <span class="ctrl-label">
+                {{ session.muted ? t('call.unmuteShort') : t('call.muteShort') }}
+              </span>
+            </div>
+
+            <div v-if="session.mediaKind === 'video'" class="ctrl-item">
+              <button
+                type="button"
+                class="ctrl-btn"
+                :class="{ active: !session.cameraEnabled }"
+                data-testid="call-camera-btn"
+                :title="session.cameraEnabled ? t('call.cameraOffBtn') : t('call.cameraOnBtn')"
+                :aria-label="session.cameraEnabled ? t('call.cameraOffBtn') : t('call.cameraOnBtn')"
+                @click="call.toggleCamera"
+              >
+                <ChatIcon :name="session.cameraEnabled ? 'video' : 'video-off'" :size="20" />
+              </button>
+              <span class="ctrl-label">
+                {{ session.cameraEnabled ? t('call.cameraShort') : t('call.cameraOffShort') }}
+              </span>
+            </div>
+
+            <div v-if="session.mediaKind === 'video' && session.cameraEnabled" class="ctrl-item">
+              <button
+                type="button"
+                class="ctrl-btn"
+                data-testid="call-flip-camera-btn"
+                :title="t('call.flipCameraBtn')"
+                :aria-label="t('call.flipCameraBtn')"
+                @click="call.switchCamera"
+              >
+                <ChatIcon name="refresh-cw" :size="19" />
+              </button>
+              <span class="ctrl-label">{{ t('call.flipShort') }}</span>
+            </div>
+
+            <div class="ctrl-item">
+              <button
+                type="button"
+                class="ctrl-btn hangup"
+                data-testid="call-hangup-btn"
+                :title="t('call.hangupBtn')"
+                :aria-label="t('call.hangupBtn')"
+                @click="call.hangupCall"
+              >
+                <ChatIcon name="phone-off" :size="21" />
+              </button>
+              <span class="ctrl-label">{{ t('call.hangupShort') }}</span>
+            </div>
+          </div>
+        </footer>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -1350,5 +1354,36 @@ onBeforeUnmount(() => {
 .call-card-slide-leave-to {
   opacity: 0;
   transform: translate(-50%, -18px);
+}
+
+.pip-pop-enter-active {
+  transition: opacity 200ms @ease-out-expo;
+}
+
+.pip-pop-leave-active {
+  transition: opacity @dur-fast ease;
+}
+
+.pip-pop-enter-from,
+.pip-pop-leave-to {
+  opacity: 0;
+}
+
+.call-stage-zoom-enter-active {
+  transition:
+    opacity 220ms @ease-out-expo,
+    transform 220ms @ease-out-expo;
+}
+
+.call-stage-zoom-leave-active {
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease;
+}
+
+.call-stage-zoom-enter-from,
+.call-stage-zoom-leave-to {
+  opacity: 0;
+  transform: scale(0.975);
 }
 </style>

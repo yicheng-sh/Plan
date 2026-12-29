@@ -10,12 +10,14 @@
       <div class="forward-search-capsule">
         <ChatIcon name="search" :size="15" class="forward-search-icon" />
         <input
+          ref="searchInputRef"
           v-model="filterQuery"
           type="text"
           class="forward-search-input"
           data-testid="forward-search-input"
           :placeholder="t('sidebar.searchPlaceholder')"
           :aria-label="t('common.search')"
+          @keydown="onSearchKeydown"
         >
         <button
           v-if="filterQuery"
@@ -34,7 +36,9 @@
         v-if="showSavedRow && savedContactTarget"
         type="button"
         class="contact-row saved-row"
+        :class="{ 'is-kbd-active': highlightedPeerId === savedContactTarget.peer_id }"
         data-testid="forward-saved-messages-row"
+        @mouseenter="highlightedIdx = 0"
         @click="$emit('select', savedContactTarget)"
       >
         <UserAvatar :saved="true" :size="38" />
@@ -52,10 +56,13 @@
       </div>
 
       <button
-        v-for="contact in filteredContacts"
+        v-for="(contact, idx) in filteredContacts"
         :key="contact.peer_id"
         type="button"
         class="contact-row"
+        :class="{ 'is-kbd-active': highlightedPeerId === contact.peer_id }"
+        data-testid="forward-contact-row"
+        @mouseenter="highlightedIdx = (showSavedRow && savedContactTarget ? 1 : 0) + idx"
         @click="$emit('select', contact)"
       >
         <UserAvatar
@@ -77,7 +84,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import ChatIcon from '@/components/ChatIcon.vue';
@@ -89,7 +96,7 @@ const props = defineProps<{
   modelValue: boolean;
 }>();
 
-defineEmits<{
+const emit = defineEmits<{
   (e: 'update:modelValue', value: boolean): void;
   (e: 'select', contact: ContactItem): void;
 }>();
@@ -97,13 +104,26 @@ defineEmits<{
 const { t } = useI18n();
 const store = useStore();
 const filterQuery = ref('');
+const searchInputRef = ref<HTMLInputElement | null>(null);
+const highlightedIdx = ref(0);
 
 watch(
   () => props.modelValue,
-  () => {
+  (open) => {
     filterQuery.value = '';
-  }
+    highlightedIdx.value = 0;
+    if (open) {
+      void nextTick(() => {
+        searchInputRef.value?.focus();
+      });
+    }
+  },
+  { immediate: true }
 );
+
+watch(filterQuery, () => {
+  highlightedIdx.value = 0;
+});
 
 const currentUser = computed(() => store.getters.currentUser as UserProfile | null);
 
@@ -155,6 +175,38 @@ const showSavedRow = computed(() => {
     savedContactTarget.value.username.toLowerCase().includes(q)
   );
 });
+
+const navigableTargets = computed<ContactItem[]>(() => {
+  const list: ContactItem[] = [];
+  if (showSavedRow.value && savedContactTarget.value) {
+    list.push(savedContactTarget.value);
+  }
+  list.push(...filteredContacts.value);
+  return list;
+});
+
+const highlightedPeerId = computed<number | null>(() => {
+  const target = navigableTargets.value[highlightedIdx.value];
+  return target ? target.peer_id : null;
+});
+
+function onSearchKeydown(event: KeyboardEvent): void {
+  if (event.isComposing || event.key === 'Process' || event.keyCode === 229) return;
+  const total = navigableTargets.value.length;
+  if (event.key === 'ArrowDown' && total > 0) {
+    event.preventDefault();
+    highlightedIdx.value = (highlightedIdx.value + 1) % total;
+  } else if (event.key === 'ArrowUp' && total > 0) {
+    event.preventDefault();
+    highlightedIdx.value = (highlightedIdx.value - 1 + total) % total;
+  } else if (event.key === 'Enter' && total > 0) {
+    const picked = navigableTargets.value[highlightedIdx.value];
+    if (picked) {
+      event.preventDefault();
+      emit('select', picked);
+    }
+  }
+}
 </script>
 
 <style scoped lang="less">
@@ -248,7 +300,8 @@ const showSavedRow = computed(() => {
   text-align: left;
   transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s @ease-spring;
 
-  &:hover {
+  &:hover,
+  &.is-kbd-active {
     background-color: @bg-subtle;
     border-color: @border-color;
 

@@ -151,6 +151,7 @@ export default {
     lastSeen: 'Last seen {time}',
     wsConnecting: 'Connecting to realtime channel...',
     wsDisconnected: 'Disconnected, reconnecting automatically...',
+    wsDisconnectedQueuedHint: 'Offline, reconnecting · Messages you send now are queued and auto-sent in order',
     blockedBanner: 'You blocked this user. Incoming messages from them are dropped by the server.',
     startConversation: 'Start an end-to-end encrypted chat with {name}',
     safetyNumberBtn: 'Safety No.',

@@ -139,6 +139,7 @@
       </div>
       <div v-if="imageCaption" class="img-user-caption" data-testid="video-caption-text">
         <FormattedMessageText :text="imageCaption" />
+        <span class="img-caption-meta-spacer" aria-hidden="true" />
       </div>
     </template>
 

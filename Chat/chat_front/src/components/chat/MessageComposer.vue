@@ -60,11 +60,14 @@
               <span class="reply-bar-label">
                 {{
                   t('chat.replyingTo', {
-                    name: replyTarget.direction === 'out' ? t('chat.selfLabel') : conversation.peerNickname
+                    name:
+                      replyTarget.direction === 'out'
+                        ? t('chat.selfLabel')
+                        : conversation.remark || conversation.peerNickname || conversation.peerUsername
                   })
                 }}
               </span>
-              <span class="reply-bar-text">{{ replyTarget.plaintextPayload.text || replyTarget.plaintextPayload.media?.name }}</span>
+              <span class="reply-bar-text">{{ replyTargetSummary }}</span>
             </div>
             <button type="button" class="icon-btn-sm" :aria-label="t('common.close')" @click="$emit('cancel-reply')">
               <ChatIcon name="x" :size="16" />
@@ -84,6 +87,14 @@
               class="attachment-thumb"
               data-testid="pending-image-thumb"
             >
+            <div
+              v-else-if="isPendingVideo"
+              class="attachment-video-badge"
+              data-testid="pending-video-thumb"
+              aria-hidden="true"
+            >
+              <ChatIcon name="play" :size="18" />
+            </div>
             <div class="attachment-info">
               <span class="attachment-name">
                 <ChatIcon :name="isPendingImage ? 'image' : isPendingVideo ? 'video' : 'paperclip'" :size="14" />
@@ -111,6 +122,7 @@
               </div>
               <input
                 v-if="isPendingImage || isPendingVideo"
+                ref="captionInputRef"
                 :value="pendingCaption"
                 type="text"
                 maxlength="1000"
@@ -120,6 +132,7 @@
                 :disabled="uploadingMedia"
                 @input="$emit('update:pendingCaption', ($event.target as HTMLInputElement).value)"
                 @keydown.enter="onCaptionEnter"
+                @keydown.esc.prevent="!uploadingMedia && $emit('clear-pending-file')"
               >
               <el-progress v-if="uploadingMedia" :percentage="uploadProgress" :stroke-width="5" />
             </div>
@@ -269,11 +282,11 @@
             <button
               type="button"
               class="send-circle-btn"
-              :class="{ 'is-ready': canSend }"
+              :class="{ 'is-ready': canSend, 'is-launching': sendLaunching }"
               :disabled="!canSend"
               :aria-label="editingTarget ? t('chat.editSaveBtn') : t('chat.sendBtn')"
               :title="editingTarget ? t('chat.editSaveBtn') : t('chat.sendBtn')"
-              @click="$emit('send')"
+              @click="triggerSend"
             >
               <Transition name="send-icon-pop" mode="out-in">
                 <ChatIcon :key="editingTarget ? 'check' : 'send'" :name="editingTarget ? 'check' : 'send'" :size="18" />
@@ -299,6 +312,7 @@ import {
   formatBurnDuration
 } from '@/composables/useBurnTimer';
 import { formatVoiceTimer } from '@/composables/useVoiceRecorder';
+import { formatMessageQuoteSummary } from '@/utils/quoteSummary';
 import type { LocalConversation } from '@/types/contact';
 import type { LocalMessage } from '@/types/message';
 
@@ -351,10 +365,28 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
+const captionInputRef = ref<HTMLInputElement | null>(null);
 const emojiPickerRef = ref<InstanceType<typeof EmojiPickerPanel> | null>(null);
 const pendingThumbUrl = ref('');
 const isComposing = ref(false);
+const sendLaunching = ref(false);
 let lastCompositionEndAt = 0;
+let sendLaunchTimer: ReturnType<typeof setTimeout> | null = null;
+
+const replyTargetSummary = computed(() =>
+  formatMessageQuoteSummary(props.replyTarget, (k, p) => (p ? t(k, p) : t(k)))
+);
+
+function triggerSend(): void {
+  if (!canSend.value) return;
+  if (sendLaunchTimer) clearTimeout(sendLaunchTimer);
+  sendLaunching.value = true;
+  sendLaunchTimer = setTimeout(() => {
+    sendLaunchTimer = null;
+    sendLaunching.value = false;
+  }, 190);
+  emit('send');
+}
 
 function revokePendingThumb(): void {
   if (pendingThumbUrl.value) {
@@ -364,11 +396,16 @@ function revokePendingThumb(): void {
 }
 
 watch(
-  () => [props.pendingFile, props.isPendingImage] as const,
-  ([file, isImg]) => {
+  () => [props.pendingFile, props.isPendingImage, props.isPendingVideo] as const,
+  ([file, isImg, isVid]) => {
     revokePendingThumb();
     if (file && isImg) {
       pendingThumbUrl.value = URL.createObjectURL(file);
+    }
+    if (file && (isImg || isVid)) {
+      void nextTick(() => {
+        captionInputRef.value?.focus();
+      });
     }
   },
   { immediate: true }
@@ -389,6 +426,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', updateCompactViewport);
+  if (sendLaunchTimer) clearTimeout(sendLaunchTimer);
   revokePendingThumb();
 });
 
@@ -488,7 +526,7 @@ function onTextareaKeydown(event: KeyboardEvent): void {
       return;
     }
     event.preventDefault();
-    emit('send');
+    triggerSend();
   }
 }
 
@@ -717,6 +755,20 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
   object-fit: cover;
   border: 1px solid @glass-border;
   box-shadow: @bubble-shadow;
+  flex-shrink: 0;
+}
+
+.attachment-video-badge {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 30% 25%, #1e3a8a 0%, #0f172a 75%);
+  border: 1px solid @glass-border;
+  color: #ffffff;
+  box-shadow: @bubble-shadow;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
 }
 
@@ -1146,6 +1198,20 @@ defineExpose({ focusTextarea, autoResize, clearTextarea });
     transform: scale(0.94);
     box-shadow: none;
     cursor: not-allowed;
+  }
+
+  &.is-launching {
+    animation: send-btn-launch 190ms @ease-spring;
+  }
+}
+
+@keyframes send-btn-launch {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(0.9) translateX(2px) translateY(-2px);
   }
 }
 

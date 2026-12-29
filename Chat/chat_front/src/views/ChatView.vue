@@ -215,6 +215,16 @@ function handleGlobalSearchShortcut(event: KeyboardEvent): void {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     sidebarRef.value?.focusSearch();
+    return;
+  }
+  if (event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      sidebarRef.value?.stepActiveConversation(1);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      sidebarRef.value?.stepActiveConversation(-1);
+    }
   }
 }
 

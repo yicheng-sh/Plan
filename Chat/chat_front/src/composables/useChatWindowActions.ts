@@ -383,10 +383,17 @@ export function useChatWindowActions(params: {
         ElMessage.warning(t('chat.forwardViewOnceSkipped', { count: res.skippedViewOnceCount }));
       }
       if (res.forwardedCount > 0) {
+        const remarkGetter = store.getters.peerRemark as
+          | ((id: number) => string)
+          | undefined;
+        const targetName =
+          (typeof remarkGetter === 'function' ? remarkGetter(contact.peer_id) : '') ||
+          contact.nickname ||
+          contact.username;
         ElMessage.success(
           res.forwardedCount === 1
-            ? t('chat.forwardedTo', { name: contact.nickname })
-            : t('chat.forwardedBatchSuccess', { count: res.forwardedCount, name: contact.nickname })
+            ? t('chat.forwardedTo', { name: targetName })
+            : t('chat.forwardedBatchSuccess', { count: res.forwardedCount, name: targetName })
         );
       }
       if (selectionMode.value) exitSelectionMode();
@@ -585,6 +592,11 @@ export function useChatWindowActions(params: {
       if (selectionMode.value) {
         event.preventDefault();
         exitSelectionMode();
+        return;
+      }
+      if (pendingFile.value && !uploadingMedia.value) {
+        event.preventDefault();
+        clearPendingFile();
         return;
       }
       if (editingTarget.value) {

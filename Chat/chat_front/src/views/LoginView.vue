@@ -3,7 +3,7 @@
     <span class="ambient-orb orb-emerald" aria-hidden="true" />
     <span class="ambient-orb orb-blue" aria-hidden="true" />
 
-    <div class="auth-card">
+    <div class="auth-card" :class="{ 'is-error-shake': errorShaking }">
       <div class="top-utility-bar">
         <button type="button" class="util-btn" @click="toggleLocale">
           {{ currentLocale === 'zh-CN' ? 'EN' : '中文' }}
@@ -197,7 +197,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
@@ -229,6 +229,20 @@ const healthState = ref<HealthState>('idle');
 const healthMessage = ref<string>('');
 const authError = ref<string>('');
 const submitting = ref<boolean>(false);
+const errorShaking = ref<boolean>(false);
+let errorShakeTimer: ReturnType<typeof setTimeout> | null = null;
+
+function triggerAuthErrorShake(): void {
+  if (errorShakeTimer) clearTimeout(errorShakeTimer);
+  errorShaking.value = false;
+  requestAnimationFrame(() => {
+    errorShaking.value = true;
+    errorShakeTimer = setTimeout(() => {
+      errorShakeTimer = null;
+      errorShaking.value = false;
+    }, 340);
+  });
+}
 const serverExpanded = ref<boolean>(showNativeSetupHint.value);
 
 const isServerPanelOpen = computed(() => serverExpanded.value);
@@ -378,6 +392,7 @@ async function handleLogin(): Promise<void> {
     await router.push({ name: 'home' });
   } catch (err) {
     authError.value = extractApiErrorMessage(err, t('auth.loginFailed'));
+    triggerAuthErrorShake();
     logger.warn('auth_view', 'login', '用户登录失败', { username: loginForm.username }, err);
   } finally {
     submitting.value = false;
@@ -403,6 +418,7 @@ async function handleRegister(): Promise<void> {
     await router.push({ name: 'home' });
   } catch (err) {
     authError.value = extractApiErrorMessage(err, t('auth.registerFailed'));
+    triggerAuthErrorShake();
     logger.warn('auth_view', 'register', '用户注册失败', { username: registerForm.username }, err);
   } finally {
     submitting.value = false;
@@ -413,6 +429,10 @@ onMounted(() => {
   if (!showNativeSetupHint.value) {
     void handleProbeServer();
   }
+});
+
+onBeforeUnmount(() => {
+  if (errorShakeTimer) clearTimeout(errorShakeTimer);
 });
 </script>
 
@@ -482,6 +502,29 @@ onMounted(() => {
   box-shadow: @elevated-shadow, @top-highlight;
   padding: 20px 24px 26px;
   animation: auth-card-enter 260ms @ease-out-expo both;
+
+  &.is-error-shake {
+    animation: auth-error-shake 340ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  }
+}
+
+@keyframes auth-error-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  42% {
+    transform: translateX(5px);
+  }
+  64% {
+    transform: translateX(-4px);
+  }
+  84% {
+    transform: translateX(2px);
+  }
 }
 
 @keyframes auth-card-enter {

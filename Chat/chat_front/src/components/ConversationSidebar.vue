@@ -115,6 +115,7 @@
           data-testid="global-search-input"
           :placeholder="t('sidebar.searchPlaceholder')"
           :aria-label="t('sidebar.searchPlaceholder')"
+          @keydown="onSearchInputKeydown"
         >
         <button
           v-if="searchQuery"
@@ -140,9 +141,12 @@
           <p>{{ t('sidebar.searchEmpty') }}</p>
         </div>
         <div
-          v-for="item in searchResults"
+          v-for="(item, resultIdx) in searchResults"
           :key="item.id"
           class="conv-item search-result-item"
+          :class="{ active: resultIdx === activeSearchIdx }"
+          data-testid="global-search-result-row"
+          @mouseenter="activeSearchIdx = resultIdx"
           @click="handleOpenSearchResult(item)"
         >
           <UserAvatar
@@ -655,6 +659,7 @@ const USERNAME_LOOKUP_PATTERN = /^[a-zA-Z0-9_]{3,32}$/;
 const searchInputRef = ref<HTMLInputElement | null>(null);
 const searchQuery = ref('');
 const searchResults = ref<LocalMessage[]>([]);
+const activeSearchIdx = ref(0);
 const remoteSearching = ref(false);
 const remoteAdding = ref(false);
 const remoteUser = ref<PublicUserSummary | null>(null);
@@ -733,7 +738,67 @@ function focusSearch(): void {
   searchInputRef.value?.select();
 }
 
-defineExpose({ focusSearch });
+function stepActiveConversation(delta: 1 | -1): void {
+  const orderedIds: number[] = [];
+  if (currentUser.value && savedConversation.value) {
+    orderedIds.push(currentUser.value.id);
+  }
+  for (const c of displayedConversations.value) {
+    orderedIds.push(c.peerId);
+  }
+  if (orderedIds.length === 0) return;
+
+  const curIdx = activePeerId.value !== null ? orderedIds.indexOf(activePeerId.value) : -1;
+  const nextIdx =
+    curIdx < 0
+      ? delta > 0
+        ? 0
+        : orderedIds.length - 1
+      : (curIdx + delta + orderedIds.length) % orderedIds.length;
+  const targetPeerId = orderedIds[nextIdx];
+  if (currentUser.value && targetPeerId === currentUser.value.id) {
+    void handleOpenSavedMessages();
+  } else {
+    void handleSelectConversation(targetPeerId);
+  }
+}
+
+function onSearchInputKeydown(event: KeyboardEvent): void {
+  if (event.isComposing || event.key === 'Process' || event.keyCode === 229) return;
+
+  if (event.key === 'Escape') {
+    if (searchQuery.value) {
+      event.preventDefault();
+      event.stopPropagation();
+      clearSearch();
+    } else {
+      searchInputRef.value?.blur();
+    }
+    return;
+  }
+
+  if (!isSearchActive.value) return;
+
+  if (event.key === 'ArrowDown' && searchResults.value.length > 0) {
+    event.preventDefault();
+    activeSearchIdx.value = (activeSearchIdx.value + 1) % searchResults.value.length;
+  } else if (event.key === 'ArrowUp' && searchResults.value.length > 0) {
+    event.preventDefault();
+    activeSearchIdx.value =
+      (activeSearchIdx.value - 1 + searchResults.value.length) % searchResults.value.length;
+  } else if (event.key === 'Enter') {
+    const selected = searchResults.value[activeSearchIdx.value];
+    if (selected) {
+      event.preventDefault();
+      void handleOpenSearchResult(selected);
+    } else if (canOfferRemoteLookup.value && !remoteUser.value) {
+      event.preventDefault();
+      void handleExplicitRemoteLookup();
+    }
+  }
+}
+
+defineExpose({ focusSearch, stepActiveConversation });
 
 const MENU_EDGE_PADDING = 12;
 const contextMenuRef = ref<HTMLElement | null>(null);
@@ -825,6 +890,7 @@ function splitHighlight(source: string, query: string): Array<{ text: string; ma
 function clearSearch(): void {
   searchQuery.value = '';
   searchResults.value = [];
+  activeSearchIdx.value = 0;
   remoteUser.value = null;
   remoteNotFound.value = false;
 }
@@ -933,6 +999,7 @@ watch(searchQuery, (val) => {
       })) as LocalMessage[];
       if (searchQuery.value.trim() === trimmed) {
         searchResults.value = results;
+        activeSearchIdx.value = 0;
       }
     })();
   }, 200);
@@ -1057,7 +1124,9 @@ async function handleConvAction(cmd: string, conv: LocalConversation): Promise<v
       ElMessage.success(nextBlocked ? t('sidebar.blockedSuccess') : t('sidebar.unblockedSuccess'));
     } else if (cmd === 'delete') {
       await ElMessageBox.confirm(
-        t('sidebar.deleteConvConfirm', { name: conv.peerNickname }),
+        t('sidebar.deleteConvConfirm', {
+          name: conv.remark || conv.peerNickname || conv.peerUsername
+        }),
         t('sidebar.deleteConvTitle'),
         { confirmButtonText: t('common.delete'), cancelButtonText: t('common.cancel'), type: 'warning' }
       );
@@ -1084,7 +1153,7 @@ async function handleContactAction(cmd: string, contact: ContactItem): Promise<v
       ElMessage.success(nextBlocked ? t('sidebar.blockedSuccess') : t('sidebar.unblockedSuccess'));
     } else if (cmd === 'remove') {
       await ElMessageBox.confirm(
-        t('sidebar.removeContactConfirm', { name: contact.nickname }),
+        t('sidebar.removeContactConfirm', { name: contactDisplayName(contact) }),
         t('sidebar.removeContactTitle'),
         {
           confirmButtonText: t('common.confirm'),

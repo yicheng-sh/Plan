@@ -42,200 +42,204 @@
       </button>
     </div>
 
-    <!-- 模式 1：精确用户名搜索 -->
-    <div v-if="activeMode === 'search'" class="mode-panel">
-      <p class="search-tip">{{ t('addContact.tip') }}</p>
+    <Transition name="mode-panel-fade" mode="out-in">
+      <!-- 模式 1：精确用户名搜索 -->
+      <div v-if="activeMode === 'search'" key="mode-search" class="mode-panel">
+        <p class="search-tip">{{ t('addContact.tip') }}</p>
 
-      <div class="search-row">
-        <el-input
-          v-model="usernameInput"
-          :placeholder="t('addContact.placeholder')"
-          clearable
-          @keyup.enter="onSearchKeyup"
-        />
-        <el-button type="primary" :loading="searching" @click="handleSearch">
-          {{ t('common.search') }}
-        </el-button>
+        <div class="search-row">
+          <el-input
+            ref="usernameInputRef"
+            v-model="usernameInput"
+            :placeholder="t('addContact.placeholder')"
+            clearable
+            @keyup.enter="onSearchKeyup"
+          />
+          <el-button type="primary" :loading="searching" @click="handleSearch">
+            {{ t('common.search') }}
+          </el-button>
+        </div>
+
+        <Transition name="result-pop">
+          <div v-if="errorMsg" class="result-notice">
+            {{ errorMsg }}
+          </div>
+        </Transition>
+
+        <Transition name="result-pop">
+          <div v-if="foundUser" class="found-card-wrap">
+            <div class="found-card">
+              <UserAvatar
+                :src="foundUser.avatar_url"
+                :name="foundUser.nickname || foundUser.username"
+                :seed="foundUser.id"
+                :size="46"
+              />
+              <div class="found-meta">
+                <div class="found-name">{{ foundUser.nickname }}</div>
+                <div class="found-username">@{{ foundUser.username }}</div>
+                <div v-if="foundUser.bio" class="found-bio">{{ foundUser.bio }}</div>
+              </div>
+              <el-button
+                v-if="!isSelf"
+                type="primary"
+                size="small"
+                data-testid="found-action-btn"
+                :loading="adding"
+                @click="handleAddContact"
+              >
+                {{ alreadyContact ? t('addContact.sendMessage') : t('addContact.sendRequest') }}
+              </el-button>
+              <span v-else class="self-tag">{{ t('addContact.selfTag') }}</span>
+            </div>
+
+            <el-input
+              v-if="!isSelf && !alreadyContact"
+              v-model="requestMessage"
+              maxlength="120"
+              show-word-limit
+              class="request-note-input"
+              data-testid="friend-request-note-input"
+              :placeholder="t('addContact.requestMessagePlaceholder')"
+              @keyup.enter="onNoteKeyup"
+            />
+          </div>
+        </Transition>
       </div>
 
-      <Transition name="result-pop">
-        <div v-if="errorMsg" class="result-notice">
-          {{ errorMsg }}
-        </div>
-      </Transition>
-
-      <Transition name="result-pop">
-        <div v-if="foundUser" class="found-card-wrap">
-          <div class="found-card">
+      <!-- 模式 2：我的加好友二维码名片 -->
+      <div v-else-if="activeMode === 'my-qr'" key="mode-my-qr" class="mode-panel my-qr-panel">
+        <div v-if="currentUser" class="my-qr-card" data-testid="my-qr-card">
+          <div class="my-qr-profile">
             <UserAvatar
-              :src="foundUser.avatar_url"
-              :name="foundUser.nickname || foundUser.username"
-              :seed="foundUser.id"
-              :size="46"
+              :src="currentUser.avatar_url"
+              :name="currentUser.nickname || currentUser.username"
+              :seed="currentUser.id"
+              :size="44"
             />
-            <div class="found-meta">
-              <div class="found-name">{{ foundUser.nickname }}</div>
-              <div class="found-username">@{{ foundUser.username }}</div>
-              <div v-if="foundUser.bio" class="found-bio">{{ foundUser.bio }}</div>
+            <div class="my-qr-meta">
+              <div class="found-name">{{ currentUser.nickname || currentUser.username }}</div>
+              <div class="found-username">@{{ currentUser.username }}</div>
             </div>
-            <el-button
-              v-if="!isSelf"
-              type="primary"
-              size="small"
-              data-testid="found-action-btn"
-              :loading="adding"
-              @click="handleAddContact"
+            <span class="qr-e2ee-tag">
+              <ChatIcon name="shield-verified" :size="13" />
+              <span>E2EE</span>
+            </span>
+          </div>
+
+          <div class="my-qr-frame">
+            <img
+              v-if="myQrDataUrl"
+              :src="myQrDataUrl"
+              :alt="currentUser.username"
+              class="my-qr-img"
+              data-testid="my-contact-qr-img"
             >
-              {{ alreadyContact ? t('addContact.sendMessage') : t('addContact.sendRequest') }}
-            </el-button>
-            <span v-else class="self-tag">{{ t('addContact.selfTag') }}</span>
           </div>
 
-          <el-input
-            v-if="!isSelf && !alreadyContact"
-            v-model="requestMessage"
-            maxlength="120"
-            show-word-limit
-            class="request-note-input"
-            data-testid="friend-request-note-input"
-            :placeholder="t('addContact.requestMessagePlaceholder')"
-            @keyup.enter="onNoteKeyup"
-          />
-        </div>
-      </Transition>
-    </div>
+          <p class="my-qr-hint">{{ t('addContact.myQrHint') }}</p>
 
-    <!-- 模式 2：我的加好友二维码名片 -->
-    <div v-else-if="activeMode === 'my-qr'" class="mode-panel my-qr-panel">
-      <div v-if="currentUser" class="my-qr-card" data-testid="my-qr-card">
-        <div class="my-qr-profile">
-          <UserAvatar
-            :src="currentUser.avatar_url"
-            :name="currentUser.nickname || currentUser.username"
-            :seed="currentUser.id"
-            :size="44"
-          />
-          <div class="my-qr-meta">
-            <div class="found-name">{{ currentUser.nickname || currentUser.username }}</div>
-            <div class="found-username">@{{ currentUser.username }}</div>
+          <div class="my-qr-actions">
+            <button
+              type="button"
+              class="qr-pill-btn"
+              data-testid="copy-qr-uri-btn"
+              @click="handleCopyMyQrUri"
+            >
+              <ChatIcon name="copy" :size="14" />
+              <span>{{ t('addContact.copyQrUriBtn') }}</span>
+            </button>
+            <button
+              type="button"
+              class="qr-pill-btn primary"
+              data-testid="save-qr-img-btn"
+              :disabled="!myQrDataUrl"
+              @click="handleSaveMyQrImage"
+            >
+              <ChatIcon name="download" :size="14" />
+              <span>{{ t('addContact.saveQrImgBtn') }}</span>
+            </button>
           </div>
-          <span class="qr-e2ee-tag">
-            <ChatIcon name="shield-verified" :size="13" />
-            <span>E2EE</span>
-          </span>
+        </div>
+      </div>
+
+      <!-- 模式 3：摄像头扫码 / 本地相册识图 / 口令解析 -->
+      <div v-else key="mode-scan-qr" class="mode-panel scan-qr-panel">
+        <input
+          ref="qrImageInputRef"
+          type="file"
+          accept="image/*"
+          class="hidden-file-input"
+          data-testid="qr-image-file-input"
+          @change="handleQrImagePicked"
+        >
+
+        <div v-if="cameraScanning" class="camera-viewfinder-wrap" data-testid="camera-viewfinder">
+          <video ref="cameraVideoRef" autoplay muted playsinline class="camera-video" />
+          <span class="scan-reticle" aria-hidden="true" />
         </div>
 
-        <div class="my-qr-frame">
-          <img
-            v-if="myQrDataUrl"
-            :src="myQrDataUrl"
-            :alt="currentUser.username"
-            class="my-qr-img"
-            data-testid="my-contact-qr-img"
-          >
-        </div>
-
-        <p class="my-qr-hint">{{ t('addContact.myQrHint') }}</p>
-
-        <div class="my-qr-actions">
+        <div class="scan-actions-row">
           <button
+            v-if="detectorSupported"
             type="button"
             class="qr-pill-btn"
-            data-testid="copy-qr-uri-btn"
-            @click="handleCopyMyQrUri"
+            :class="{ primary: !cameraScanning }"
+            data-testid="toggle-camera-scan-btn"
+            @click="toggleCameraScan"
           >
-            <ChatIcon name="copy" :size="14" />
-            <span>{{ t('addContact.copyQrUriBtn') }}</span>
+            <ChatIcon :name="cameraScanning ? 'x' : 'camera'" :size="15" />
+            <span>{{ cameraScanning ? t('addContact.scanCameraStop') : t('addContact.scanCameraStart') }}</span>
           </button>
+
           <button
+            v-if="detectorSupported"
             type="button"
-            class="qr-pill-btn primary"
-            data-testid="save-qr-img-btn"
-            :disabled="!myQrDataUrl"
-            @click="handleSaveMyQrImage"
+            class="qr-pill-btn"
+            data-testid="pick-qr-image-btn"
+            @click="qrImageInputRef?.click()"
           >
-            <ChatIcon name="download" :size="14" />
-            <span>{{ t('addContact.saveQrImgBtn') }}</span>
+            <ChatIcon name="image" :size="15" />
+            <span>{{ t('addContact.scanPickImage') }}</span>
           </button>
         </div>
-      </div>
-    </div>
 
-    <!-- 模式 3：摄像头扫码 / 本地相册识图 / 口令解析 -->
-    <div v-else class="mode-panel scan-qr-panel">
-      <input
-        ref="qrImageInputRef"
-        type="file"
-        accept="image/*"
-        class="hidden-file-input"
-        data-testid="qr-image-file-input"
-        @change="handleQrImagePicked"
-      >
+        <p v-if="!detectorSupported" class="detector-fallback-tip">
+          {{ t('addContact.scanDetectorUnsupported') }}
+        </p>
 
-      <div v-if="cameraScanning" class="camera-viewfinder-wrap" data-testid="camera-viewfinder">
-        <video ref="cameraVideoRef" autoplay muted playsinline class="camera-video" />
-        <span class="scan-reticle" aria-hidden="true" />
-      </div>
-
-      <div class="scan-actions-row">
-        <button
-          v-if="detectorSupported"
-          type="button"
-          class="qr-pill-btn"
-          :class="{ primary: !cameraScanning }"
-          data-testid="toggle-camera-scan-btn"
-          @click="toggleCameraScan"
-        >
-          <ChatIcon :name="cameraScanning ? 'x' : 'camera'" :size="15" />
-          <span>{{ cameraScanning ? t('addContact.scanCameraStop') : t('addContact.scanCameraStart') }}</span>
-        </button>
-
-        <button
-          v-if="detectorSupported"
-          type="button"
-          class="qr-pill-btn"
-          data-testid="pick-qr-image-btn"
-          @click="qrImageInputRef?.click()"
-        >
-          <ChatIcon name="image" :size="15" />
-          <span>{{ t('addContact.scanPickImage') }}</span>
-        </button>
-      </div>
-
-      <p v-if="!detectorSupported" class="detector-fallback-tip">
-        {{ t('addContact.scanDetectorUnsupported') }}
-      </p>
-
-      <div class="paste-uri-row">
-        <el-input
-          v-model="pasteUriInput"
-          clearable
-          data-testid="paste-qr-uri-input"
-          :placeholder="t('addContact.scanPastePlaceholder')"
-          @keyup.enter="handleResolvePastedUri"
-        />
-        <el-button
-          type="primary"
-          data-testid="resolve-qr-uri-btn"
-          @click="handleResolvePastedUri"
-        >
-          {{ t('addContact.scanPasteBtn') }}
-        </el-button>
-      </div>
-
-      <Transition name="result-pop">
-        <div v-if="scanErrorMsg" class="result-notice">
-          {{ scanErrorMsg }}
+        <div class="paste-uri-row">
+          <el-input
+            v-model="pasteUriInput"
+            clearable
+            data-testid="paste-qr-uri-input"
+            :placeholder="t('addContact.scanPastePlaceholder')"
+            @keyup.enter="handleResolvePastedUri"
+          />
+          <el-button
+            type="primary"
+            data-testid="resolve-qr-uri-btn"
+            @click="handleResolvePastedUri"
+          >
+            {{ t('addContact.scanPasteBtn') }}
+          </el-button>
         </div>
-      </Transition>
-    </div>
+
+        <Transition name="result-pop">
+          <div v-if="scanErrorMsg" class="result-notice">
+            {{ scanErrorMsg }}
+          </div>
+        </Transition>
+      </div>
+    </Transition>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
+import type { InputInstance } from 'element-plus';
 import { ElMessage } from 'element-plus';
 import ChatIcon from '@/components/ChatIcon.vue';
 import UserAvatar from '@/components/UserAvatar.vue';
@@ -279,6 +283,7 @@ const store = useStore();
 const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,32}$/;
 
 const activeMode = ref<AddContactDialogMode>('search');
+const usernameInputRef = ref<InputInstance>();
 const usernameInput = ref('');
 const requestMessage = ref('');
 const searching = ref(false);
@@ -325,6 +330,10 @@ function switchMode(mode: AddContactDialogMode): void {
   scanErrorMsg.value = '';
   if (mode === 'my-qr') {
     void ensureMyQrGenerated();
+  } else if (mode === 'search' && props.modelValue) {
+    void nextTick(() => {
+      usernameInputRef.value?.focus?.();
+    });
   }
 }
 
@@ -819,7 +828,52 @@ async function handleAddContact(): Promise<void> {
   border-radius: 18px;
   border: 2px solid rgba(16, 185, 129, 0.85);
   box-shadow: 0 0 0 999px rgba(10, 15, 28, 0.36);
+  overflow: hidden;
   pointer-events: none;
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    top: 8px;
+    height: 2px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, transparent, #34d399, transparent);
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.65);
+    animation: qr-laser-sweep 2.1s ease-in-out infinite;
+  }
+}
+
+@keyframes qr-laser-sweep {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(126px);
+    opacity: 1;
+  }
+}
+
+.mode-panel-fade-enter-active {
+  transition:
+    opacity 150ms @ease-out-expo,
+    transform 150ms @ease-out-expo;
+}
+
+.mode-panel-fade-leave-active {
+  transition: opacity 95ms ease;
+}
+
+.mode-panel-fade-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.mode-panel-fade-leave-to {
+  opacity: 0;
 }
 
 .detector-fallback-tip {
