@@ -33,10 +33,12 @@
               <button
                 type="button"
                 class="copy-chip"
-                @click="copyText(proof.ciphertextPreview)"
+                :class="{ 'is-copied': copiedTarget === 'cipher' }"
+                data-testid="copy-cipher-btn"
+                @click="copyText(proof.ciphertextPreview, 'cipher')"
               >
-                <ChatIcon name="copy" :size="12" />
-                <span>{{ t('safety.cryptoProofCopyCipher') }}</span>
+                <ChatIcon :name="copiedTarget === 'cipher' ? 'check' : 'copy'" :size="12" />
+                <span>{{ copiedTarget === 'cipher' ? t('common.copied') : t('safety.cryptoProofCopyCipher') }}</span>
               </button>
             </div>
           </div>
@@ -50,10 +52,12 @@
             <button
               type="button"
               class="copy-chip"
-              @click="copyText(proof.mediaSha256)"
+              :class="{ 'is-copied': copiedTarget === 'sha' }"
+              data-testid="copy-sha-btn"
+              @click="copyText(proof.mediaSha256, 'sha')"
             >
-              <ChatIcon name="copy" :size="12" />
-              <span>{{ t('safety.cryptoProofCopySha') }}</span>
+              <ChatIcon :name="copiedTarget === 'sha' ? 'check' : 'copy'" :size="12" />
+              <span>{{ copiedTarget === 'sha' ? t('common.copied') : t('safety.cryptoProofCopySha') }}</span>
             </button>
           </div>
           <div class="media-alg-row">{{ t('safety.cryptoProofMediaAlg') }}</div>
@@ -73,7 +77,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import ChatIcon from '@/components/ChatIcon.vue';
@@ -90,15 +94,27 @@ defineEmits<{
 
 const { t } = useI18n();
 const proof = computed(() => props.message?.cryptoProof ?? null);
+const copiedTarget = ref<'cipher' | 'sha' | null>(null);
+let copiedResetTimer: ReturnType<typeof setTimeout> | null = null;
 
-async function copyText(text: string): Promise<void> {
+async function copyText(text: string, target: 'cipher' | 'sha'): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
+    copiedTarget.value = target;
+    if (copiedResetTimer) clearTimeout(copiedResetTimer);
+    copiedResetTimer = setTimeout(() => {
+      copiedResetTimer = null;
+      copiedTarget.value = null;
+    }, 1600);
     ElMessage.success(t('common.copied'));
   } catch {
     ElMessage.warning(t('common.clipboardDenied'));
   }
 }
+
+onBeforeUnmount(() => {
+  if (copiedResetTimer) clearTimeout(copiedResetTimer);
+});
 </script>
 
 <style scoped lang="less">
@@ -222,6 +238,12 @@ async function copyText(text: string): Promise<void> {
 
   &:active {
     transform: scale(0.96);
+  }
+
+  &.is-copied {
+    border-color: rgba(16, 185, 129, 0.38);
+    background-color: @verified-bg;
+    color: @verified-color;
   }
 }
 

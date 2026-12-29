@@ -75,11 +75,13 @@
         <Transition name="fold-panel" mode="out-in">
           <div v-if="showChangeForm" key="change-pin" class="enable-form" data-testid="change-pin-form">
             <el-input
+              ref="firstChangeInputRef"
               v-model="verifyPasscode"
               type="password"
               show-password
               maxlength="8"
               :placeholder="t('privacy.currentPasscodePlaceholder')"
+              @keyup.enter="handleChangeLock"
             />
             <el-input
               v-model="newPasscode"
@@ -87,13 +89,27 @@
               show-password
               maxlength="8"
               :placeholder="t('privacy.newPasscodePlaceholder')"
+              @keyup.enter="handleChangeLock"
             />
+            <div class="pin-len-dots" data-testid="pin-length-indicator" aria-hidden="true">
+              <span
+                v-for="idx in 8"
+                :key="idx"
+                class="pin-len-dot"
+                :class="{
+                  filled: idx <= newPasscode.length,
+                  valid: newPasscode.length >= 4 && idx <= newPasscode.length,
+                  optional: idx > 4
+                }"
+              />
+            </div>
             <el-input
               v-model="confirmPasscode"
               type="password"
               show-password
               maxlength="8"
               :placeholder="t('privacy.confirmPasscodePlaceholder')"
+              @keyup.enter="handleChangeLock"
             />
             <el-button type="primary" class="enable-btn" :loading="working" @click="handleChangeLock">
               {{ t('privacy.confirmChangeBtn') }}
@@ -102,6 +118,7 @@
 
           <div v-else-if="showDisableForm" key="disable-pin" class="sub-form">
             <el-input
+              ref="disableInputRef"
               v-model="verifyPasscode"
               type="password"
               show-password
@@ -117,20 +134,34 @@
       </template>
 
       <template v-else>
-        <div class="enable-form">
+        <div class="enable-form" data-testid="enable-pin-form">
           <el-input
             v-model="newPasscode"
             type="password"
             show-password
             maxlength="8"
             :placeholder="t('privacy.passcodePlaceholder')"
+            @keyup.enter="handleEnableLock"
           />
+          <div class="pin-len-dots" data-testid="pin-length-indicator" aria-hidden="true">
+            <span
+              v-for="idx in 8"
+              :key="idx"
+              class="pin-len-dot"
+              :class="{
+                filled: idx <= newPasscode.length,
+                valid: newPasscode.length >= 4 && idx <= newPasscode.length,
+                optional: idx > 4
+              }"
+            />
+          </div>
           <el-input
             v-model="confirmPasscode"
             type="password"
             show-password
             maxlength="8"
             :placeholder="t('privacy.confirmPasscodePlaceholder')"
+            @keyup.enter="handleEnableLock"
           />
           <el-select v-model="selectedTimeout" style="width: 100%">
             <el-option
@@ -150,8 +181,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { nextTick, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import type { InputInstance } from 'element-plus';
 import { ElMessage } from 'element-plus';
 import ChatIcon from '@/components/ChatIcon.vue';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
@@ -188,6 +220,8 @@ const selectedTimeout = ref<AutoLockTimeoutSeconds>(300);
 const showChangeForm = ref(false);
 const showDisableForm = ref(false);
 const working = ref(false);
+const firstChangeInputRef = ref<InputInstance>();
+const disableInputRef = ref<InputInstance>();
 
 function resetInputs(): void {
   newPasscode.value = '';
@@ -201,12 +235,22 @@ function toggleChangeForm(): void {
   const next = !showChangeForm.value;
   resetInputs();
   showChangeForm.value = next;
+  if (next) {
+    void nextTick(() => {
+      firstChangeInputRef.value?.focus?.();
+    });
+  }
 }
 
 function toggleDisableForm(): void {
   const next = !showDisableForm.value;
   resetInputs();
   showDisableForm.value = next;
+  if (next) {
+    void nextTick(() => {
+      disableInputRef.value?.focus?.();
+    });
+  }
 }
 
 function handleToggleBlur(val: string | number | boolean): void {
@@ -441,6 +485,39 @@ function handleLockNow(): void {
 
 .enable-btn {
   width: 100%;
+}
+
+.pin-len-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 2px 0;
+}
+
+.pin-len-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: @border-color;
+  transition:
+    background-color @dur-fast ease,
+    transform @dur-fast @ease-spring,
+    opacity @dur-fast ease;
+
+  &.optional {
+    opacity: 0.55;
+  }
+
+  &.filled {
+    opacity: 1;
+    background-color: @accent-color;
+    transform: scale(1.16);
+  }
+
+  &.valid {
+    background-color: @verified-color;
+  }
 }
 
 @media (max-width: 767px) {

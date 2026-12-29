@@ -12,6 +12,7 @@
           data-testid="emoji-search-input"
           :placeholder="t('emojiPicker.searchPlaceholder')"
           :aria-label="t('emojiPicker.searchPlaceholder')"
+          @keydown="handleSearchKeydown"
         >
         <button
           v-if="query"
@@ -62,10 +63,12 @@
         </div>
         <div v-else class="emoji-grid" data-testid="emoji-search-results">
           <button
-            v-for="item in filteredList"
+            v-for="(item, idx) in filteredList"
             :key="item.emoji"
             type="button"
             class="emoji-cell"
+            :class="{ 'is-highlighted': idx === highlightedSearchIdx }"
+            @mouseenter="highlightedSearchIdx = idx"
             @click="handlePick(item.emoji)"
           >
             {{ item.emoji }}
@@ -134,7 +137,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ChatIcon from '@/components/ChatIcon.vue';
 import {
@@ -156,6 +159,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const query = ref('');
+const highlightedSearchIdx = ref(0);
 const recentEmojis = ref<string[]>(loadRecentEmojis());
 const activeCategory = ref<SectionKey>(recentEmojis.value.length > 0 ? 'recent' : 'smileys');
 const scrollBodyRef = ref<HTMLElement | null>(null);
@@ -164,6 +168,41 @@ const sectionEls = new Map<SectionKey, HTMLElement>();
 
 const isSearching = computed(() => query.value.trim().length > 0);
 const filteredList = computed(() => searchEmojis(query.value));
+
+watch(query, () => {
+  highlightedSearchIdx.value = 0;
+});
+
+function handleSearchKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && query.value.length > 0) {
+    event.preventDefault();
+    event.stopPropagation();
+    query.value = '';
+    return;
+  }
+  if (!isSearching.value || filteredList.value.length === 0) return;
+  const total = filteredList.value.length;
+
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    const target = filteredList.value[highlightedSearchIdx.value] ?? filteredList.value[0];
+    if (target) {
+      handlePick(target.emoji);
+    }
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    highlightedSearchIdx.value = (highlightedSearchIdx.value + 1) % total;
+  } else if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    highlightedSearchIdx.value = (highlightedSearchIdx.value - 1 + total) % total;
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    highlightedSearchIdx.value = Math.min(total - 1, highlightedSearchIdx.value + 8);
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    highlightedSearchIdx.value = Math.max(0, highlightedSearchIdx.value - 8);
+  }
+}
 
 const groupedByCategory = computed<Record<EmojiCategoryId, EmojiEntry[]>>(() => {
   const map: Record<EmojiCategoryId, EmojiEntry[]> = {
@@ -236,11 +275,15 @@ function refreshRecents(): void {
   recentEmojis.value = loadRecentEmojis();
 }
 
+function focusSearch(): void {
+  searchInputRef.value?.focus();
+}
+
 onMounted(() => {
   refreshRecents();
 });
 
-defineExpose({ refreshRecents });
+defineExpose({ refreshRecents, focusSearch });
 </script>
 
 <style scoped lang="less">
@@ -454,9 +497,14 @@ defineExpose({ refreshRecents });
     background-color 110ms ease,
     transform 140ms @ease-spring;
 
-  &:hover {
+  &:hover,
+  &.is-highlighted {
     background-color: @bg-hover;
     transform: scale(1.22);
+  }
+
+  &.is-highlighted {
+    box-shadow: inset 0 0 0 1.5px rgba(59, 130, 246, 0.42);
   }
 
   &:active {

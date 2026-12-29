@@ -143,11 +143,12 @@
             <button
               type="button"
               class="qr-pill-btn"
+              :class="{ 'is-copied': qrUriCopied }"
               data-testid="copy-qr-uri-btn"
               @click="handleCopyMyQrUri"
             >
-              <ChatIcon name="copy" :size="14" />
-              <span>{{ t('addContact.copyQrUriBtn') }}</span>
+              <ChatIcon :name="qrUriCopied ? 'check' : 'copy'" :size="14" />
+              <span>{{ qrUriCopied ? t('common.copied') : t('addContact.copyQrUriBtn') }}</span>
             </button>
             <button
               type="button"
@@ -296,11 +297,13 @@ const myQrDataUrl = ref('');
 const pasteUriInput = ref('');
 const scanErrorMsg = ref('');
 const cameraScanning = ref(false);
+const qrUriCopied = ref(false);
 const detectorSupported = isQrBarcodeDetectorSupported();
 const qrImageInputRef = ref<HTMLInputElement | null>(null);
 const cameraVideoRef = ref<HTMLVideoElement | null>(null);
 let cameraStream: MediaStream | null = null;
 let scanPollTimer: ReturnType<typeof setInterval> | null = null;
+let qrCopiedTimer: ReturnType<typeof setTimeout> | null = null;
 
 const currentUser = computed(() => store.getters.currentUser as UserProfile | null);
 const isSelf = computed(() => Boolean(foundUser.value && currentUser.value?.id === foundUser.value.id));
@@ -352,6 +355,12 @@ async function handleCopyMyQrUri(): Promise<void> {
   if (!me?.username) return;
   try {
     await navigator.clipboard.writeText(buildContactQrUri(me.username));
+    qrUriCopied.value = true;
+    if (qrCopiedTimer) clearTimeout(qrCopiedTimer);
+    qrCopiedTimer = setTimeout(() => {
+      qrCopiedTimer = null;
+      qrUriCopied.value = false;
+    }, 1600);
     ElMessage.success(t('addContact.qrUriCopied'));
   } catch {
     ElMessage.warning(t('common.clipboardDenied'));
@@ -488,10 +497,12 @@ function resetState(): void {
   errorMsg.value = '';
   scanErrorMsg.value = '';
   foundUser.value = null;
+  qrUriCopied.value = false;
 }
 
 onBeforeUnmount(() => {
   stopCameraScan();
+  if (qrCopiedTimer) clearTimeout(qrCopiedTimer);
 });
 
 async function handleSearch(): Promise<void> {
@@ -789,6 +800,12 @@ async function handleAddContact(): Promise<void> {
     border-color: transparent;
     background: linear-gradient(135deg, #3478f6 0%, #2563eb 100%);
     color: #ffffff;
+  }
+
+  &.is-copied {
+    border-color: rgba(16, 185, 129, 0.38);
+    background-color: @verified-bg;
+    color: @verified-color;
   }
 
   &:disabled {

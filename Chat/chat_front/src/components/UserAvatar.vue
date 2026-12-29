@@ -9,6 +9,7 @@
       <template v-else>
         <img
           v-if="resolvedSrc && !imgFailed"
+          ref="imgRef"
           :src="resolvedSrc"
           :alt="name || 'avatar'"
           class="avatar-img"
@@ -28,8 +29,9 @@
       aria-hidden="true"
     />
     <span
-      v-else-if="verified && !saved"
+      v-if="verified && !saved"
       class="avatar-verified-badge"
+      :class="{ 'is-coexisting': online }"
       aria-hidden="true"
     >
       <ChatIcon name="shield-verified" :size="Math.max(12, Math.round(size * 0.34))" />
@@ -38,7 +40,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import ChatIcon from '@/components/ChatIcon.vue';
 import {
   getAvatarGradient,
@@ -68,8 +70,16 @@ const props = withDefaults(
   }
 );
 
+const imgRef = ref<HTMLImageElement | null>(null);
 const imgLoaded = ref(false);
 const imgFailed = ref(false);
+
+function syncCachedImageState(): void {
+  const el = imgRef.value;
+  if (el && el.complete && el.naturalWidth > 0) {
+    imgLoaded.value = true;
+  }
+}
 
 const resolvedSrc = computed(() => (props.saved ? '' : resolveAvatarUrl(props.src)));
 const initial = computed(() => getAvatarInitial(props.name));
@@ -89,6 +99,11 @@ const surfaceStyle = computed(() => ({
 watch(resolvedSrc, () => {
   imgLoaded.value = false;
   imgFailed.value = false;
+  void nextTick(syncCachedImageState);
+});
+
+onMounted(() => {
+  syncCachedImageState();
 });
 
 function handleImgError(): void {
@@ -170,5 +185,10 @@ function handleImgError(): void {
   color: @verified-color;
   padding: 1.5px;
   box-shadow: 0 0 0 1.5px @bg-surface, 0 1px 4px rgba(15, 23, 42, 0.22);
+
+  &.is-coexisting {
+    right: auto;
+    left: -2px;
+  }
 }
 </style>

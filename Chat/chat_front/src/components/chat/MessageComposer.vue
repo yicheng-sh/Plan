@@ -132,7 +132,7 @@
                 :disabled="uploadingMedia"
                 @input="$emit('update:pendingCaption', ($event.target as HTMLInputElement).value)"
                 @keydown.enter="onCaptionEnter"
-                @keydown.esc.prevent="!uploadingMedia && $emit('clear-pending-file')"
+                @keydown.esc.stop.prevent="!uploadingMedia && $emit('clear-pending-file')"
               >
               <el-progress v-if="uploadingMedia" :percentage="uploadProgress" :stroke-width="5" />
             </div>
@@ -200,6 +200,10 @@
                   :maxlength="MAX_TEXT_LEN"
                   :placeholder="effectivePlaceholder"
                   @input="onTextareaInput"
+                  @click="updateSelectionSnapshot"
+                  @keyup="updateSelectionSnapshot"
+                  @select="updateSelectionSnapshot"
+                  @blur="updateSelectionSnapshot"
                   @compositionstart="onCompositionStart"
                   @compositionend="onCompositionEnd"
                   @keydown="onTextareaKeydown"
@@ -372,6 +376,18 @@ const isComposing = ref(false);
 const sendLaunching = ref(false);
 let lastCompositionEndAt = 0;
 let sendLaunchTimer: ReturnType<typeof setTimeout> | null = null;
+let lastSelectionRange: { start: number; end: number } | null = null;
+
+function updateSelectionSnapshot(): void {
+  const el = textareaRef.value;
+  if (!el) return;
+  if (typeof el.selectionStart === 'number' && typeof el.selectionEnd === 'number') {
+    lastSelectionRange = {
+      start: el.selectionStart,
+      end: el.selectionEnd
+    };
+  }
+}
 
 const replyTargetSummary = computed(() =>
   formatMessageQuoteSummary(props.replyTarget, (k, p) => (p ? t(k, p) : t(k)))
@@ -470,7 +486,9 @@ function autoResize(): void {
 }
 
 function onTextareaInput(event: Event): void {
-  const val = (event.target as HTMLTextAreaElement).value;
+  const el = event.target as HTMLTextAreaElement;
+  const val = el.value;
+  updateSelectionSnapshot();
   emit('update:draftText', val);
   emit('draft-input');
   void nextTick(autoResize);
@@ -547,14 +565,47 @@ function onTextareaPaste(event: ClipboardEvent): void {
 
 function handleEmojiPopoverShow(): void {
   emojiPickerRef.value?.refreshRecents();
+  if (!isCompactViewport.value) {
+    void nextTick(() => {
+      emojiPickerRef.value?.focusSearch();
+    });
+  }
 }
 
 function appendEmoji(emoji: string): void {
-  emit('update:draftText', props.draftText + emoji);
+  const current = props.draftText;
+  const el = textareaRef.value;
+  let start = current.length;
+  let end = current.length;
+
+  if (el && document.activeElement === el && typeof el.selectionStart === 'number' && typeof el.selectionEnd === 'number') {
+    start = Math.min(current.length, Math.max(0, el.selectionStart));
+    end = Math.min(current.length, Math.max(start, el.selectionEnd));
+  } else if (lastSelectionRange) {
+    start = Math.min(current.length, Math.max(0, lastSelectionRange.start));
+    end = Math.min(current.length, Math.max(start, lastSelectionRange.end));
+  } else if (el && typeof el.selectionStart === 'number' && typeof el.selectionEnd === 'number' && el.value === current) {
+    start = Math.min(current.length, Math.max(0, el.selectionStart));
+    end = Math.min(current.length, Math.max(start, el.selectionEnd));
+  }
+
+  const nextText = (current.slice(0, start) + emoji + current.slice(end)).slice(0, MAX_TEXT_LEN);
+  const nextCaret = Math.min(nextText.length, start + emoji.length);
+  lastSelectionRange = { start: nextCaret, end: nextCaret };
+
+  emit('update:draftText', nextText);
   emit('draft-input');
   void nextTick(() => {
     autoResize();
-    textareaRef.value?.focus();
+    const target = textareaRef.value;
+    if (target) {
+      target.focus();
+      try {
+        target.setSelectionRange(nextCaret, nextCaret);
+      } catch {
+        // ignore synthetic test environments without selection range support
+      }
+    }
   });
 }
 
@@ -580,6 +631,7 @@ function focusTextarea(): void {
 
 function clearTextarea(): void {
   isComposing.value = false;
+  lastSelectionRange = null;
   const el = textareaRef.value;
   if (el) {
     el.value = '';
@@ -591,8 +643,11 @@ function clearTextarea(): void {
 watch(
   () => props.draftText,
   (val) => {
-    if (val === '' && textareaRef.value && textareaRef.value.value !== '' && !isComposing.value) {
-      textareaRef.value.value = '';
+    if (val === '') {
+      lastSelectionRange = null;
+      if (textareaRef.value && textareaRef.value.value !== '' && !isComposing.value) {
+        textareaRef.value.value = '';
+      }
     }
     void nextTick(autoResize);
   }

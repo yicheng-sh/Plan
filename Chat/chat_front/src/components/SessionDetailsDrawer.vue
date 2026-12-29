@@ -48,6 +48,7 @@
             <div class="remark-input-row">
               <input
                 id="peer-remark-field"
+                ref="remarkInputRef"
                 v-model="remarkDraft"
                 type="text"
                 maxlength="32"
@@ -55,6 +56,7 @@
                 data-testid="peer-remark-input"
                 :placeholder="t('safety.remarkPlaceholder')"
                 @keydown.enter.prevent="handleSaveRemark"
+                @keydown="handleRemarkKeydown"
               >
               <button
                 type="button"
@@ -115,9 +117,17 @@
           <section class="safety-section">
             <div class="section-header">
               <span>{{ t('safety.safetyNumberLabel') }}</span>
-              <el-button v-if="safetyInfo" link type="primary" size="small" @click="copyDigits">
-                {{ t('safety.copyDigits') }}
-              </el-button>
+              <button
+                v-if="safetyInfo"
+                type="button"
+                class="copy-digits-chip"
+                :class="{ 'is-copied': digitsCopied }"
+                data-testid="copy-safety-digits-btn"
+                @click="copyDigits"
+              >
+                <ChatIcon :name="digitsCopied ? 'check' : 'copy'" :size="12" />
+                <span>{{ digitsCopied ? t('common.copied') : t('safety.copyDigits') }}</span>
+              </button>
             </div>
 
             <div
@@ -304,8 +314,8 @@
               @click="handleOpenSharedImage(msg)"
             >
               <img
-                v-if="!msg.isViewOnce && decryptedImageUrls[msg.id]"
-                :src="decryptedImageUrls[msg.id]"
+                v-if="!msg.isViewOnce && resolveSharedImageUrl(msg.id)"
+                :src="resolveSharedImageUrl(msg.id)"
                 :alt="msg.plaintextPayload.media?.name || ''"
                 loading="lazy"
                 decoding="async"
@@ -326,10 +336,26 @@
             </button>
           </div>
 
-          <!-- 文件与语音列表 -->
+          <!-- 文件、短视频与语音列表 -->
           <div v-else class="media-row-list">
             <div v-for="msg in mediaItems" :key="msg.id" class="media-row-item">
-              <div class="media-row-icon">
+              <div
+                v-if="mediaCategory === 'video' && msg.plaintextPayload.media?.thumb_b64"
+                class="media-row-thumb-wrap"
+                data-testid="shared-video-thumb"
+              >
+                <img
+                  :src="msg.plaintextPayload.media.thumb_b64"
+                  :alt="msg.plaintextPayload.media?.name || ''"
+                  loading="lazy"
+                  decoding="async"
+                  class="media-row-thumb"
+                >
+                <span class="media-row-play-badge" aria-hidden="true">
+                  <ChatIcon name="play" :size="10" />
+                </span>
+              </div>
+              <div v-else class="media-row-icon">
                 <ChatIcon
                   :name="mediaCategory === 'audio' ? 'mic' : mediaCategory === 'video' ? 'video' : 'file-text'"
                   :size="18"
@@ -385,7 +411,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -434,8 +460,15 @@ const safetyInfo = ref<SafetyNumberInfo | null>(null);
 const resettingSession = ref(false);
 const remarkEditing = ref(false);
 const remarkDraft = ref('');
+const remarkInputRef = ref<HTMLInputElement | null>(null);
+const digitsCopied = ref(false);
+let digitsCopiedTimer: ReturnType<typeof setTimeout> | null = null;
 let safetyRequestSeq = 0;
 let mediaRequestSeq = 0;
+
+function resolveSharedImageUrl(msgId: string): string {
+  return decryptedImageUrls[msgId] || getMediaObjectUrl(msgId) || '';
+}
 
 const currentRemark = computed(() => {
   if (!props.conversation || props.isSavedMessages) return '';
@@ -461,6 +494,18 @@ function toggleRemarkEditor(): void {
   remarkEditing.value = !remarkEditing.value;
   if (remarkEditing.value) {
     remarkDraft.value = currentRemark.value;
+    void nextTick(() => {
+      remarkInputRef.value?.focus();
+      remarkInputRef.value?.select();
+    });
+  }
+}
+
+function handleRemarkKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' || event.key === 'Esc') {
+    event.preventDefault();
+    event.stopPropagation();
+    remarkEditing.value = false;
   }
 }
 
@@ -665,9 +710,11 @@ async function handleOpenSharedImage(msg: LocalMessage): Promise<void> {
   const media = msg.plaintextPayload.media;
   if (!media || decryptingIds[msg.id]) return;
 
-  if (!msg.isViewOnce && decryptedImageUrls[msg.id]) {
+  const existingUrl = resolveSharedImageUrl(msg.id);
+  if (!msg.isViewOnce && existingUrl) {
+    decryptedImageUrls[msg.id] = existingUrl;
     emit('open-lightbox', {
-      url: decryptedImageUrls[msg.id],
+      url: existingUrl,
       fileName: media.name,
       viewOnce: false,
       message: msg
@@ -729,11 +776,21 @@ async function copyDigits(): Promise<void> {
   if (!safetyInfo.value) return;
   try {
     await navigator.clipboard.writeText(safetyInfo.value.groups.join(' '));
+    digitsCopied.value = true;
+    if (digitsCopiedTimer) clearTimeout(digitsCopiedTimer);
+    digitsCopiedTimer = setTimeout(() => {
+      digitsCopiedTimer = null;
+      digitsCopied.value = false;
+    }, 1600);
     ElMessage.success(t('safety.safetyCopied'));
   } catch {
     ElMessage.warning(t('common.clipboardDenied'));
   }
 }
+
+onBeforeUnmount(() => {
+  if (digitsCopiedTimer) clearTimeout(digitsCopiedTimer);
+});
 
 watch(
   () => [props.modelValue, props.conversation?.peerId, props.isSavedMessages],
@@ -1432,8 +1489,8 @@ watch(
 }
 
 .media-row-icon {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   border-radius: @radius-sm;
   background-color: @bg-subtle;
   color: @accent-color;
@@ -1441,6 +1498,77 @@ watch(
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.media-row-thumb-wrap {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: @radius-sm;
+  overflow: hidden;
+  background-color: #0f172a;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.media-row-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.media-row-play-badge {
+  position: absolute;
+  inset: auto 3px 3px auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.copy-digits-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid @border-color;
+  background-color: @bg-subtle;
+  color: @accent-color;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color @dur-fast ease,
+    border-color @dur-fast ease,
+    color @dur-fast ease,
+    transform @dur-fast @ease-spring;
+
+  &:hover {
+    background-color: @accent-soft;
+    border-color: rgba(59, 130, 246, 0.32);
+  }
+
+  &:active {
+    transform: scale(0.96);
+  }
+
+  &.is-copied {
+    background-color: @verified-bg;
+    border-color: rgba(16, 185, 129, 0.38);
+    color: @verified-color;
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
 }
 
 .media-row-info {

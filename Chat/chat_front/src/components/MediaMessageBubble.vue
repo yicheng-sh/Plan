@@ -46,12 +46,22 @@
 
         <div class="voice-body">
           <div
+            ref="waveformElRef"
             class="voice-waveform"
+            :class="{ 'is-scrubbing': isScrubbingWaveform }"
+            data-testid="voice-waveform-slider"
             role="slider"
+            tabindex="0"
+            :aria-label="t('media.voiceLabel')"
             :aria-valuenow="Math.round(audioProgressPct)"
             aria-valuemin="0"
             aria-valuemax="100"
             @click="handleSeekAudio"
+            @pointerdown="onWaveformPointerDown"
+            @pointermove="onWaveformPointerMove"
+            @pointerup="onWaveformPointerUp"
+            @pointercancel="onWaveformPointerUp"
+            @keydown="handleVoiceWaveformKeydown"
           >
             <span
               v-for="(barPct, idx) in waveformBars"
@@ -82,6 +92,7 @@
     <template v-else-if="message.contentType === 'video' && media">
       <div v-if="previewUrl && !videoCodecUnsupported" class="video-player-frame" data-testid="inline-video-wrap">
         <video
+          ref="inlineVideoRef"
           :src="previewUrl"
           :poster="media.thumb_b64 || undefined"
           controls
@@ -89,6 +100,9 @@
           autoplay
           class="inline-video-player"
           data-testid="inline-video-player"
+          @play="handleInlineVideoPlay"
+          @pause="handleInlineVideoPause"
+          @ended="handleInlineVideoPause"
           @error="handleVideoCodecError"
         />
       </div>
@@ -211,7 +225,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ChatIcon from '@/components/ChatIcon.vue';
 import FormattedMessageText from '@/components/chat/FormattedMessageText.vue';
@@ -225,8 +239,10 @@ import {
   formatFileSize
 } from '@/crypto/mediaCrypto';
 import {
+  claimActiveMediaPlayback,
   getMediaObjectUrl,
-  registerMediaObjectUrl
+  registerMediaObjectUrl,
+  releaseActiveMediaPlayback
 } from '@/utils/mediaUrlRegistry';
 import { shimmerMediaIds, triggerMediaShimmer } from '@/utils/visualTrust';
 import { extractApiErrorMessage } from '@/api/http';
@@ -251,6 +267,27 @@ const loading = ref(false);
 const progress = ref(0);
 const errorMsg = ref('');
 const videoCodecUnsupported = ref(false);
+const inlineVideoRef = ref<HTMLVideoElement | null>(null);
+const waveformElRef = ref<HTMLElement | null>(null);
+const isScrubbingWaveform = ref(false);
+let activeScrubPointerId: number | null = null;
+
+watch(
+  () => (props.message.isViewOnce ? '' : (getMediaObjectUrl(props.message.id) ?? '')),
+  (cachedUrl) => {
+    if (previewUrl.value !== cachedUrl) {
+      previewUrl.value = cachedUrl;
+      if (!cachedUrl && audioEl) {
+        audioEl.pause();
+        audioEl.src = '';
+        audioEl = null;
+        audioPlaying.value = false;
+        audioCurrentSec.value = 0;
+      }
+    }
+  },
+  { immediate: true }
+);
 
 // Voice note player state
 const PLAYBACK_RATES = [1, 1.5, 2] as const;
@@ -353,12 +390,17 @@ function attachAudioElement(url: string): HTMLAudioElement {
   el.onended = () => {
     audioPlaying.value = false;
     audioCurrentSec.value = 0;
+    releaseActiveMediaPlayback(props.message.id);
   };
   el.onpause = () => {
     audioPlaying.value = false;
+    releaseActiveMediaPlayback(props.message.id);
   };
   el.onplay = () => {
     audioPlaying.value = true;
+    claimActiveMediaPlayback(props.message.id, () => {
+      el.pause();
+    });
   };
   audioEl = el;
   return el;
@@ -385,6 +427,9 @@ async function handleToggleVoice(): Promise<void> {
       triggerMediaShimmer(props.message.id);
     }
     const el = attachAudioElement(url);
+    claimActiveMediaPlayback(props.message.id, () => {
+      el.pause();
+    });
     await el.play();
   } catch (err) {
     errorMsg.value = extractApiErrorMessage(err, t('media.decryptAudioFailed'));
@@ -419,8 +464,19 @@ async function handlePlayEncryptedVideo(): Promise<void> {
   }
 }
 
+function handleInlineVideoPlay(): void {
+  claimActiveMediaPlayback(props.message.id, () => {
+    inlineVideoRef.value?.pause();
+  });
+}
+
+function handleInlineVideoPause(): void {
+  releaseActiveMediaPlayback(props.message.id);
+}
+
 function handleVideoCodecError(): void {
   videoCodecUnsupported.value = true;
+  releaseActiveMediaPlayback(props.message.id);
   logger.warn('media', 'video_codec_fallback', '当前浏览器不支持直接解码该视频格式，已切换为本地保存回退', {
     client_msg_id: props.message.id,
     mime: media.value?.mime
@@ -437,16 +493,79 @@ function handleSaveDecryptedVideo(): void {
   document.body.removeChild(a);
 }
 
-function handleSeekAudio(event: MouseEvent): void {
-  if (!audioEl) return;
+function seekAudioToRatio(ratio: number): void {
   const total = audioDurationSec.value || media.value?.duration_sec || 0;
   if (total <= 0) return;
-  const target = event.currentTarget as HTMLElement;
+  const clampedRatio = Math.min(1, Math.max(0, ratio));
+  const nextTime = clampedRatio * total;
+  if (!audioEl) {
+    const cached = previewUrl.value || getMediaObjectUrl(props.message.id);
+    if (cached) {
+      attachAudioElement(cached);
+    }
+  }
+  if (audioEl) {
+    audioEl.currentTime = nextTime;
+  }
+  audioCurrentSec.value = nextTime;
+}
+
+function seekAudioByClientX(target: HTMLElement, clientX: number): void {
   const rect = target.getBoundingClientRect();
   if (rect.width <= 0) return;
-  const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-  audioEl.currentTime = ratio * total;
-  audioCurrentSec.value = audioEl.currentTime;
+  seekAudioToRatio((clientX - rect.left) / rect.width);
+}
+
+function handleSeekAudio(event: MouseEvent): void {
+  seekAudioByClientX(event.currentTarget as HTMLElement, event.clientX);
+}
+
+function onWaveformPointerDown(event: PointerEvent): void {
+  if (event.button !== 0) return;
+  const el = event.currentTarget as HTMLElement;
+  activeScrubPointerId = event.pointerId;
+  isScrubbingWaveform.value = true;
+  el.setPointerCapture?.(event.pointerId);
+  seekAudioByClientX(el, event.clientX);
+}
+
+function onWaveformPointerMove(event: PointerEvent): void {
+  if (!isScrubbingWaveform.value || event.pointerId !== activeScrubPointerId) return;
+  seekAudioByClientX(event.currentTarget as HTMLElement, event.clientX);
+}
+
+function onWaveformPointerUp(event: PointerEvent): void {
+  if (event.pointerId !== activeScrubPointerId) return;
+  const el = event.currentTarget as HTMLElement;
+  if (el.hasPointerCapture?.(event.pointerId)) {
+    el.releasePointerCapture(event.pointerId);
+  }
+  activeScrubPointerId = null;
+  isScrubbingWaveform.value = false;
+}
+
+function handleVoiceWaveformKeydown(event: KeyboardEvent): void {
+  if (event.key === ' ' || event.key === 'Enter') {
+    event.preventDefault();
+    void handleToggleVoice();
+    return;
+  }
+  const total = audioDurationSec.value || media.value?.duration_sec || 0;
+  if (total <= 0) return;
+  const stepSec = Math.max(1, Math.min(5, total * 0.1));
+  if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    seekAudioToRatio((audioCurrentSec.value + stepSec) / total);
+  } else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+    event.preventDefault();
+    seekAudioToRatio((audioCurrentSec.value - stepSec) / total);
+  } else if (event.key === 'Home') {
+    event.preventDefault();
+    seekAudioToRatio(0);
+  } else if (event.key === 'End') {
+    event.preventDefault();
+    seekAudioToRatio(1);
+  }
 }
 
 async function handleLoadImage(): Promise<void> {
@@ -524,16 +643,11 @@ async function handleDownloadFile(): Promise<void> {
   }
 }
 
-onMounted(() => {
-  if (!props.message.isViewOnce && (props.message.contentType === 'image' || props.message.contentType === 'audio')) {
-    const cached = getMediaObjectUrl(props.message.id);
-    if (cached) {
-      previewUrl.value = cached;
-    }
-  }
-});
-
 onBeforeUnmount(() => {
+  releaseActiveMediaPlayback(props.message.id);
+  if (inlineVideoRef.value) {
+    inlineVideoRef.value.pause();
+  }
   if (audioEl) {
     audioEl.pause();
     audioEl.src = '';
@@ -721,12 +835,25 @@ onBeforeUnmount(() => {
 }
 
 .voice-waveform {
-  height: 22px;
+  height: 24px;
   display: flex;
   align-items: center;
   gap: 3px;
   cursor: pointer;
-  padding: 1px 0;
+  padding: 2px 3px;
+  border-radius: 6px;
+  touch-action: none;
+  transition: background-color @dur-fast ease;
+
+  &:hover,
+  &.is-scrubbing {
+    background-color: rgba(59, 130, 246, 0.08);
+  }
+
+  &:focus-visible {
+    outline: 2px solid @accent-color;
+    outline-offset: 2px;
+  }
 }
 
 .wave-bar {

@@ -94,6 +94,7 @@ import type { InputInstance } from 'element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import ChatIcon from '@/components/ChatIcon.vue';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
+import { pauseActiveMediaPlayback } from '@/utils/mediaUrlRegistry';
 import { MAX_LOCK_FAILED_ATTEMPTS } from '@/utils/privacyLock';
 
 const SHAKE_DURATION_MS = 380;
@@ -146,6 +147,7 @@ watch(
   isLocked,
   (locked) => {
     if (locked) {
+      pauseActiveMediaPlayback();
       focusUnlockInput();
     } else {
       clearShakeTimer();
