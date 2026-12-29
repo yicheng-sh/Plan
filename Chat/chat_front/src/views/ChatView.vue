@@ -207,6 +207,7 @@ function handleOpenImportFromConflict(): void {
 }
 
 function handleBrowserOnline(): void {
+  void store.dispatch('syncRemoteContactsIfNeeded');
   void store.dispatch('flushQueuedMessages');
 }
 
@@ -259,12 +260,16 @@ onMounted(async () => {
   window.addEventListener('focus', handleSyncReadState);
   try {
     await store.dispatch('initCryptoKeys');
-    await store.dispatch('loadWorkspaceData');
-    store.dispatch('connectWebSocket');
   } catch (err) {
     ElMessage.error(extractApiErrorMessage(err, t('account.workspaceInitFailed')));
+    logger.warn('chat_view', 'init_crypto', '初始化加密密钥失败', undefined, err);
+  }
+  try {
+    await store.dispatch('loadWorkspaceData');
+  } catch (err) {
     logger.warn('chat_view', 'init_workspace', '初始化工作区失败', undefined, err);
   }
+  store.dispatch('connectWebSocket');
 });
 
 onBeforeUnmount(() => {

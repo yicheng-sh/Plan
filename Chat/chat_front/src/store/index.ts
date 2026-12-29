@@ -73,6 +73,7 @@ import type {
   AuthResponse,
   LoginPayload,
   RegisterPayload,
+  TokenPair,
   UpdateProfilePayload,
   UserProfile
 } from '@/types/auth';
@@ -139,6 +140,32 @@ const sendTimeoutRetryCounts = new Map<string, number>();
 const sendTimeoutTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let flushQueueInFlight: Promise<void> | null = null;
 let flushQueuePendingRerun = false;
+let remoteContactsLoaded = false;
+
+function cancelMessageRetryTracking(clientMsgId: string): void {
+  sendTimeoutRetryCounts.delete(clientMsgId);
+  const timer = sendTimeoutTimers.get(clientMsgId);
+  if (timer) {
+    clearTimeout(timer);
+    sendTimeoutTimers.delete(clientMsgId);
+  }
+  chatWSClient.cancelPendingSend(clientMsgId);
+}
+
+async function terminateActiveCallWithPeer(peerId: number): Promise<void> {
+  const callEngine = useWebRTCCall();
+  if (
+    callEngine.session.peerId === peerId &&
+    callEngine.session.state !== 'idle' &&
+    callEngine.session.state !== 'ended'
+  ) {
+    if (callEngine.session.state === 'incoming') {
+      await callEngine.declineIncomingCall();
+    } else {
+      await callEngine.hangupCall();
+    }
+  }
+}
 
 function clearSendTimeoutTracking(): void {
   for (const timer of sendTimeoutTimers.values()) {
@@ -348,6 +375,10 @@ export const store = createStore<RootState>({
       state.accessToken = payload.tokens.access_token;
       tokenStorage.setTokens(payload.tokens);
     },
+    SET_TOKENS(state, tokens: TokenPair) {
+      state.accessToken = tokens.access_token;
+      tokenStorage.setTokens(tokens);
+    },
     SET_USER(state, user: UserProfile | null) {
       state.user = user;
     },
@@ -370,6 +401,7 @@ export const store = createStore<RootState>({
       state.typingByPeer = {};
       state.presenceByPeer = {};
       state.wsState = 'disconnected';
+      remoteContactsLoaded = false;
       tokenStorage.clearTokens();
     },
     SET_INITIALIZED(state, value: boolean) {
@@ -475,6 +507,12 @@ export const store = createStore<RootState>({
       commit('SET_AUTH_SESSION', res);
       logger.info('store', 'login', '账号登录成功', { user_id: res.user.id });
       return res.user;
+    },
+    rotateSessionTokens({ commit }, tokens: TokenPair): void {
+      if (!tokens?.access_token || !tokens?.refresh_token) return;
+      commit('SET_TOKENS', tokens);
+      chatWSClient.reconnectWithFreshToken();
+      logger.info('store', 'rotate_tokens', '已切换至新版本会话令牌并重连实时通道');
     },
     async restoreSession({ commit, dispatch, state }): Promise<boolean> {
       const hasToken = Boolean(state.accessToken || tokenStorage.getRefreshToken());
@@ -730,6 +768,9 @@ export const store = createStore<RootState>({
             if (state.activePeerId !== null) {
               chatWSClient.queryPresence(state.activePeerId);
             }
+            if (!remoteContactsLoaded) {
+              void dispatch('syncRemoteContactsIfNeeded');
+            }
             void dispatch('flushQueuedMessages');
           }
         },
@@ -787,21 +828,67 @@ export const store = createStore<RootState>({
       if (!userId) return;
 
       const dao = getConversationDAO(userId);
-      const [contacts, reqList] = await Promise.all([
-        fetchContacts(),
-        fetchFriendRequests().catch(() => ({ incoming: [], outgoing: [] }))
-      ]);
-      commit('SET_CONTACTS', contacts);
-      commit('SET_FRIEND_REQUESTS', reqList);
+      const msgDAO = getMessageDAO(userId);
 
-      await dao.syncExistingPeerProfiles(contacts);
-      const conversations = await syncConversationRemarks(userId);
-      commit('SET_CONVERSATIONS', conversations);
-      logger.info('store', 'load_workspace', '已加载联系人、好友申请与本地会话列表', {
-        contact_count: contacts.length,
-        incoming_requests: reqList.incoming.length,
-        conversation_count: conversations.length
-      });
+      // 1. Recover any in-flight 'sending' messages interrupted by a page reload into FIFO 'queued',
+      // and hydrate local IndexedDB conversations immediately so offline startup always works.
+      const recoveredCount = await msgDAO.recoverInterruptedSendingToQueued();
+      if (recoveredCount > 0) {
+        logger.info('store', 'recover_sending', '已将上次中断的发送中消息恢复至保序待发队列', {
+          recovered_count: recoveredCount
+        });
+      }
+      const localConversations = await syncConversationRemarks(userId);
+      commit('SET_CONVERSATIONS', localConversations);
+
+      // 2. Sync remote contacts & friend requests gracefully without blocking offline startup.
+      try {
+        const [contacts, reqList] = await Promise.all([
+          fetchContacts(),
+          fetchFriendRequests().catch(() => ({ incoming: [], outgoing: [] }))
+        ]);
+        if (state.user?.id !== userId) return;
+        remoteContactsLoaded = true;
+        commit('SET_CONTACTS', contacts);
+        commit('SET_FRIEND_REQUESTS', reqList);
+
+        await dao.syncExistingPeerProfiles(contacts);
+        const refreshedConversations = await syncConversationRemarks(userId);
+        commit('SET_CONVERSATIONS', refreshedConversations);
+        logger.info('store', 'load_workspace', '已加载联系人、好友申请与本地会话列表', {
+          contact_count: contacts.length,
+          incoming_requests: reqList.incoming.length,
+          conversation_count: refreshedConversations.length
+        });
+      } catch (err) {
+        remoteContactsLoaded = false;
+        logger.warn(
+          'store',
+          'load_workspace_offline',
+          '当前网络不可用，已先加载本地加密会话缓存并等待重连同步联系人',
+          { conversation_count: localConversations.length },
+          err
+        );
+      }
+    },
+    async syncRemoteContactsIfNeeded({ commit, state }): Promise<void> {
+      const userId = state.user?.id;
+      if (!userId || remoteContactsLoaded) return;
+      try {
+        const [contacts, reqList] = await Promise.all([
+          fetchContacts(),
+          fetchFriendRequests().catch(() => ({ incoming: [], outgoing: [] }))
+        ]);
+        if (state.user?.id !== userId) return;
+        remoteContactsLoaded = true;
+        commit('SET_CONTACTS', contacts);
+        commit('SET_FRIEND_REQUESTS', reqList);
+        const dao = getConversationDAO(userId);
+        await dao.syncExistingPeerProfiles(contacts);
+        commit('SET_CONVERSATIONS', await syncConversationRemarks(userId));
+      } catch {
+        // remain flagged for retry on next online/ws reconnect
+      }
     },
     async loadFriendRequests({ commit, state }): Promise<void> {
       if (!state.user?.id) return;
@@ -1195,6 +1282,7 @@ export const store = createStore<RootState>({
       if (!me || payload.messageIds.length === 0) return 0;
 
       for (const id of payload.messageIds) {
+        cancelMessageRetryTracking(id);
         revokeMediaObjectUrl(id);
       }
       const msgDAO = getMessageDAO(me.id);
@@ -2570,6 +2658,7 @@ export const store = createStore<RootState>({
       const me = state.user;
       if (!me || message.direction !== 'out') return;
 
+      cancelMessageRetryTracking(message.id);
       if (message.peerId !== me.id) {
         chatWSClient.sendRevoke({
           peer_id: message.peerId,
@@ -2584,12 +2673,14 @@ export const store = createStore<RootState>({
       const unpinned = await convDAO.clearPinnedMessageIfMatches(message.peerId, [message.id]);
       const updatedList = await refreshPeerMessageWindow(commit, state, me.id, message.peerId, 0);
 
-      const last = updatedList[updatedList.length - 1];
-      if (last && last.id === message.id) {
+      const latestNonSystem = [...updatedList]
+        .reverse()
+        .find((m) => m.contentType !== 'system');
+      if (latestNonSystem && latestNonSystem.id === message.id) {
         await convDAO.touchWithMessage({
           peerId: message.peerId,
           preview: tr('system.previewRevokedSelf'),
-          timestamp: last.createdAt,
+          timestamp: latestNonSystem.createdAt,
           incrementUnread: false
         });
         commit('SET_CONVERSATIONS', await convDAO.listSorted());
@@ -2616,12 +2707,14 @@ export const store = createStore<RootState>({
         const unpinned = await convDAO.clearPinnedMessageIfMatches(revoked.peerId, [revoked.id]);
         const updatedList = await refreshPeerMessageWindow(commit, state, me.id, revoked.peerId, 0);
 
-        const last = updatedList[updatedList.length - 1];
-        if (last && last.id === revoked.id) {
+        const latestNonSystem = [...updatedList]
+          .reverse()
+          .find((m) => m.contentType !== 'system');
+        if (latestNonSystem && latestNonSystem.id === revoked.id) {
           await convDAO.touchWithMessage({
             peerId: revoked.peerId,
             preview: tr('system.previewRevokedPeer'),
-            timestamp: last.createdAt,
+            timestamp: latestNonSystem.createdAt,
             incrementUnread: false
           });
           commit('SET_CONVERSATIONS', await convDAO.listSorted());
@@ -2742,6 +2835,7 @@ export const store = createStore<RootState>({
       const msgDAO = getMessageDAO(userId);
       const existingIds = await msgDAO.listIdsByPeer(peerId);
       for (const id of existingIds) {
+        cancelMessageRetryTracking(id);
         revokeMediaObjectUrl(id);
       }
       await dao.deleteLocal(peerId);
@@ -2761,6 +2855,7 @@ export const store = createStore<RootState>({
       const msgDAO = getMessageDAO(userId);
       const existingIds = await msgDAO.listIdsByPeer(peerId);
       for (const id of existingIds) {
+        cancelMessageRetryTracking(id);
         revokeMediaObjectUrl(id);
       }
       await msgDAO.deleteAllForPeer(peerId);
@@ -2818,7 +2913,7 @@ export const store = createStore<RootState>({
       });
     },
     async setContactBlocked(
-      { commit, state },
+      { commit, dispatch, state },
       payload: { peerId: number; blocked: boolean }
     ): Promise<ContactItem> {
       const nextStatus: ContactStatus = payload.blocked
@@ -2832,6 +2927,18 @@ export const store = createStore<RootState>({
           ? state.contacts.map((c, idx) => (idx === existsIdx ? updated : c))
           : [updated, ...state.contacts];
       commit('SET_CONTACTS', nextContacts);
+
+      if (payload.blocked) {
+        await terminateActiveCallWithPeer(payload.peerId);
+        const typingTimer = typingClearTimers.get(payload.peerId);
+        if (typingTimer) {
+          clearTimeout(typingTimer);
+          typingClearTimers.delete(payload.peerId);
+        }
+        commit('SET_PEER_TYPING', { peerId: payload.peerId, isTyping: false });
+        void dispatch('loadFriendRequests').catch(() => undefined);
+      }
+
       logger.info('store', 'set_contact_blocked', '已更新联系人拉黑状态', {
         peer_id: payload.peerId,
         blocked: payload.blocked
@@ -2840,6 +2947,25 @@ export const store = createStore<RootState>({
     },
     async removeContact({ commit, state }, peerId: number): Promise<void> {
       await deleteContact(peerId);
+      await terminateActiveCallWithPeer(peerId);
+      const typingTimer = typingClearTimers.get(peerId);
+      if (typingTimer) {
+        clearTimeout(typingTimer);
+        typingClearTimers.delete(peerId);
+      }
+      commit('SET_PEER_TYPING', { peerId, isTyping: false });
+
+      if (state.user) {
+        const msgDAO = getMessageDAO(state.user.id);
+        const cancelledIds = await msgDAO.cancelPendingOutgoingForPeer(peerId);
+        for (const id of cancelledIds) {
+          cancelMessageRetryTracking(id);
+        }
+        if (cancelledIds.length > 0 && state.messagesByPeer[peerId]) {
+          await refreshPeerMessageWindow(commit, state, state.user.id, peerId, 0);
+        }
+      }
+
       const signalProvider = getActiveSignalProvider();
       if (signalProvider) {
         try {

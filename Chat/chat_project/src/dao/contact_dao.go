@@ -119,10 +119,27 @@ func (d *GormContactDAO) AddIdempotent(ctx context.Context, userID, peerID uint6
 }
 
 // UpdateStatus updates status between normal (1) and blocked (2).
-// If blocking a non-contact, creates a blocked contact row inside the transaction.
+// If blocking a non-contact, creates a blocked contact row inside the transaction,
+// and atomically rejects any pending friend requests in either direction between the pair.
 func (d *GormContactDAO) UpdateStatus(ctx context.Context, userID, peerID uint64, status int8) (*http_model.Contact, error) {
 	var contact http_model.Contact
 	err := d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		rejectPendingBetweenPair := func() error {
+			if status != http_model.ContactStatusBlocked || !tx.Migrator().HasTable(&http_model.FriendRequest{}) {
+				return nil
+			}
+			now := time.Now()
+			return tx.Model(&http_model.FriendRequest{}).
+				Where(
+					"((from_user_id = ? AND to_user_id = ?) OR (from_user_id = ? AND to_user_id = ?)) AND status = ?",
+					userID, peerID, peerID, userID, http_model.FriendRequestStatusPending,
+				).
+				Updates(map[string]interface{}{
+					"status":     http_model.FriendRequestStatusRejected,
+					"updated_at": now,
+				}).Error
+		}
+
 		err := tx.Where("user_id = ? AND peer_id = ?", userID, peerID).First(&contact).Error
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -132,20 +149,22 @@ func (d *GormContactDAO) UpdateStatus(ctx context.Context, userID, peerID uint64
 						PeerID: peerID,
 						Status: http_model.ContactStatusBlocked,
 					}
-					return tx.Create(&contact).Error
+					if err := tx.Create(&contact).Error; err != nil {
+						return err
+					}
+					return rejectPendingBetweenPair()
 				}
 				return ErrContactNotFound
 			}
 			return err
 		}
-		if contact.Status == status {
-			return nil
+		if contact.Status != status {
+			if err := tx.Model(&contact).Update("status", status).Error; err != nil {
+				return err
+			}
+			contact.Status = status
 		}
-		if err := tx.Model(&contact).Update("status", status).Error; err != nil {
-			return err
-		}
-		contact.Status = status
-		return nil
+		return rejectPendingBetweenPair()
 	})
 	if err != nil {
 		return nil, err

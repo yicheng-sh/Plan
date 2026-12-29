@@ -211,6 +211,45 @@ export class MessageDAO {
       .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   }
 
+  /**
+   * Recovers outgoing messages stranded in transient `'sending'` status after a tab reload or crash
+   * back into `'queued'` while strictly preserving `pendingEnvelope` so Double Ratchet never double-encrypts.
+   */
+  async recoverInterruptedSendingToQueued(): Promise<number> {
+    const stranded = await this.db.messages.where('status').equals('sending').toArray();
+    const outgoing = stranded.filter((m) => m.direction === 'out');
+    if (outgoing.length === 0) return 0;
+    await this.db.transaction('rw', this.db.messages, async () => {
+      for (const msg of outgoing) {
+        await this.db.messages.update(msg.id, { status: 'queued' });
+      }
+    });
+    return outgoing.length;
+  }
+
+  /**
+   * Cancels any queued or in-flight outgoing messages for a removed contact so auto-resend
+   * never initiates a fresh X3DH handshake with a deleted peer.
+   */
+  async cancelPendingOutgoingForPeer(peerId: number): Promise<string[]> {
+    const rows = await this.db.messages.where('peerId').equals(peerId).toArray();
+    const pending = rows.filter(
+      (m) => m.direction === 'out' && (m.status === 'queued' || m.status === 'sending')
+    );
+    if (pending.length === 0) return [];
+    const cancelledIds: string[] = [];
+    await this.db.transaction('rw', this.db.messages, async () => {
+      for (const msg of pending) {
+        await this.db.messages.update(msg.id, {
+          status: 'failed',
+          pendingEnvelope: null
+        });
+        cancelledIds.push(msg.id);
+      }
+    });
+    return cancelledIds;
+  }
+
   async updateCryptoProof(id: string, cryptoProof: MessageCryptoProof): Promise<void> {
     await this.db.messages.update(id, { cryptoProof });
   }
@@ -332,6 +371,7 @@ export class MessageDAO {
     const revoked: LocalMessage = {
       ...existing,
       status: 'revoked',
+      pendingEnvelope: null,
       cryptoProof: undefined,
       plaintextPayload: {
         v: 1,
@@ -357,6 +397,8 @@ export class MessageDAO {
     const consumed: LocalMessage = {
       ...existing,
       viewOnceConsumed: true,
+      pendingEnvelope: null,
+      cryptoProof: undefined,
       plaintextPayload: {
         ...existing.plaintextPayload,
         media: undefined

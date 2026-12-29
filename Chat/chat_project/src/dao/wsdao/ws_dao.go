@@ -71,7 +71,8 @@ func (d *GormWSDAO) GetUserPrivacy(ctx context.Context, userID uint64) (UserPriv
 	}, nil
 }
 
-// SaveOfflineMessage stores an encrypted envelope idempotently by (sender_id, client_msg_id).
+// SaveOfflineMessage stores an encrypted envelope idempotently by (sender_id, receiver_id, client_msg_id, envelope_type).
+// For control events (EnvelopeTypeControl), updates ciphertext in place if an updated control state arrives.
 func (d *GormWSDAO) SaveOfflineMessage(ctx context.Context, msg *webSocket_model.OfflineMessage) (*webSocket_model.OfflineMessage, bool, error) {
 	var saved webSocket_model.OfflineMessage
 	var inserted bool
@@ -82,6 +83,12 @@ func (d *GormWSDAO) SaveOfflineMessage(ctx context.Context, msg *webSocket_model
 				msg.SenderID, msg.ReceiverID, msg.ClientMsgID, msg.EnvelopeType).
 				First(&saved).Error
 			if err == nil {
+				if msg.EnvelopeType == webSocket_model.EnvelopeTypeControl && saved.Ciphertext != msg.Ciphertext {
+					if upErr := tx.Model(&saved).Update("ciphertext", msg.Ciphertext).Error; upErr != nil {
+						return upErr
+					}
+					saved.Ciphertext = msg.Ciphertext
+				}
 				inserted = false
 				return nil
 			}
@@ -93,6 +100,12 @@ func (d *GormWSDAO) SaveOfflineMessage(ctx context.Context, msg *webSocket_model
 		saved = *msg
 		if err := tx.Create(&saved).Error; err != nil {
 			if isUniqueErr(err) && msg.ClientMsgID != "" {
+				if fetchErr := tx.Where("sender_id = ? AND receiver_id = ? AND client_msg_id = ? AND envelope_type = ?",
+					msg.SenderID, msg.ReceiverID, msg.ClientMsgID, msg.EnvelopeType).
+					First(&saved).Error; fetchErr == nil {
+					inserted = false
+					return nil
+				}
 				if fetchErr := tx.Where("server_msg_id = ?", msg.ServerMsgID).First(&saved).Error; fetchErr == nil {
 					inserted = false
 					return nil

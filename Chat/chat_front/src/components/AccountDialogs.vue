@@ -501,10 +501,13 @@ async function handleChangePassword(): Promise<void> {
 
   savingPassword.value = true;
   try {
-    await changePassword({
+    const res = await changePassword({
       old_password: passwordForm.old_password,
       new_password: passwordForm.new_password
     });
+    if (res?.tokens?.access_token) {
+      await store.dispatch('rotateSessionTokens', res.tokens);
+    }
     ElMessage.success(t('account.pwdChanged'));
     passwordVisible.value = false;
   } catch (err) {

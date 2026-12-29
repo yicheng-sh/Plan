@@ -45,17 +45,22 @@ func SetupRouter(deps Dependencies) (*gin.Engine, error) {
 	// Prometheus metrics endpoint (also whitelisted)
 	r.GET("/metrics", metrics.Handler())
 
+	var tokenValidator middleware.AccessTokenStateValidator
+	if deps.AuthService != nil {
+		tokenValidator = deps.AuthService
+	}
+
 	// WebSocket gateway endpoint (/ws?token=<JWT>)
 	if deps.WSHub != nil && deps.WSService != nil {
 		wsCtl := websocket_controller.NewWSController(deps.WSService)
-		wsHandler := theWebsocket.NewWSHandler(deps.WSHub, wsCtl, deps.JWTManager)
+		wsHandler := theWebsocket.NewWSHandler(deps.WSHub, wsCtl, deps.JWTManager, tokenValidator)
 		r.GET("/ws", wsHandler.ServeWS)
 	}
 
 	// API v1 group protected by global rate limiter + JWT whitelist middleware
 	v1 := r.Group("/api/v1")
 	v1.Use(deps.RateLimiter.LimitByIP("api", deps.Config.RateLimit.APIMaxRequests, deps.Config.RateLimit.APIWindowSeconds))
-	v1.Use(middleware.AuthMiddleware(deps.JWTManager, deps.Config.JWT.Whitelist))
+	v1.Use(middleware.AuthMiddleware(deps.JWTManager, deps.Config.JWT.Whitelist, tokenValidator))
 
 	handlers := httprouter.Handlers{
 		Health: http_controller.NewHealthController(),

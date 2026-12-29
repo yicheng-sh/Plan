@@ -105,8 +105,11 @@ describe('V1.6 Stage 2: In-Bubble Encrypted Video Player & Contact QR Card/Scann
 
     // 2. Click poster -> verifies SHA-256 & decrypts AES-256-GCM -> mounts inline <video> player
     posterBtn.click();
-    await new Promise((resolve) => setTimeout(resolve, 25));
-    await nextTick();
+    for (let tick = 0; tick < 20; tick += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await nextTick();
+      if (mountEl.querySelector('[data-testid="inline-video-player"]')) break;
+    }
 
     const videoEl = mountEl.querySelector('[data-testid="inline-video-player"]') as HTMLVideoElement;
     expect(videoEl).toBeTruthy();

@@ -24,8 +24,9 @@ var (
 )
 
 type AuthService struct {
-	userDAO    dao.UserDAO
-	jwtManager *utils.JWTManager
+	userDAO           dao.UserDAO
+	jwtManager        *utils.JWTManager
+	onPasswordChanged func(ctx context.Context, userID uint64)
 }
 
 func NewAuthService(userDAO dao.UserDAO, jwtManager *utils.JWTManager) *AuthService {
@@ -33,6 +34,26 @@ func NewAuthService(userDAO dao.UserDAO, jwtManager *utils.JWTManager) *AuthServ
 		userDAO:    userDAO,
 		jwtManager: jwtManager,
 	}
+}
+
+func (s *AuthService) SetOnPasswordChanged(fn func(ctx context.Context, userID uint64)) {
+	s.onPasswordChanged = fn
+}
+
+// ValidateAccessTokenState checks that the authenticated user still exists and their JWT token_version
+// matches the live database token_version (immediately revoking access after account deletion or password change).
+func (s *AuthService) ValidateAccessTokenState(ctx context.Context, userID uint64, tokenVersion uint64) bool {
+	if s == nil || s.userDAO == nil || userID == 0 {
+		return false
+	}
+	user, err := s.userDAO.FindByID(ctx, userID)
+	if err != nil || user == nil {
+		return false
+	}
+	if tokenVersion == 0 {
+		tokenVersion = 1
+	}
+	return tokenVersion == effectiveUserTokenVersion(user)
 }
 
 func effectiveUserTokenVersion(user *http_model.User) uint64 {
@@ -235,20 +256,20 @@ func (s *AuthService) Refresh(ctx context.Context, req http_model.RefreshTokenRe
 	}, nil
 }
 
-func (s *AuthService) ChangePassword(ctx context.Context, userID uint64, req http_model.ChangePasswordRequest) error {
+func (s *AuthService) ChangePassword(ctx context.Context, userID uint64, req http_model.ChangePasswordRequest) (*http_model.TokenPair, error) {
 	if len(req.NewPassword) < 8 {
-		return ErrWeakPassword
+		return nil, ErrWeakPassword
 	}
 	if req.OldPassword == req.NewPassword {
-		return ErrSamePassword
+		return nil, ErrSamePassword
 	}
 
 	user, err := s.userDAO.FindByID(ctx, userID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !utils.VerifyPassword(user.PasswordHash, req.OldPassword) {
-		return ErrOldPasswordMismatch
+		return nil, ErrOldPasswordMismatch
 	}
 
 	newHash, err := utils.HashPassword(req.NewPassword)
@@ -261,7 +282,7 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uint64, req htt
 				"user_id", userID,
 			)
 		}
-		return err
+		return nil, err
 	}
 
 	if err := s.userDAO.UpdatePasswordHash(ctx, userID, newHash); err != nil {
@@ -273,15 +294,46 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uint64, req htt
 				"user_id", userID,
 			)
 		}
-		return err
+		return nil, err
+	}
+
+	nextVersion := effectiveUserTokenVersion(user) + 1
+	if updatedUser, findErr := s.userDAO.FindByID(ctx, userID); findErr == nil && updatedUser != nil {
+		nextVersion = effectiveUserTokenVersion(updatedUser)
+	}
+
+	if s.onPasswordChanged != nil {
+		s.onPasswordChanged(ctx, userID)
+	}
+
+	var rotated *http_model.TokenPair
+	if s.jwtManager != nil {
+		accessToken, refreshToken, expiresIn, tokErr := s.jwtManager.GenerateTokenPair(user.ID, user.Username, nextVersion)
+		if tokErr != nil {
+			if global.Logger != nil {
+				global.Logger.Errorw("修改密码后签发轮换令牌失败",
+					"module", "auth",
+					"op", "change_password",
+					"err", tokErr,
+					"user_id", userID,
+				)
+			}
+			return nil, tokErr
+		}
+		rotated = &http_model.TokenPair{
+			AccessToken:  accessToken,
+			RefreshToken: refreshToken,
+			ExpiresIn:    expiresIn,
+		}
 	}
 
 	if global.Logger != nil {
-		global.Logger.Infow("用户修改密码成功",
+		global.Logger.Infow("用户修改密码成功并已轮换访问令牌版本",
 			"module", "auth",
 			"op", "change_password",
 			"user_id", userID,
+			"token_version", nextVersion,
 		)
 	}
-	return nil
+	return rotated, nil
 }

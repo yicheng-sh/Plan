@@ -7,7 +7,8 @@ import type {
   ChangePasswordPayload,
   HealthResponse,
   LoginPayload,
-  RegisterPayload
+  RegisterPayload,
+  TokenPair
 } from '@/types/auth';
 
 export async function probeServerHealth(serverUrl: string): Promise<HealthResponse> {
@@ -31,6 +32,12 @@ export async function loginAccount(payload: LoginPayload): Promise<AuthResponse>
   return res.data.data;
 }
 
-export async function changePassword(payload: ChangePasswordPayload): Promise<void> {
-  await httpClient.post<ApiEnvelope<{ updated: boolean }>>('/auth/change-password', payload);
+export interface ChangePasswordResponse {
+  updated: boolean;
+  tokens?: TokenPair;
+}
+
+export async function changePassword(payload: ChangePasswordPayload): Promise<ChangePasswordResponse> {
+  const res = await httpClient.post<ApiEnvelope<ChangePasswordResponse>>('/auth/change-password', payload);
+  return res.data?.data ?? { updated: true };
 }

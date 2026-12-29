@@ -194,6 +194,35 @@ export class ChatWSClient {
     return this.sendFrame('call.signal', payload);
   }
 
+  cancelPendingSend(clientMsgId: string): void {
+    this.clearSendTimer(clientMsgId);
+  }
+
+  /**
+   * Re-establishes the active WebSocket connection immediately using the latest access token
+   * (e.g. right after password change rotates token_version on the current device).
+   */
+  reconnectWithFreshToken(): void {
+    const wasManaged = this.shouldReconnect || this.socket !== null;
+    if (!wasManaged) return;
+    this.clearReconnectTimer();
+    this.stopHeartbeat();
+    if (this.socket) {
+      const ws = this.socket;
+      this.socket = null;
+      ws.onclose = null;
+      ws.onerror = null;
+      ws.onmessage = null;
+      ws.onopen = null;
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        ws.close(1000, 'token rotated');
+      }
+    }
+    this.updateState('disconnected');
+    this.reconnectAttempts = 0;
+    this.connect();
+  }
+
   private sendFrame(type: string, payload: unknown, reqId?: string): boolean {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
       return false;

@@ -97,7 +97,7 @@ func (ctl *AuthController) ChangePassword(c *gin.Context) {
 		return
 	}
 
-	err := ctl.authService.ChangePassword(c.Request.Context(), userID, req)
+	tokens, err := ctl.authService.ChangePassword(c.Request.Context(), userID, req)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrWeakPassword), errors.Is(err, service.ErrSamePassword):
@@ -112,5 +112,9 @@ func (ctl *AuthController) ChangePassword(c *gin.Context) {
 		return
 	}
 
-	utils.OK(c, gin.H{"updated": true})
+	resp := gin.H{"updated": true}
+	if tokens != nil {
+		resp["tokens"] = tokens
+	}
+	utils.OK(c, resp)
 }

@@ -97,16 +97,33 @@ function isExpiredBurnMessage(msg: LocalMessage, nowMs: number): boolean {
 }
 
 function sanitizeMessageForExport(msg: LocalMessage): LocalMessage {
-  if (msg.isViewOnce && msg.viewOnceConsumed) {
+  const cleaned: LocalMessage = {
+    ...msg,
+    pendingEnvelope: null
+  };
+  if (cleaned.isViewOnce && cleaned.viewOnceConsumed) {
     return {
-      ...msg,
+      ...cleaned,
+      cryptoProof: undefined,
       plaintextPayload: {
-        ...msg.plaintextPayload,
+        ...cleaned.plaintextPayload,
         media: undefined
       }
     };
   }
-  return msg;
+  return cleaned;
+}
+
+function sanitizeMessageForImport(msg: LocalMessage): LocalMessage {
+  const cleaned = sanitizeMessageForExport(msg);
+  if (cleaned.status === 'sending' || cleaned.status === 'queued') {
+    return {
+      ...cleaned,
+      status: 'failed',
+      pendingEnvelope: null
+    };
+  }
+  return cleaned;
 }
 
 export function formatHistoryBackupFilename(now = new Date()): string {
@@ -293,7 +310,7 @@ export async function importEncryptedHistoryBackup(
         skippedMessages += 1;
         continue;
       }
-      await db.messages.put(sanitizeMessageForExport(rawMsg));
+      await db.messages.put(sanitizeMessageForImport(rawMsg));
       restoredMessages += 1;
     }
   });

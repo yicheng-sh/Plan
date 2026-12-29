@@ -144,6 +144,7 @@ func Start() {
 	mediaStorage := service.NewMinIOObjectStorage(global.MinIO, cfg.MinIO)
 	userService := service.NewUserService(userDAO, mediaStorage)
 	wsHub := theWebsocket.NewHub(rdb)
+	authService.SetOnPasswordChanged(wsHub.DisconnectUser)
 	userService.SetOnUserDeleted(wsHub.DisconnectUser)
 	contactService := service.NewContactService(contactDAO, userDAO, wsHub)
 	keyService := service.NewKeyService(keyDAO)

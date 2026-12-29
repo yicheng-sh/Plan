@@ -7,6 +7,7 @@ import (
 
 	"Chat/src/api/websocket_controller"
 	"Chat/src/global"
+	"Chat/src/middleware"
 	"Chat/src/utils"
 
 	"github.com/gin-gonic/gin"
@@ -14,17 +15,28 @@ import (
 )
 
 type WSHandler struct {
-	hub        *Hub
-	controller *websocket_controller.WSController
-	jwtManager *utils.JWTManager
-	upgrader   websocket.Upgrader
+	hub            *Hub
+	controller     *websocket_controller.WSController
+	jwtManager     *utils.JWTManager
+	stateValidator middleware.AccessTokenStateValidator
+	upgrader       websocket.Upgrader
 }
 
-func NewWSHandler(hub *Hub, controller *websocket_controller.WSController, jwtManager *utils.JWTManager) *WSHandler {
+func NewWSHandler(
+	hub *Hub,
+	controller *websocket_controller.WSController,
+	jwtManager *utils.JWTManager,
+	validators ...middleware.AccessTokenStateValidator,
+) *WSHandler {
+	var validator middleware.AccessTokenStateValidator
+	if len(validators) > 0 {
+		validator = validators[0]
+	}
 	return &WSHandler{
-		hub:        hub,
-		controller: controller,
-		jwtManager: jwtManager,
+		hub:            hub,
+		controller:     controller,
+		jwtManager:     jwtManager,
+		stateValidator: validator,
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  4096,
 			WriteBufferSize: 4096,
@@ -60,6 +72,18 @@ func (h *WSHandler) ServeWS(c *gin.Context) {
 			)
 		}
 		utils.Fail(c, http.StatusUnauthorized, 40102, "WebSocket 认证令牌无效或已过期")
+		return
+	}
+
+	if h.stateValidator != nil && !h.stateValidator.ValidateAccessTokenState(c.Request.Context(), claims.UserID, claims.EffectiveTokenVersion()) {
+		if global.Logger != nil {
+			global.Logger.Warnw("WebSocket JWT 已被吊销：账号已注销或密码已变更",
+				"module", "ws_router",
+				"op", "serve_ws_revoked",
+				"user_id", claims.UserID,
+			)
+		}
+		utils.Fail(c, http.StatusUnauthorized, 40102, "WebSocket 认证令牌已失效，请重新登录")
 		return
 	}
 
