@@ -280,8 +280,9 @@ onBeforeUnmount(() => {
 }
 
 .lightbox-toolbar {
-  height: 64px;
-  padding: 0 20px;
+  min-height: calc(64px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right)) 0
+    max(20px, env(safe-area-inset-left));
   display: flex;
   align-items: center;
   justify-content: space-between;

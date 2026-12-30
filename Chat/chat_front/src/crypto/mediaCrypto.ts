@@ -116,7 +116,7 @@ export async function decryptMediaBytes(
 }
 
 export function isImageMime(mime: string): boolean {
-  return /^image\/(png|jpeg|jpg|webp|gif)$/i.test(mime);
+  return /^image\/(png|jpeg|jpg|webp|gif|heic|heif)$/i.test(mime);
 }
 
 export function isVideoMime(mime: string, fileName = ''): boolean {
@@ -164,6 +164,8 @@ export async function extractVideoPosterAndDuration(file: File): Promise<VideoEx
       video.preload = 'metadata';
       video.muted = true;
       video.playsInline = true;
+      video.setAttribute('playsinline', '');
+      video.setAttribute('webkit-playsinline', 'true');
 
       video.onerror = () => finish({});
 

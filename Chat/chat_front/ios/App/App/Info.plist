@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>CipherChat</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UIMainStoryboardFile</key>
+	<string>Main</string>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>armv7</string>
+	</array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>CipherChat 需要访问摄像头，用于端对端加密视频通话、拍照发送及扫描联系人二维码。 / CipherChat uses the camera for end-to-end encrypted video calls, taking photos to send, and scanning contact QR codes.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>CipherChat 需要访问麦克风，用于录制加密语音消息及进行端对端加密语音与视频通话。 / CipherChat uses the microphone to record encrypted voice notes and place end-to-end encrypted audio/video calls.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>CipherChat 需要访问系统相册，用于选择图片或视频进行端侧加密发送、识别二维码名片及设置个人头像。 / CipherChat accesses your photo library so you can pick photos or videos for client-side encrypted sending, scan QR cards, and set your avatar.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>CipherChat 需要写入相册权限，用于将本地解密后的图片、短视频或个人二维码名片保存到系统相册。 / CipherChat saves locally decrypted photos, videos, or your contact QR card to your photo library upon your request.</string>
+	<!--
+	  App Store Connect Export Compliance Note:
+	  CipherChat uses standard, publicly published cryptographic algorithms (Signal X3DH / Double Ratchet,
+	  OS-native WebCrypto AES-256-GCM / PBKDF2-SHA256, WebRTC DTLS-SRTP, and standard HTTPS/TLS).
+	  Adjust ITSAppUsesNonExemptEncryption to <true/> only if your distribution region or custom corporate
+	  compliance counsel requires annual self-classification / ERN filing in App Store Connect.
+	-->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<!-- Keep global ATS HTTPS enforcement enabled; allow plaintext HTTP/WS strictly on LAN / Simulator local nodes -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

@@ -97,6 +97,7 @@
           :poster="media.thumb_b64 || undefined"
           controls
           playsinline
+          webkit-playsinline="true"
           autoplay
           class="inline-video-player"
           data-testid="inline-video-player"

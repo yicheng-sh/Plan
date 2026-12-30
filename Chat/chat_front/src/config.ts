@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 
 const SERVER_URL_STORAGE_KEY = 'chat_server_url';
 export const NATIVE_DEFAULT_SERVER_HOST = '10.0.2.2:8090';
+export const IOS_SIMULATOR_DEFAULT_SERVER_HOST = '127.0.0.1:8090';
 
 export interface AppConfigState {
   http_protocol: 'http:' | 'https:';
@@ -13,14 +14,17 @@ export interface AppConfigState {
 
 export function getDefaultServerConfigForEnvironment(
   nativePlatform: boolean,
-  browserLocation?: { protocol: string; host: string } | null
+  browserLocation?: { protocol: string; host: string } | null,
+  platform?: string
 ): AppConfigState {
   if (nativePlatform) {
+    const defaultHost =
+      platform === 'ios' ? IOS_SIMULATOR_DEFAULT_SERVER_HOST : NATIVE_DEFAULT_SERVER_HOST;
     return {
       http_protocol: 'http:',
       ws_protocol: 'ws:',
-      http_domain: NATIVE_DEFAULT_SERVER_HOST,
-      ws_domain: NATIVE_DEFAULT_SERVER_HOST,
+      http_domain: defaultHost,
+      ws_domain: defaultHost,
       timeout: 15000
     };
   }
@@ -51,9 +55,17 @@ function detectNativePlatform(): boolean {
   }
 }
 
+function detectPlatformName(): string {
+  try {
+    return Capacitor.getPlatform();
+  } catch {
+    return 'web';
+  }
+}
+
 function getBrowserDefaults(): AppConfigState {
   const loc = typeof window !== 'undefined' && window.location ? window.location : null;
-  return getDefaultServerConfigForEnvironment(detectNativePlatform(), loc);
+  return getDefaultServerConfigForEnvironment(detectNativePlatform(), loc, detectPlatformName());
 }
 
 export function hasSavedServerUrl(): boolean {

@@ -227,10 +227,12 @@ async function handleForgotPinLogout(): Promise<void> {
   z-index: 3000;
   background: radial-gradient(circle at 50% 35%, rgba(16, 185, 129, 0.16), rgba(10, 15, 28, 0.92));
   backdrop-filter: blur(26px);
+  -webkit-backdrop-filter: blur(26px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
 
 .lock-card {

@@ -33,6 +33,7 @@
 | **V1.6.1** | 已落盘（全场景交互人体工学与动效精雕） | 桌面双击气泡与触屏横向阻尼轻扫（Swipe-to-Reply）快速回复、顶栏点击头像昵称直达详情抽屉、全链路备注与语义化媒体引用摘要、无框短视频封面时间胶囊、弱网队列呼吸动效、待发视频缩略与配文聚焦、全局搜索/会话切换/转发全键盘流、灯箱放大拖拽平移、扫码激光对焦及登录/通话弹簧过渡 | `chat_front/`（回归单测 `v16_1_ux_motion_ergonomics.spec.ts`） |
 | **V1.6.2** | 已落盘（媒体流互斥协调、光标表情插入与安全触感深度打磨） | 全局单流互斥音视频协调器与锁屏瞬间防漏音静音、跨组件响应式解密 URL 实时联动、语音波形指针拖拽与键盘寻址、输入区句中光标级表情插入与表情搜索全键盘选择、头像在线绿点与已核验盾牌双徽章共存及缓存零闪烁、抽屉短视频首帧缩略图与备注聚焦/Esc 收起、隐私锁 8 点位 PIN 长度实时反馈及全站复制按钮翡翠绿内联确认态 | `chat_front/`（回归单测 `v16_2_deep_ux_refinement.spec.ts`） |
 | **V1.6.3** | 已落盘（前后端功能完整性与状态机逻辑加固） | 改密/销号后旧 Access Token 与 `/ws` 握手即时吊销 + 当前设备无缝轮换新版本令牌并重连 WS、拉黑联系人事务内联动驳回待审批好友申请与挂断通话、离线控制事件（`burn_read`）原地更新与并发冲突兜底、页面刷新中断的 `sending` 消息无损恢复至保序待发队列、离线启动优先渲染本地加密会话缓存并重连自愈、撤回消息跨越系统提示清理侧栏明文预览与残留密文、历史备份导入剥离未发送状态防止幽灵重发 | `chat_project/` + `chat_front/`（回归单测 `v16_3_logic_hardening_test.go`、`v16_3_logic_integrity.spec.ts`） |
+| **V1.6.4** | 已落盘（iOS 原生外壳工程与 WebKit 兼容流水线） | 接入 `@capacitor/ios@6.2.4` 生成 `chat_front/ios/` Xcode 工程、`Podfile` 与 `#0b0f17` 深空安全图标/启动图；补齐 `Info.plist` 四大媒体权限声明、加密合规注释与 `NSAllowsLocalNetworking`；完善 WebKit `audio/mp4` (`.m4a`) 语音回退、全量 `<video playsinline webkit-playsinline>`、刘海/灵动岛安全区、iOS 模拟器默认 `127.0.0.1:8090` 与状态栏/生命周期桥接守卫 | [`docs/IOS-BUILD-GUIDE.md`](../docs/IOS-BUILD-GUIDE.md) + `chat_front/ios/`（回归单测 `v15_native_platform.spec.ts`） |
 | **V2.0** | 待规划 | 加密群聊（Sender Keys / MLS）、多设备扫码同步、可选 Web3 防垃圾插件 | 预留 |
 
 ## 使用流程（配合 Antigravity）

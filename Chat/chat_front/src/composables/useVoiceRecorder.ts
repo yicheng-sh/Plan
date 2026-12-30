@@ -12,23 +12,37 @@ export interface VoiceRecordingResult {
 
 export type VoiceRecorderErrorCode = 'unsupported' | 'permission_denied' | 'too_short' | 'failed';
 
-const PREFERRED_AUDIO_MIMES = [
+export const PREFERRED_AUDIO_MIMES = [
   'audio/webm;codecs=opus',
   'audio/webm',
-  'audio/mp4'
-];
+  'audio/mp4',
+  'audio/mp4;codecs=mp4a.40.2',
+  'audio/aac',
+  'audio/x-m4a',
+  'audio/ogg;codecs=opus'
+] as const;
 
 export function detectSupportedAudioMime(): string {
   if (typeof MediaRecorder === 'undefined') return '';
   if (typeof MediaRecorder.isTypeSupported !== 'function') {
-    return 'audio/webm';
+    return '';
   }
   for (const mime of PREFERRED_AUDIO_MIMES) {
-    if (MediaRecorder.isTypeSupported(mime)) {
-      return mime;
+    try {
+      if (MediaRecorder.isTypeSupported(mime)) {
+        return mime;
+      }
+    } catch {
+      // ignore unsupported MIME probe exception on older WebKit builds
     }
   }
   return '';
+}
+
+export function resolveRecordedVoiceExtension(mime: string): 'm4a' | 'ogg' | 'webm' {
+  if (/mp4|m4a|aac/i.test(mime)) return 'm4a';
+  if (/ogg/i.test(mime)) return 'ogg';
+  return 'webm';
 }
 
 export function isVoiceRecordingSupported(): boolean {
@@ -89,9 +103,15 @@ export function useVoiceRecorder(onAutoStop?: (result: VoiceRecordingResult | nu
 
     try {
       const preferredMime = detectSupportedAudioMime();
-      mediaRecorder = preferredMime
-        ? new MediaRecorder(mediaStream, { mimeType: preferredMime })
-        : new MediaRecorder(mediaStream);
+      if (preferredMime) {
+        try {
+          mediaRecorder = new MediaRecorder(mediaStream, { mimeType: preferredMime });
+        } catch {
+          mediaRecorder = new MediaRecorder(mediaStream);
+        }
+      } else {
+        mediaRecorder = new MediaRecorder(mediaStream);
+      }
       chunks = [];
       cancelled = false;
       durationSec.value = 0;
@@ -105,7 +125,7 @@ export function useVoiceRecorder(onAutoStop?: (result: VoiceRecordingResult | nu
 
       mediaRecorder.onstop = () => {
         const elapsedSec = Math.round((Date.now() - startedAtMs) / 1000);
-        const mime = mediaRecorder?.mimeType || preferredMime || 'audio/webm';
+        const mime = mediaRecorder?.mimeType || preferredMime || 'audio/mp4';
         const capturedChunks = [...chunks];
         chunks = [];
         releaseStream();

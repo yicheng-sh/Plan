@@ -1,7 +1,7 @@
 <template>
   <div v-if="session.state !== 'idle'" class="call-layer" data-testid="call-overlay">
     <!-- Hidden remote audio sink so voice calls always play cleanly even in minimized PiP -->
-    <audio ref="remoteAudioRef" autoplay playsinline class="sr-audio" />
+    <audio ref="remoteAudioRef" autoplay playsinline webkit-playsinline="true" class="sr-audio" />
 
     <!-- 1. 来电毛玻璃悬浮卡片 -->
     <Transition name="call-card-slide">
@@ -131,6 +131,7 @@
           ref="remoteVideoRef"
           autoplay
           playsinline
+          webkit-playsinline="true"
           class="remote-video-canvas"
         />
 
@@ -239,6 +240,7 @@
             autoplay
             muted
             playsinline
+            webkit-playsinline="true"
             class="local-video-el"
             :class="{ mirrored: session.facingMode === 'user' }"
           />

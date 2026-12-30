@@ -52,6 +52,7 @@ import {
   createClientMsgId,
   type WSServerErrorPayload
 } from '@/ws/wsClient';
+import { resolveRecordedVoiceExtension } from '@/composables/useVoiceRecorder';
 import { computeLocalBurnAt, formatBurnDuration } from '@/composables/useBurnTimer';
 import { usePrivacyGuard } from '@/composables/usePrivacyGuard';
 import { canMarkConversationAsRead } from '@/utils/readVisibility';
@@ -1514,7 +1515,7 @@ export const store = createStore<RootState>({
 
       const activeConv = state.conversations.find((c) => c.peerId === payload.peerId);
       const burnTtl = activeConv?.burnTtlSeconds ?? 0;
-      const ext = payload.mime.includes('mp4') ? 'm4a' : 'webm';
+      const ext = resolveRecordedVoiceExtension(payload.mime);
       const fileName = `voice_${Date.now()}.${ext}`;
 
       const clientMsgId = createClientMsgId();

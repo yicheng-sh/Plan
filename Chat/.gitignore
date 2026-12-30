@@ -33,3 +33,16 @@ chat_front/android/build/
 chat_front/android/app/build/
 chat_front/android/app/src/main/assets/public/
 chat_front/android/capacitor-cordova-android-plugins/
+
+# iOS signing secrets, CocoaPods & Xcode build outputs (NEVER commit)
+*.p12
+*.mobileprovision
+*.ipa
+*.xcarchive
+*.dSYM.zip
+chat_front/ios/App/Pods/
+chat_front/ios/App/build/
+chat_front/ios/App/output/
+chat_front/ios/App/App/public/
+chat_front/ios/DerivedData/
+chat_front/ios/capacitor-cordova-ios-plugins/

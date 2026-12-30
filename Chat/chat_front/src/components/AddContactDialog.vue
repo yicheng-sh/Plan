@@ -176,7 +176,14 @@
         >
 
         <div v-if="cameraScanning" class="camera-viewfinder-wrap" data-testid="camera-viewfinder">
-          <video ref="cameraVideoRef" autoplay muted playsinline class="camera-video" />
+          <video
+            ref="cameraVideoRef"
+            autoplay
+            muted
+            playsinline
+            webkit-playsinline="true"
+            class="camera-video"
+          />
           <span class="scan-reticle" aria-hidden="true" />
         </div>
 

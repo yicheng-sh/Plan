@@ -18,6 +18,16 @@ const config: CapacitorConfig = {
     captureInput: true,
     webContentsDebuggingEnabled: false
   },
+  ios: {
+    // Delegate notch / Dynamic Island & Home Indicator insets exclusively to CSS env(safe-area-inset-*),
+    // disable rubber-band outer scrollView bounce, and align dark launch canvas (#0b0f17).
+    backgroundColor: '#0b0f17',
+    contentInset: 'never',
+    allowsLinkPreview: false,
+    preferredContentMode: 'mobile',
+    scrollEnabled: false,
+    webContentsDebuggingEnabled: false
+  },
   plugins: {
     SplashScreen: {
       launchAutoHide: true,

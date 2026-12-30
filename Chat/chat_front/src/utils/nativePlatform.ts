@@ -126,6 +126,7 @@ export async function initNativeAppBridge(handlers: NativeAppBridgeHandlers): Pr
     return () => {};
   }
 
+  const platform = getNativePlatform();
   let lastBackPressAt = 0;
 
   const stateListener = await CapacitorApp.addListener('appStateChange', ({ isActive }) => {
@@ -138,50 +139,56 @@ export async function initNativeAppBridge(handlers: NativeAppBridgeHandlers): Pr
     }
   });
 
-  const backListener = await CapacitorApp.addListener('backButton', () => {
-    const now = Date.now();
-    const hasExpandedCall = handlers.hasExpandedCall();
-    const consumedByOverlayOrSelection = !hasExpandedCall && dispatchNativeBackOverlayCheck();
-    const action = decideNativeBackAction({
-      hasExpandedCall,
-      consumedByOverlayOrSelection,
-      hasActiveConversation: handlers.hasActiveConversation(),
-      nowMs: now,
-      lastBackPressAtMs: lastBackPressAt
-    });
+  // Hardware back button & minimizeApp exist exclusively on Android; skip on iOS to avoid unimplemented plugin calls.
+  const backListener =
+    platform === 'android'
+      ? await CapacitorApp.addListener('backButton', () => {
+          const now = Date.now();
+          const hasExpandedCall = handlers.hasExpandedCall();
+          const consumedByOverlayOrSelection = !hasExpandedCall && dispatchNativeBackOverlayCheck();
+          const action = decideNativeBackAction({
+            hasExpandedCall,
+            consumedByOverlayOrSelection,
+            hasActiveConversation: handlers.hasActiveConversation(),
+            nowMs: now,
+            lastBackPressAtMs: lastBackPressAt
+          });
 
-    if (action === 'minimize-call') {
-      handlers.minimizeCall();
-      lastBackPressAt = 0;
-      return;
-    }
-    if (action === 'consumed') {
-      lastBackPressAt = 0;
-      return;
-    }
-    if (action === 'back-to-list') {
-      handlers.exitActiveConversation();
-      lastBackPressAt = 0;
-      return;
-    }
-    if (action === 'minimize-app') {
-      lastBackPressAt = 0;
-      void CapacitorApp.minimizeApp().catch((err) => {
-        logger.warn('native', 'back_button', '应用退至后台失败', undefined, err);
-      });
-      return;
-    }
+          if (action === 'minimize-call') {
+            handlers.minimizeCall();
+            lastBackPressAt = 0;
+            return;
+          }
+          if (action === 'consumed') {
+            lastBackPressAt = 0;
+            return;
+          }
+          if (action === 'back-to-list') {
+            handlers.exitActiveConversation();
+            lastBackPressAt = 0;
+            return;
+          }
+          if (action === 'minimize-app') {
+            lastBackPressAt = 0;
+            void CapacitorApp.minimizeApp().catch((err) => {
+              logger.warn('native', 'back_button', '应用退至后台失败', undefined, err);
+            });
+            return;
+          }
 
-    lastBackPressAt = now;
-    handlers.showExitPrompt();
-  });
+          lastBackPressAt = now;
+          handlers.showExitPrompt();
+        })
+      : null;
 
   logger.info('native', 'init_bridge', '已挂载原生生命周期与返回键桥接', {
-    platform: getNativePlatform()
+    platform
   });
 
   return () => {
     void stateListener.remove();
-    void backListener.remove();
+    if (backListener) {
+      void backListener.remove();
+    }
   };
 }

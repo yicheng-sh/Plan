@@ -12,7 +12,10 @@
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
     "cap:sync": "npm run build && npx cap sync android",
+    "cap:sync:ios": "npm run build && npx cap sync ios",
+    "cap:sync:all": "npm run build && npx cap sync",
     "cap:open:android": "npx cap open android",
+    "cap:open:ios": "npx cap open ios",
     "android:build:debug": "npm run cap:sync && cd android && ./gradlew assembleDebug",
     "android:build:release": "npm run cap:sync && cd android && ./gradlew assembleRelease"
   },
@@ -21,6 +24,7 @@
     "@capacitor/app": "^6.0.3",
     "@capacitor/core": "^6.2.4",
     "@capacitor/haptics": "^6.0.3",
+    "@capacitor/ios": "^6.2.4",
     "@capacitor/keyboard": "^6.0.4",
     "@capacitor/splash-screen": "^6.0.4",
     "@capacitor/status-bar": "^6.0.3",
